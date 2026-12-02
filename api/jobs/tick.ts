@@ -14,6 +14,11 @@ import { render, emailHtml, emailText } from '../_lib/templates.js';
 import { sendEmail, sendWhatsApp, sendWhatsAppDocument, sendWhatsAppVideo, sendPush, whatsAppState, SendResult, Attachment } from '../_lib/channels.js';
 import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.js';
 import { createHash } from 'node:crypto';
+import { runBatches } from '../_lib/batch-worker.js';
+import { labelReader } from '../ocr/analyze-label.js';
+
+/** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
+const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
 
 /** URL pública do logo no bucket público do condomínio (caminho vem do banco; nunca do navegador). */
 export function publicLogo(path: string) {
@@ -99,6 +104,10 @@ async function run(request: Request) {
   // Atendimento do morador: códigos, links do QR, conversas paradas e links de senha vencidos.
   const { data: residentBot, error: rbe } = await svc.rpc('resident_bot_housekeeping');
   report.resident_bot = rbe ? { error: rbe.message } : residentBot;
+  // Recebimento em lote: leitura e registro fora da tela (itens que o disparo imediato não terminou).
+  report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
+  const { data: bh, error: bhe } = await svc.rpc('batch_housekeeping');
+  report.batch_housekeeping = bhe ? { error: bhe.message } : bh;
 
   // Dispositivos gerenciados: retenção (eventos 180 dias, tokens vencidos, senhas Wi-Fi não entregues).
   const { data: mdm, error: me } = await svc.rpc('mdm_retention');
@@ -146,6 +155,11 @@ async function run(request: Request) {
   // ficar "open" (QR lido, celular reconectado) seguia marcada como desligada e os avisos esperavam até vencer.
   // Antes de adiar, confere na Evolution (uma vez por instância por rodada) e religa a integração se estiver conectada.
   const waRevived = new Map<string, boolean>();
+  // Vaga de envio por número (no banco: vale entre rodadas e workers em paralelo). Erro na consulta = não envia agora.
+  const pace = async (instance: string) => {
+    const { data, error } = await svc.rpc('whatsapp_pace_claim', { p_instance: instance });
+    return !error && data === true;
+  };
   const revived = async (tenantId: string, instance: string) => {
     if (!waRevived.has(instance)) {
       const open = (await whatsAppState(instance)) === 'open';
@@ -235,6 +249,12 @@ async function run(request: Request) {
             if (await waitWhatsApp(job)) continue;
             res = { status: 'failed', error: 'WhatsApp do condomínio desconectado' };
           } else {
+            // Aviso de encomenda: 1 por minuto neste número. Sem vaga, volta para a fila sem gastar tentativa nem franquia.
+            if (PACED.has(job.event) && !(await pace(wa.instance))) {
+              await svc.rpc('pace_notification_job', { p_job: job.id });
+              counts[`${job.channel}:paced`] = (counts[`${job.channel}:paced`] || 0) + 1;
+              continue;
+            }
             const { data: allowed } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
             res = !allowed ? { status: 'disabled', error: 'Franquia de WhatsApp esgotada' }
               : pdf ? await sendWhatsAppDocument(wa.instance, job.recipient, m.whatsapp, pdf)

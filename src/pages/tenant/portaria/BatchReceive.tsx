@@ -1,55 +1,77 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Layers, Loader2, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { useTenant } from '../../../lib/tenant';
 import { useSession } from '../../../lib/session';
 import { supabase } from '../../../lib/supabase';
-import { api, newKey, rpc } from '../../../lib/api';
-import { blobToDataUrl } from '../../../lib/files';
+import { api, rpc } from '../../../lib/api';
+import { signedUrl } from '../../../lib/files';
 import { setCaptureBusy } from '../../../lib/capture';
-import { CARRIERS, unitName } from '../../../lib/format';
-import { listPackages, loadAvailability, matchUnits, type StorageLoc, type UnitRow } from '../../../lib/packages';
-import { canonical, recall, remember, suggestions } from '../../../lib/recent';
 import { DEMO } from '../../../demo/mode';
-import { Alert, Badge, Button, Chips, Field, Input, Modal, Select } from '../../../components/ui';
+import { CARRIERS, dateTime, unitName } from '../../../lib/format';
+import { listPackages, matchUnits, type StorageLoc, type UnitRow } from '../../../lib/packages';
+import { canonical, recall, remember, suggestions } from '../../../lib/recent';
+import { Alert, Badge, Button, Chips, Field, Input, Modal, Spinner } from '../../../components/ui';
 import { CameraCapture } from '../../../components/CameraCapture';
-import { preparePhoto, uploadGallery, type GalleryPhoto } from '../../../components/PhotoGallery';
+import { preparePhoto, type GalleryPhoto } from '../../../components/PhotoGallery';
 
 /**
- * Recebimento em lote: o porteiro fotografa várias etiquetas seguidas e envia tudo de uma vez.
- * Cada foto passa pelo MESMO caminho do recebimento normal (OCR → correspondência no servidor → receive_and_store),
- * uma a uma, com chave de idempotência própria. Só é registrada sozinha quando o servidor confirma morador ativo
- * da unidade (status "matched"); o resto vai para a lista de pendências, com a foto, para resolver na hora.
- * Entregador e porteiro (logado, editável) valem para o lote todo. Local de guarda: o sugerido com vaga, um por item.
+ * Recebimento em lote. O porteiro só FOTOGRAFA: cada foto é enviada para o servidor na hora (sem OCR na tela).
+ * Ao concluir, mostra o relatório do entregador (quantidade e horário) e o entregador pode ir embora.
+ * A leitura e o registro rodam no servidor, como o porteiro, com as mesmas regras do recebimento normal; só registra
+ * sozinho com morador confirmado. Depois aparecem só as pendências (morador não identificado, não cadastrado, erro).
+ * A tela pode ser fechada a qualquer momento: o lote continua e volta pelo cartão "Lotes recentes" da portaria.
  */
-type Status = 'queued' | 'reading' | 'saving' | 'done' | 'review' | 'error';
-interface Item {
-  key: string; photo: GalleryPhoto; status: Status; idempotency: string;
-  ocr?: any; unitId?: string | null; unitText?: string; recipient?: string | null; carrier?: string; tracking?: string | null;
-  reason?: string; storage?: string | null; packageId?: string;
+type Step = 'capture' | 'report';
+interface Shot { key: string; photo: GalleryPhoto; state: 'sending' | 'sent' | 'error'; error?: string }
+export interface BatchItem {
+  id: string; position: number; status: 'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded'; reason: string | null;
+  ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null } | null;
+  unit_id: string | null; package_id: string | null; photo_path: string; unit: string | null; storage: string | null; recipient: string | null; carrier: string | null;
+}
+export interface BatchStatus {
+  id: string; status: 'open' | 'processing' | 'done'; courier: string; carrier: string | null; received_by_name: string;
+  created_at: string; submitted_at: string | null; finished_at: string | null; total: number;
+  counts: Record<'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded', number>; items: BatchItem[];
 }
 const MAX = 40;
-const CONCURRENCY = 3;
 const REASON: Record<string, string> = {
   unit_only: 'Unidade lida, mas o nome não confere com os moradores', conflict: 'Nome de morador de outra unidade',
-  ambiguous: 'Mais de uma unidade possível', name_only: 'Unidade não lida (sugerida pelo nome)', not_found: 'Unidade ou morador não identificado',
+  ambiguous: 'Mais de uma unidade possível', name_only: 'Unidade não lida (sugerida pelo nome)', not_found: 'Morador não cadastrado ou unidade não identificada',
+  ocr_failed: 'Não foi possível ler a etiqueta', ocr_unavailable: 'Leitura automática indisponível (plano ou franquia)',
+  photo_missing: 'Foto não encontrada', timeout: 'A leitura não terminou. Registre manualmente',
+  no_permission: 'Turno do porteiro encerrado antes da leitura. Registre manualmente',
 };
+export const reasonText = (r: string | null) => (r ? REASON[r] || r : 'Precisa de conferência');
 
-export function BatchReceive({ units, storage, onClose, onDone }: { units: UnitRow[]; storage: StorageLoc[]; onClose: () => void; onDone: () => void }) {
+/** Envia a foto para o servidor (pasta do lote) e adiciona ao lote. Idempotente pelo sha da foto. */
+async function uploadShot(tenantId: string, batchId: string, p: GalleryPhoto) {
+  const path = `${tenantId}/batches/${batchId}/${p.sha.slice(0, 32)}.jpg`;
+  const { error } = await supabase.storage.from('tenant-private').upload(path, p.blob, { contentType: 'image/jpeg', upsert: false });
+  // Já enviado antes (nova tentativa após queda de rede): segue para o vínculo.
+  if (error && !/exist|duplicate/i.test(error.message)) throw new Error('Falha ao enviar a foto. Verifique a conexão e tente de novo.');
+  return rpc('batch_add_item', { p_batch: batchId, p_path: path, p_sha: p.sha });
+}
+
+export function BatchReceive({ units, storage, onClose, onDone, resume }: {
+  units: UnitRow[]; storage: StorageLoc[]; onClose: () => void; onDone: () => void; resume?: string | null;
+}) {
   const t = useTenant();
   const { session } = useSession();
+  const [step, setStep] = useState<Step>(resume ? 'report' : 'capture');
   const [courier, setCourier] = useState('');
   const [carrier, setCarrier] = useState('');
   const [receiver, setReceiver] = useState('');
   const edited = useRef(false);
-  const [items, setItems] = useState<Item[]>([]);
-  const [running, setRunning] = useState(false);
-  const [report, setReport] = useState(false);
+  const [batchId, setBatchId] = useState<string | null>(resume || null);
+  const [shots, setShots] = useState<Shot[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fix, setFix] = useState<Item | null>(null);
+  const [status, setStatus] = useState<BatchStatus | null>(null);
+  const [fix, setFix] = useState<BatchItem | null>(null);
   const [recent, setRecent] = useState<{ courier_name: string | null; carrier: string; received_by_name?: string | null }[]>([]);
+  const creating = useRef<Promise<string> | null>(resume ? Promise.resolve(resume) : null);
   const ocrEnabled = !!t.overview?.entitlements?.feature_ocr;
 
-  // Porteiro logado já preenchido (editável, como no recebimento normal).
   useEffect(() => {
     let live = true;
     if (session?.user.id) void supabase.from('profiles').select('full_name').eq('id', session.user.id).maybeSingle()
@@ -57,200 +79,230 @@ export function BatchReceive({ units, storage, onClose, onDone }: { units: UnitR
     listPackages(t.tenant.id, { limit: 100 }).then((r) => live && setRecent(r)).catch(() => {});
     return () => { live = false; };
   }, [session?.user.id, t.tenant.id]);
-  useEffect(() => { if (items.length) { setCaptureBusy(true); return () => setCaptureBusy(false); } }, [items.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Enquanto há foto não enviada, a atualização do app não pode recarregar a página.
+  const unsent = shots.some((s) => s.state !== 'sent');
+  useEffect(() => { if (unsent) { setCaptureBusy(true); return () => setCaptureBusy(false); } }, [unsent]);
 
   const couriers = suggestions([], recent.map((p) => p.courier_name), [], 6);
   const carriers = suggestions(recall(t.tenant.id, 'carrier'), recent.map((p) => p.carrier), CARRIERS, 6);
   const porters = suggestions([], recent.map((p) => p.received_by_name), [], 6);
-  const patch = (key: string, p: Partial<Item>) => setItems((all) => all.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const patch = (key: string, p: Partial<Shot>) => setShots((all) => all.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
+  /** Lote criado na primeira foto (entregador e porteiro já informados). */
+  // Uma única criação, compartilhada pelas fotos tiradas em sequência (o estado do React ainda não propagou o id).
+  // Falha na criação libera nova tentativa no próximo envio.
+  const ensureBatch = () => {
+    creating.current ??= rpc<{ id: string }>('batch_create', { p_tenant: t.tenant.id, p_courier: courier.trim(), p_carrier: carrier.trim() || null,
+      p_received_by_name: receiver.trim() }).then((b) => { setBatchId(b.id); return b.id; }, (e) => { creating.current = null; throw e; });
+    return creating.current;
+  };
+  const send = async (s: Shot) => {
+    patch(s.key, { state: 'sending', error: undefined });
+    try { await uploadShot(t.tenant.id, await ensureBatch(), s.photo); patch(s.key, { state: 'sent' }); }
+    catch (e: any) { patch(s.key, { state: 'error', error: e.message }); }
+  };
+  const ready = () => {
+    if (courier.trim().length < 2) { setError('Informe o nome do entregador antes de fotografar.'); return false; }
+    if (receiver.trim().length < 2) { setError('Informe o porteiro que está recebendo.'); return false; }
+    if (!ocrEnabled) { setError('A leitura automática não está no plano. Use “Receber encomenda” para registrar uma a uma.'); return false; }
+    return true;
+  };
   const add = async (b: Blob) => {
-    if (items.length >= MAX) { setError(`Até ${MAX} encomendas por lote. Envie este lote e comece outro.`); return; }
+    setError(null);
+    if (!ready()) return;
+    if (shots.length >= MAX) { setError(`Até ${MAX} encomendas por lote. Conclua este lote e comece outro.`); return; }
     try {
       const photo = await preparePhoto(b);
-      // A mesma foto duas vezes no lote viraria duas encomendas: descarta a repetida.
-      setItems((all) => (all.some((x) => x.photo.sha === photo.sha) ? all : [...all, { key: photo.id, photo, status: 'queued', idempotency: newKey() }]));
+      if (shots.some((x) => x.photo.sha === photo.sha)) return;   // mesma foto duas vezes = uma encomenda só
+      const s: Shot = { key: photo.id, photo, state: 'sending' };
+      setShots((all) => [...all, s]);
+      void send(s);
     } catch (e: any) { setError(e.message); }
   };
-  const remove = (key: string) => setItems((all) => { const x = all.find((i) => i.key === key); if (x) URL.revokeObjectURL(x.photo.url); return all.filter((i) => i.key !== key); });
+  const removeShot = (key: string) => setShots((all) => { const x = all.find((i) => i.key === key); if (x) URL.revokeObjectURL(x.photo.url); return all.filter((i) => i.key !== key); });
 
-  /** Grava UMA encomenda (mesma RPC e regras do recebimento normal). Idempotente por item. */
-  const save = async (it: Item, unitId: string, recipient: string | null, itemCarrier: string, tracking: string | null, locs: StorageLoc[]) => {
-    const loc = locs.find((s) => (s.free ?? 1) > 0) || null;
-    if (storage.length && !loc) throw new Error('Todos os locais de guarda estão lotados.');
-    const pkg: any = await rpc('receive_and_store', {
-      p_tenant: t.tenant.id, p_idempotency_key: it.idempotency, p_unit: unitId, p_tracking: tracking || null, p_carrier: itemCarrier,
-      p_recipient: recipient || null, p_notes: 'Recebida no lote.', p_storage_location: loc?.id || null, p_label_sha256: it.photo.sha,
-      p_courier: courier.trim(), p_received_by_name: receiver.trim(),
-    });
-    if (loc && loc.free !== undefined) loc.free -= 1;   // próxima do lote já vê a vaga ocupada
-    await uploadGallery(t.tenant.id, pkg.id, [it.photo], () => {}).catch(() => false);   // foto não desfaz o registro
-    return { id: pkg.id as string, storage: loc ? [loc.concierge, loc.rack, loc.shelf].filter(Boolean).join(' › ') || loc.code : pkg.storage_code || null };
-  };
+  const load = useCallback(async (id: string) => {
+    const s = await rpc<BatchStatus>('batch_status', { p_batch: id });
+    setStatus(s);
+    return s;
+  }, []);
 
-  const processOne = async (it: Item, locs: StorageLoc[], idx: number) => {
-    patch(it.key, { status: 'reading', reason: undefined });
-    let ocr: any = null;
-    try {
-      ocr = await api('/api/ocr/analyze-label', { tenantId: t.tenant.id, imageBase64: await blobToDataUrl(it.photo.blob), ...(DEMO ? { demoVariant: idx } : {}) });
-    } catch (e: any) {
-      return patch(it.key, { status: 'review', reason: e?.body?.manual ? 'Leitura automática indisponível (plano ou franquia)' : 'Não foi possível ler a etiqueta' });
-    }
-    const itemCarrier = carrier.trim() || (CARRIERS.includes(ocr.carrier) ? ocr.carrier : 'Outra');
-    const base = { ocr, recipient: ocr.recipientName, carrier: itemCarrier, tracking: ocr.trackingCode, unitText: [ocr.block, ocr.unit].filter(Boolean).join(' ') };
-    // Só registra sozinha com morador ativo confirmado na unidade. Qualquer dúvida = pendência com a foto.
-    if (ocr.match?.status !== 'matched' || !ocr.match.unit_id) {
-      return patch(it.key, { ...base, status: 'review', unitId: ocr.match?.unit_id || null, reason: REASON[ocr.match?.status] || 'Unidade ou morador não identificado' });
-    }
-    patch(it.key, { ...base, status: 'saving', unitId: ocr.match.unit_id });
-    try {
-      const r = await save(it, ocr.match.unit_id, ocr.recipientName, itemCarrier, ocr.trackingCode, locs);
-      patch(it.key, { status: 'done', packageId: r.id, storage: r.storage });
-    } catch (e: any) {
-      patch(it.key, { status: 'error', unitId: ocr.match.unit_id, reason: e.message });
-    }
-  };
-
-  const start = async () => {
+  /** Concluir: todas as fotos no servidor → fecha o lote → relatório. Leitura começa no servidor sem prender a tela. */
+  const finish = async () => {
     setError(null);
-    if (courier.trim().length < 2) return setError('Informe o nome do entregador.');
-    if (receiver.trim().length < 2) return setError('Informe o porteiro que está recebendo.');
-    if (!ocrEnabled) return setError('A leitura automática não está no plano. Use “Receber encomenda” para registrar uma a uma.');
-    const todo = items.filter((x) => x.status === 'queued');
-    if (!todo.length) return setError('Fotografe pelo menos uma etiqueta.');
-    setRunning(true);
-    remember(t.tenant.id, 'carrier', carrier);
-    const locs = await loadAvailability(t.tenant.id).catch(() => storage);
-    // Poucas em paralelo: rápido sem estourar a conexão do celular nem a franquia de uma vez.
-    let next = 0;
-    const order = items.map((x) => x.key);
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, async () => {
-      while (next < todo.length) { const it = todo[next++]; await processOne(it, locs, order.indexOf(it.key)); }
-    }));
-    setRunning(false);
-    setReport(true);
-    onDone();
+    if (shots.some((s) => s.state === 'sending')) return setError('Aguarde terminar o envio das fotos.');
+    const failed = shots.filter((s) => s.state === 'error');
+    if (failed.length) return setError(`${failed.length} foto(s) não foram enviadas. Toque em “Reenviar” ou remova antes de concluir.`);
+    if (!shots.length || !batchId) return setError('Fotografe pelo menos uma etiqueta.');
+    setBusy(true);
+    try {
+      await rpc('batch_submit', { p_batch: batchId });
+      remember(t.tenant.id, 'carrier', carrier);
+      // Disparo da leitura no servidor; a resposta não é esperada (o agendador continua se a conexão cair).
+      if (!DEMO) void api('/api/ocr/analyze-label', { tenantId: t.tenant.id, kind: 'batch-run', batchId }).catch(() => {});
+      await load(batchId);
+      setStep('report');
+      onDone();
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
   };
 
-  const done = items.filter((x) => x.status === 'done');
-  const problems = items.filter((x) => x.status === 'review' || x.status === 'error');
-  const pending = items.filter((x) => ['queued', 'reading', 'saving'].includes(x.status));
-  const big = 'min-h-12 text-base';
+  // Relatório: acompanha o processamento (a cada 4 s enquanto há itens na fila).
+  useEffect(() => {
+    if (step !== 'report' || !batchId) return;
+    let live = true; let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      const s = await load(batchId).catch(() => null);
+      if (!live) return;
+      if (s && s.status !== 'done') timer = setTimeout(tick, 4000);
+      else onDone();
+    };
+    void tick();
+    return () => { live = false; clearTimeout(timer); };
+  }, [step, batchId, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const footer = report
-    ? <><Button key="mais" type="button" variant="secondary" className={big} onClick={() => setReport(false)}>Fotografar mais</Button>
-      <Button key="fim" type="button" className={big} onClick={onClose}>Concluir</Button></>
+  const big = 'min-h-12 text-base';
+  const sent = shots.filter((s) => s.state === 'sent').length;
+  const footer = step === 'report'
+    ? <Button key="fim" type="button" className={big} onClick={onClose}>{status?.status === 'done' ? 'Fechar' : 'Fechar (a leitura continua)'}</Button>
     : <>{error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
-      <Button key="enviar" type="button" className={big} loading={running} disabled={!pending.length && !running} onClick={start}>
-        {running ? `Enviando… ${done.length + problems.length}/${items.length}` : `Enviar ${items.filter((x) => x.status === 'queued').length} encomenda(s)`}
+      <Button key="concluir" type="button" className={big} loading={busy} disabled={!shots.length} onClick={finish}>
+        {shots.some((s) => s.state === 'sending') ? `Enviando fotos… ${sent}/${shots.length}` : `Concluir lote (${shots.length})`}
       </Button></>;
 
   return (
     <>
-    <Modal title="Receber várias encomendas" step={report ? 'Relatório do lote' : `${items.length} foto(s) · uma etiqueta por foto`} onClose={onClose} wide footer={footer}>
-      {!report ? (
+    <Modal title="Receber várias encomendas" step={step === 'report' ? 'Relatório do entregador' : `${shots.length} foto(s) · uma etiqueta por foto`}
+      onClose={onClose} wide footer={footer}>
+      {step === 'capture' ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
-              <Field label="Entregador (obrigatório)"><Input value={courier} onChange={(e) => setCourier(e.target.value)} maxLength={80} autoComplete="off" placeholder="Ex.: João - Mercado Livre" /></Field>
-              <Chips label="Entregadores recentes" options={couriers} selected={[courier]} onPick={(n) => { setCourier(n); const p = recent.find((x) => x.courier_name === n); if (p && !carrier) setCarrier(p.carrier); }} />
+              <Field label="Entregador (obrigatório)"><Input value={courier} disabled={!!batchId} onChange={(e) => setCourier(e.target.value)} maxLength={80} autoComplete="off" placeholder="Ex.: João - Mercado Livre" /></Field>
+              {!batchId && <Chips label="Entregadores recentes" options={couriers} selected={[courier]} onPick={(n) => { setCourier(n); const p = recent.find((x) => x.courier_name === n); if (p && !carrier) setCarrier(p.carrier); }} />}
             </div>
             <div className="space-y-2">
-              <Field label="Transportadora" hint="Vazio = a de cada etiqueta."><Input value={carrier} onChange={(e) => setCarrier(e.target.value)} onBlur={() => carrier && setCarrier(canonical(carrier, carriers))} maxLength={40} list="lote-transp" autoComplete="off" /></Field>
+              <Field label="Transportadora" hint="Vazio = a de cada etiqueta."><Input value={carrier} disabled={!!batchId} onChange={(e) => setCarrier(e.target.value)} onBlur={() => carrier && setCarrier(canonical(carrier, carriers))} maxLength={40} list="lote-transp" autoComplete="off" /></Field>
               <datalist id="lote-transp">{carriers.map((c) => <option key={c} value={c} />)}</datalist>
-              <Chips label="Transportadoras frequentes" options={carriers.slice(0, 5)} selected={[carrier]} onPick={(c) => setCarrier(carrier === c ? '' : c)} />
+              {!batchId && <Chips label="Transportadoras frequentes" options={carriers.slice(0, 5)} selected={[carrier]} onPick={(c) => setCarrier(carrier === c ? '' : c)} />}
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Field label="Recebido por (porteiro)" hint="Preenchido com quem está logado. Altere se o terminal for compartilhado.">
-                <Input value={receiver} onChange={(e) => { edited.current = true; setReceiver(e.target.value); }} maxLength={120} autoComplete="name" />
+                <Input value={receiver} disabled={!!batchId} onChange={(e) => { edited.current = true; setReceiver(e.target.value); }} maxLength={120} autoComplete="name" />
               </Field>
-              <Chips label="Porteiros recentes" options={porters} selected={[receiver]} onPick={(n) => { edited.current = true; setReceiver(n); }} />
+              {!batchId && <Chips label="Porteiros recentes" options={porters} selected={[receiver]} onPick={(n) => { edited.current = true; setReceiver(n); }} />}
             </div>
           </div>
-          <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. A câmera fica aberta: capture todas e toque em “Concluir”. Depois, “Enviar”.</Alert>
-          {!running && <CameraCapture onCapture={add} label="Fotografar etiquetas" keepOpen multiple />}
-          {DEMO && !running && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
+          <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>
+          <CameraCapture onCapture={add} label="Fotografar etiquetas" keepOpen multiple />
+          {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
-          {items.length > 0 && (
+          {shots.length > 0 && (
             <ol className="grid grid-cols-3 sm:grid-cols-5 gap-2" aria-label="Etiquetas do lote">
-              {items.map((x, i) => (
+              {shots.map((x, i) => (
                 <li key={x.key} className="relative rounded-xl overflow-hidden bg-surface-2">
                   <img src={x.photo.url} alt={`Etiqueta ${i + 1}`} className="h-24 w-full object-cover" />
                   <span className="absolute top-1 left-1 text-[11px] px-1.5 rounded bg-surface">{i + 1}</span>
-                  <StatusDot s={x.status} />
-                  {x.status === 'queued' && !running && <button type="button" onClick={() => remove(x.key)} aria-label={`Remover etiqueta ${i + 1}`}
+                  <span className="absolute bottom-1 left-1 right-1 text-[11px] px-1.5 rounded bg-surface flex items-center gap-1">
+                    {x.state === 'sending' ? <><Loader2 className="w-4 h-4 animate-spin" />Enviando</>
+                      : x.state === 'sent' ? <><CheckCircle2 className="w-4 h-4 text-success" />Enviada</>
+                      : <button type="button" className="flex items-center gap-1 text-danger" onClick={() => send(x)} title={x.error}><XCircle className="w-4 h-4" />Reenviar</button>}
+                  </span>
+                  {x.state === 'error' && <button type="button" onClick={() => removeShot(x.key)} aria-label={`Remover etiqueta ${i + 1}`}
                     className="absolute top-1 right-1 p-1.5 rounded-full bg-surface"><Trash2 className="w-4 h-4" /></button>}
                 </li>
               ))}
             </ol>
           )}
         </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">Registradas e moradores avisados</p><p className="text-2xl font-semibold text-success">{done.length}</p></div>
-            <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">Precisam de você</p><p className={`text-2xl font-semibold ${problems.length ? 'text-warning' : ''}`}>{problems.length}</p></div>
-          </div>
-          {problems.length > 0 && (
-            <section aria-label="Pendências do lote" className="space-y-2">
-              <p className="font-semibold">Pendências: toque para resolver</p>
-              <ul className="space-y-2">
-                {problems.map((x) => (
-                  <li key={x.key} className="flex gap-3 items-center rounded-xl border border-warning/40 bg-warning-bg p-2">
-                    <img src={x.photo.url} alt="Etiqueta com pendência" className="h-16 w-16 rounded-lg object-cover shrink-0" />
-                    <div className="min-w-0 flex-1 text-sm">
-                      <p className="font-medium">{x.reason}</p>
-                      <p className="text-xs text-muted break-words">{[x.recipient && `Para: ${x.recipient}`, x.unitText && `Lido: ${x.unitText}`, x.tracking].filter(Boolean).join(' · ') || 'Nada lido'}</p>
-                    </div>
-                    <Button type="button" variant="secondary" onClick={() => setFix(x)}>Resolver</Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {done.length > 0 && (
-            <section aria-label="Registradas no lote" className="space-y-1">
-              <p className="font-semibold">Registradas</p>
-              <ul className="divide-y divide-line text-sm">
-                {done.map((x) => {
-                  const u = units.find((v) => v.id === x.unitId);
-                  return <li key={x.key} className="py-2 flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden />
-                    <span className="min-w-0">{u ? unitName(u.block, u.label, t.unitLabels) : x.unitText}{x.recipient ? ` · ${x.recipient}` : ''} · {x.carrier}{x.storage ? ` · guardar em ${x.storage}` : ''}</span></li>;
-                })}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
+      ) : !status ? <Spinner /> : <BatchReport status={status} onFix={setFix} />}
     </Modal>
     {fix && <FixItem item={fix} units={units} onClose={() => setFix(null)} onSave={async (unitId, recipient) => {
-      const locs = await loadAvailability(t.tenant.id).catch(() => storage);
-      const r = await save(fix, unitId, recipient, fix.carrier || carrier || 'Outra', fix.tracking || null, locs);
-      patch(fix.key, { status: 'done', unitId, recipient, packageId: r.id, storage: r.storage, reason: undefined });
-      setFix(null); onDone();
-    }} onDiscard={() => { remove(fix.key); setFix(null); }} />}
+      await rpc('batch_resolve_item', { p_item: fix.id, p_unit: unitId, p_recipient: recipient, p_storage_location: null });
+      setFix(null); if (batchId) await load(batchId); onDone();
+    }} onDiscard={async () => {
+      await rpc('batch_discard_item', { p_item: fix.id });
+      setFix(null); if (batchId) await load(batchId);
+    }} />}
     </>
   );
 }
 
-function StatusDot({ s }: { s: Status }) {
-  const map: Record<Status, [React.ReactNode, string]> = {
-    queued: [null, ''], reading: [<Loader2 key="r" className="w-4 h-4 animate-spin" />, 'Lendo'], saving: [<Loader2 key="s" className="w-4 h-4 animate-spin" />, 'Registrando'],
-    done: [<CheckCircle2 key="d" className="w-4 h-4 text-success" />, 'Registrada'], review: [<RotateCcw key="v" className="w-4 h-4 text-warning" />, 'Pendente'],
-    error: [<XCircle key="e" className="w-4 h-4 text-danger" />, 'Erro'],
-  };
-  const [icon, label] = map[s];
-  return icon ? <span className="absolute bottom-1 left-1 right-1 text-[11px] px-1.5 rounded bg-surface flex items-center gap-1">{icon}{label}</span> : null;
+/** Relatório do entregador + andamento + pendências (só aparece o que precisa do porteiro). */
+function BatchReport({ status: s, onFix }: { status: BatchStatus; onFix: (i: BatchItem) => void }) {
+  const t = useTenant();
+  const c = s.counts;
+  const inQueue = c.queued + c.reading;
+  const problems = s.items.filter((x) => x.status === 'review' || x.status === 'error');
+  const done = s.items.filter((x) => x.status === 'done');
+  return (
+    <div className="space-y-4">
+      <section aria-label="Comprovante do entregador" className="rounded-xl border border-line p-3 space-y-1">
+        <p className="text-xs text-muted">Entregador</p>
+        <p className="text-lg font-semibold">{s.courier}{s.carrier ? <span className="text-muted font-normal"> · {s.carrier}</span> : null}</p>
+        <p className="text-sm"><strong>{s.total - c.discarded}</strong> encomenda(s) recebida(s) por {s.received_by_name} em {dateTime(s.submitted_at || s.created_at, t.tenant.timezone)}.</p>
+        <p className="text-xs text-muted">O entregador já pode ser dispensado. A leitura das etiquetas e os avisos aos moradores seguem em segundo plano.</p>
+      </section>
+      <div className="grid grid-cols-3 gap-2">
+        <Stat label="Registradas" value={c.done} tone="text-success" />
+        <Stat label="Lendo" value={inQueue} tone="" spin={inQueue > 0} />
+        <Stat label="Precisam de você" value={c.review + c.error} tone={c.review + c.error ? 'text-warning' : ''} />
+      </div>
+      {inQueue > 0 && <Alert>Lendo as etiquetas no servidor… Pode fechar esta janela: as pendências ficam em “Lotes recentes”.</Alert>}
+      {s.status === 'done' && problems.length === 0 && <Alert tone="success">Lote concluído. Todas as encomendas foram registradas e os moradores serão avisados.</Alert>}
+      {problems.length > 0 && (
+        <section aria-label="Pendências do lote" className="space-y-2">
+          <p className="font-semibold">Pendências: toque para resolver</p>
+          <ul className="space-y-2">
+            {problems.map((x) => (
+              <li key={x.id} className="flex gap-3 items-center rounded-xl border border-warning/40 bg-warning-bg p-2">
+                <Thumb path={x.photo_path} />
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium">{reasonText(x.reason)}</p>
+                  <p className="text-xs text-muted break-words">{[x.ocr?.recipientName && `Para: ${x.ocr.recipientName}`, [x.ocr?.block, x.ocr?.unit].filter(Boolean).join(' ') && `Lido: ${[x.ocr?.block, x.ocr?.unit].filter(Boolean).join(' ')}`, x.ocr?.trackingCode].filter(Boolean).join(' · ') || 'Nada lido'}</p>
+                </div>
+                <Button type="button" variant="secondary" onClick={() => onFix(x)}>Resolver</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {done.length > 0 && (
+        <section aria-label="Registradas no lote" className="space-y-1">
+          <p className="font-semibold">Registradas</p>
+          <ul className="divide-y divide-line text-sm">
+            {done.map((x) => (
+              <li key={x.id} className="py-2 flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden />
+                <span className="min-w-0">{x.unit || '—'}{x.recipient ? ` · ${x.recipient}` : ''}{x.carrier ? ` · ${x.carrier}` : ''}{x.storage ? ` · guardar em ${x.storage}` : ''}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, tone, spin }: { label: string; value: number; tone: string; spin?: boolean }) {
+  return <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">{label}</p>
+    <p className={`text-2xl font-semibold flex items-center gap-2 ${tone}`}>{value}{spin && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}</p></div>;
+}
+
+/** Foto do lote (bucket privado: URL assinada curta). */
+function Thumb({ path, big }: { path: string; big?: boolean }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { let live = true; signedUrl(path, 300).then((u) => live && setUrl(u)).catch(() => {}); return () => { live = false; }; }, [path]);
+  const cls = big ? 'w-full max-h-72 object-contain rounded-xl bg-surface-2' : 'h-16 w-16 rounded-lg object-cover shrink-0 bg-surface-2';
+  return url ? <img src={url} alt="Etiqueta" className={cls} /> : <div className={cls} aria-hidden />;
 }
 
 /** Pendência: escolher a unidade (e o destinatário) e registrar. Mesmas regras do recebimento normal. */
 function FixItem({ item, units, onClose, onSave, onDiscard }: {
-  item: Item; units: UnitRow[]; onClose: () => void; onSave: (unitId: string, recipient: string | null) => Promise<void>; onDiscard: () => void;
+  item: BatchItem; units: UnitRow[]; onClose: () => void; onSave: (unitId: string, recipient: string | null) => Promise<void>; onDiscard: () => Promise<void>;
 }) {
   const t = useTenant();
-  const [q, setQ] = useState(item.unitText || '');
-  const [unitId, setUnitId] = useState<string | null>(item.unitId || null);
-  const [recipient, setRecipient] = useState(item.recipient || '');
+  const [q, setQ] = useState([item.ocr?.block, item.ocr?.unit].filter(Boolean).join(' '));
+  const [unitId, setUnitId] = useState<string | null>(item.unit_id || null);
+  const [recipient, setRecipient] = useState(item.ocr?.recipientName || '');
   const [residents, setResidents] = useState<{ name: string; status: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -259,19 +311,15 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
     setResidents([]);
     if (unitId) rpc<{ name: string; status: string }[]>('unit_residents_for_staff', { p_tenant: t.tenant.id, p_unit: unitId }).then((r) => setResidents(r.filter((x) => x.status === 'active'))).catch(() => {});
   }, [unitId, t.tenant.id]);
-  const go = async () => {
-    if (!unitId) return setError('Escolha a unidade.');
-    setBusy(true); setError(null);
-    try { await onSave(unitId, recipient.trim() || null); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
-  };
+  const run = async (f: () => Promise<void>) => { setBusy(true); setError(null); try { await f(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
   return (
     <Modal title="Resolver pendência" onClose={onClose} footer={<>
       {error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
-      <Button type="button" variant="secondary" className="min-h-12" onClick={onDiscard}>Tirar do lote</Button>
-      <Button type="button" className="min-h-12" loading={busy} onClick={go}>Registrar</Button></>}>
+      <Button type="button" variant="secondary" className="min-h-12" disabled={busy} onClick={() => run(onDiscard)}>Tirar do lote</Button>
+      <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(() => onSave(unitId, recipient.trim() || null)) : setError('Escolha a unidade.'))}>Registrar</Button></>}>
       <div className="space-y-3">
-        <img src={item.photo.url} alt="Etiqueta" className="w-full max-h-72 object-contain rounded-xl bg-surface-2" />
-        <p className="text-sm"><Badge tone="warning">{item.reason}</Badge></p>
+        <Thumb path={item.photo_path} big />
+        <p className="text-sm"><Badge tone="warning">{reasonText(item.reason)}</Badge></p>
         <Field label="Unidade" hint={unit ? `Selecionada: ${unitName(unit.block, unit.label, t.unitLabels)}` : 'Digite bloco e número, ex.: “A 101”.'}>
           <Input value={q} onChange={(e) => { setQ(e.target.value); setUnitId(null); }} placeholder="Buscar unidade" autoComplete="off" />
         </Field>
@@ -288,6 +336,38 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
   );
 }
 
+/** Lotes das últimas 48 h: voltar ao relatório e resolver pendências depois. */
+export function RecentBatches({ onOpen }: { onOpen: (id: string) => void }) {
+  const t = useTenant();
+  const [list, setList] = useState<{ id: string; status: string; courier: string; created_at: string; total: number; done: number; pending: number; processing: number }[]>([]);
+  useEffect(() => {
+    let live = true; let timer: ReturnType<typeof setTimeout>;
+    const load = () => rpc<typeof list>('batch_list', { p_tenant: t.tenant.id }).then((r) => {
+      if (!live) return; setList(r);
+      if (r.some((b) => b.processing > 0)) timer = setTimeout(load, 8000);
+    }).catch(() => {});
+    void load();
+    return () => { live = false; clearTimeout(timer); };
+  }, [t.tenant.id]);
+  const shown = list.filter((b) => b.processing > 0 || b.pending > 0);
+  if (!shown.length) return null;
+  return (
+    <section aria-label="Lotes recentes" className="rounded-2xl border border-line bg-surface p-3 space-y-2">
+      <p className="font-semibold">Lotes recentes</p>
+      <ul className="divide-y divide-line">
+        {shown.map((b) => (
+          <li key={b.id} className="py-2 flex items-center justify-between gap-2">
+            <span className="text-sm min-w-0">{b.courier} · {dateTime(b.created_at, t.tenant.timezone)} · {b.done}/{b.total} registradas
+              {b.processing > 0 && <> · <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" aria-hidden />lendo {b.processing}</span></>}
+              {b.pending > 0 && <> · <Badge tone="warning">{b.pending} pendência(s)</Badge></>}</span>
+            <Button type="button" variant="secondary" onClick={() => onOpen(b.id)}>{b.pending > 0 ? 'Resolver' : 'Ver'}</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Demonstração: etiquetas fictícias geradas no navegador (sem câmera). */
 function demoLabel(i: number): Promise<Blob> {
   const c = document.createElement('canvas'); c.width = 480; c.height = 300;
@@ -299,3 +379,4 @@ function demoLabel(i: number): Promise<Blob> {
 }
 
 export const BatchIcon = Layers;
+export const BatchRetryIcon = RotateCcw;

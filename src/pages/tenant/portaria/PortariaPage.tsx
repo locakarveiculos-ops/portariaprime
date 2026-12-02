@@ -8,7 +8,7 @@ import { listPackages, loadStorage, loadUnits, PackageRow, StorageLoc, UnitRow }
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
 import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
-import { BatchIcon, BatchReceive } from './BatchReceive';
+import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
 import { PickupModal, type PickupStart } from './PickupFlow';
 import { ReceiptModal } from '../Receipt';
 
@@ -26,6 +26,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [receive, setReceive] = useState(() => query('aba') === 'receber');
   const [batch, setBatch] = useState(() => query('aba') === 'lote');
+  const [batchOpen, setBatchOpen] = useState<string | null>(null);
   const [pickup, setPickup] = useState<PickupStart | null>(() => (query('aba') === 'entregar' ? {} : null));
   const [receipt, setReceipt] = useState<string | null>(null);
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
@@ -84,6 +85,8 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </button>
       </div>
 
+      <RecentBatches key={String(batch || batchOpen)} onOpen={setBatchOpen} />
+
       {!totem && pre.length > 0 && (
         <Card className="space-y-2">
           <p className="font-semibold">Deixadas no totem — confira antes de avisar ({pre.length})</p>
@@ -134,6 +137,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
       {view === 'historico' && <HistorySearch onReceipt={setReceipt} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
+      {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}
       {receive && units && !noUnits && <ReceiveForm units={units} storage={storage} onDone={refresh} onClose={() => setReceive(false)} />}
       {confirmPre && units && <ReceiveForm units={units} storage={storage} preregistered={confirmPre} onDone={refresh} onClose={() => setConfirmPre(null)} />}
       {pickup && <PickupModal start={pickup} waiting={waiting.filter((p) => !flags[p.id]?.rejected_at)} onClose={() => setPickup(null)} onDone={refresh} onReceipt={setReceipt} />}

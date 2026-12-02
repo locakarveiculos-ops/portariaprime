@@ -11,7 +11,7 @@ const job = (id, event = 'package_received') => ({ id, tenant_id: 'T1', event, c
 const ctx = { tenant: { name: 'Cond A', timezone: 'America/Sao_Paulo' }, unit: { label: '101' }, package: { carrier: 'Shopee', ref: 'A1B2C3' },
   whatsapp: { instance: 'pp-11111111-aaaa', enabled: false } };
 
-async function run(evoState, event = 'package_received') {
+async function run(evoState, event = 'package_received', { paceFree = 99 } = {}) {
   const saved = { ...process.env }; Object.assign(process.env, ENV);
   const fetch0 = globalThis.fetch; const log = { rpc: [], sent: [], states: 0 };
   globalThis.fetch = async (url, init = {}) => {
@@ -26,6 +26,8 @@ async function run(evoState, event = 'package_received') {
       if (m[1] === 'notification_context') return Response.json(structuredClone(ctx));
       if (m[1] === 'consume_whatsapp') return Response.json(true);
       if (m[1] === 'defer_notification_job') return Response.json('waiting');
+      if (m[1] === 'whatsapp_pace_claim') return Response.json(paceFree-- > 0);
+      if (m[1] === 'batch_claim_items' || m[1] === 'batch_photo_pending') return Response.json([]);
       if (m[1] === 'claim_payment_events') return Response.json([]);
       return Response.json(null);
     }
@@ -61,4 +63,19 @@ test('aviso do cadastro (access_received) também sai pelo WhatsApp do condomín
   assert.deepEqual(calls(r, 'set_whatsapp_instance').map((c) => c.p_enabled), [true]);
   assert.ok(r.sent.length >= 1 && r.sent.every((s) => s.inst === 'pp-11111111-aaaa'), 'enviado pela instância do condomínio');
   assert.equal(calls(r, 'defer_notification_job').length, 0);
+});
+
+// ---------------------------------------------------------------- ritmo dos avisos de encomenda (anti-bloqueio da Meta)
+test('ritmo: com 1 vaga no minuto, só 1 aviso de encomenda sai; o outro volta para a fila sem gastar franquia', async () => {
+  const r = await run('open', 'package_received', { paceFree: 1 });
+  assert.equal(r.sent.length, 1, 'um envio por minuto neste número');
+  assert.equal(calls(r, 'consume_whatsapp').length, 1, 'franquia só do que saiu');
+  assert.equal(calls(r, 'pace_notification_job').length, 1, 'o outro é reagendado');
+  assert.deepEqual(calls(r, 'complete_notification_job').map((c) => c.p_status), ['accepted'], 'reagendado não vira falha');
+});
+
+test('ritmo: avisos que não são de encomenda (cadastro) não esperam vaga', async () => {
+  const r = await run('open', 'access_received', { paceFree: 0 });
+  assert.ok(r.sent.length >= 1);
+  assert.equal(calls(r, 'whatsapp_pace_claim').length, 0);
 });

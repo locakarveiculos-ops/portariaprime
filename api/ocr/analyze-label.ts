@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
 import { env, optionalEnv } from '../_lib/env.js';
 import { normalizeCnh, readCnh } from '../_lib/cnh.js';
+import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
 
 const NSTR = { type: Type.STRING, nullable: true };
 const SCHEMA = {
@@ -133,9 +134,25 @@ async function viewCnhPhoto(client: SupabaseClient, tenantId: string, courierId:
   return { url: s.signedUrl, expiresIn: 60 };
 }
 
+/** Leitor usado pelo lote no servidor (mesmo prompt, schema e normalização do recebimento normal). */
+export const labelReader = (): BatchDeps => {
+  // Criado só na primeira leitura: sem lote na fila, o worker não depende da chave da IA.
+  let ai: GoogleGenAI | null = null;
+  return { read: async (mime, data) => normalizeLabel(await readLabel(ai ??= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data)) };
+};
+
 export const POST = handler(async (request) => {
   const body = await readJson(request, 6 * 1024 * 1024);
   if (!isUuid(body.tenantId)) throw new HttpError(400, 'Condomínio inválido.');
+  // Lote enviado: começa a ler já (sem esperar o agendador). A sessão confere que o lote é deste condomínio e da equipe.
+  if (body.kind === 'batch-run') {
+    if (!isUuid(body.batchId)) throw new HttpError(400, 'Lote inválido.');
+    const { client } = await requireUser(request);
+    const { data: st, error } = await client.rpc('batch_status', { p_batch: body.batchId });
+    if (error) rpcError(error);
+    if (st?.status !== 'processing') return json({ status: st?.status || 'unknown' });
+    return json(await runBatches(serviceClient(), labelReader(), { batchId: body.batchId, budgetMs: 50_000 }));
+  }
   if (body.kind === 'cnh-photo-view') {
     const { client } = await requireUser(request);
     return json(await viewCnhPhoto(client, body.tenantId, body.courierId, body.reason));

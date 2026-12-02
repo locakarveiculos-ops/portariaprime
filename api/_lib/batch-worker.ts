@@ -1,0 +1,96 @@
+/**
+ * Recebimento em lote no servidor: lê e registra os itens enviados pela portaria, fora da tela.
+ * Cada item usa as MESMAS regras do recebimento normal, executadas como o porteiro do lote (RPCs batch_*):
+ * franquia de OCR → leitura → correspondência com moradores → registro só com "matched". O resto vira pendência.
+ * Chamado pelo /api/jobs/tick (a cada minuto) e logo após o envio do lote (POST /api/ocr/analyze-label kind 'batch-run').
+ */
+import { randomBytes } from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export interface Label {
+  carrier: string; recipientName: string | null; block: string | null; unit: string | null;
+  trackingCode: string | null; alerts: string[];
+}
+export interface BatchDeps {
+  /** Lê a etiqueta (OCR). Lança erro se indisponível. */
+  read: (mimeType: string, base64: string) => Promise<Label>;
+}
+interface Claimed { id: string; batch_id: string; tenant_id: string; position: number; photo_path: string; attempts: number; carrier: string | null }
+
+const BUCKET = 'tenant-private';
+const CONCURRENCY = 4;
+
+async function rpc<T = any>(svc: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await svc.rpc(fn, args);
+  if (error) throw Object.assign(new Error(error.message || fn), { code: error.code });
+  return data as T;
+}
+
+/** Um item: OCR → correspondência → registro (matched) ou pendência. Nunca lança: o resultado vai para o banco. */
+export async function processItem(svc: SupabaseClient, deps: BatchDeps, it: Claimed): Promise<'done' | 'review' | 'error'> {
+  const review = async (reason: string, ocr: unknown = null, unit: string | null = null, status: 'review' | 'error' = 'review') => {
+    await rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit });
+    return status;
+  };
+  try {
+    const { data: file, error: fe } = await svc.storage.from(BUCKET).download(it.photo_path);
+    if (fe || !file) return await review('photo_missing', null, null, 'error');
+    if (!(await rpc<boolean>(svc, 'batch_consume_ocr', { p_item: it.id }))) return await review('ocr_unavailable');
+    let label: Label;
+    try { label = await deps.read('image/jpeg', Buffer.from(await file.arrayBuffer()).toString('base64')); }
+    catch { return await review('ocr_failed'); }
+    const ocr = { recipientName: label.recipientName, block: label.block, unit: label.unit, carrier: label.carrier,
+      trackingCode: label.trackingCode, alerts: label.alerts.slice(0, 4) };
+    const match = await rpc<any>(svc, 'batch_match', { p_item: it.id, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
+    if (match?.status !== 'matched' || !match.unit_id) return await review(String(match?.status || 'not_found'), ocr, match?.unit_id || null);
+    try {
+      await rpc(svc, 'batch_receive', { p_item: it.id, p_unit: match.unit_id, p_recipient: label.recipientName,
+        p_carrier: it.carrier || label.carrier || 'Outra', p_tracking: label.trackingCode });
+    } catch (e: any) {
+      return await review(String(e?.message || 'Falha ao registrar').slice(0, 300), ocr, match.unit_id, 'error');
+    }
+    return 'done';
+  } catch (e: any) {
+    // Porteiro sem permissão agora (turno encerrado, acesso removido): não adianta repetir; vira pendência na hora.
+    if (e?.code === '42501') return await review('no_permission').catch(() => 'error' as const);
+    // Falha de infraestrutura (banco/storage): o item volta para a fila quando o lock vencer (até 3 tentativas).
+    console.error('[batch] item', it.id, e?.message || e);
+    return 'error';
+  }
+}
+
+/** Foto do item registrado: copia para a pasta da encomenda e vincula como etiqueta. Falha não desfaz o registro. */
+async function movePhotos(svc: SupabaseClient, limit: number) {
+  const list = await rpc<{ id: string; tenant_id: string; package_id: string; photo_path: string }[]>(svc, 'batch_photo_pending', { p_limit: limit });
+  let moved = 0;
+  for (const p of list) {
+    try {
+      const dest = `${p.tenant_id}/packages/${p.package_id}/label-1-${randomBytes(8).toString('hex')}.jpg`;
+      const { error: ce } = await svc.storage.from(BUCKET).copy(p.photo_path, dest);
+      if (ce) throw new Error(ce.message);
+      await rpc(svc, 'batch_attach_photo', { p_item: p.id, p_path: dest });
+      await svc.storage.from(BUCKET).remove([p.photo_path]).catch(() => {});
+      moved++;
+    } catch (e: any) { console.error('[batch] foto', p.id, e?.message || e); }
+  }
+  return moved;
+}
+
+/**
+ * Processa itens até acabar a fila ou o tempo. batchId: só aquele lote (disparo logo após o envio).
+ * Devolve contagens para o relatório do worker.
+ */
+export async function runBatches(svc: SupabaseClient, deps: BatchDeps, opts: { budgetMs?: number; batchId?: string | null } = {}) {
+  const until = Date.now() + (opts.budgetMs ?? 35_000);
+  const out = { done: 0, review: 0, error: 0, photos: 0 };
+  while (Date.now() < until - 15_000) {   // 15 s de folga: uma leitura não passa do tempo da função
+    const items = await rpc<Claimed[]>(svc, 'batch_claim_items', { p_limit: CONCURRENCY * 2, p_batch: opts.batchId || null });
+    if (!items.length) break;
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+      while (next < items.length) { const r = await processItem(svc, deps, items[next++]); out[r]++; }
+    }));
+  }
+  out.photos = await movePhotos(svc, 40).catch(() => 0);
+  return out;
+}

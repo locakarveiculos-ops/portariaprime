@@ -27,25 +27,30 @@ const dlg = page.getByRole('dialog', { name: 'Receber várias encomendas' });
 await dlg.waitFor();
 // Porteiro logado já vem preenchido; entregador por toque nos recentes.
 assert.ok((await dlg.getByLabel('Recebido por (porteiro)').inputValue()).length >= 2, 'porteiro logado preenchido');
-assert.ok(await page.getByRole('button', { name: 'Enviar 0 encomenda(s)' }).isDisabled(), 'sem fotos não envia');
+assert.ok(await page.getByRole('button', { name: 'Concluir lote (0)' }).isDisabled(), 'sem fotos não conclui');
+// Sem entregador, nem começa a fotografar (o entregador vai no comprovante).
 await dlg.getByRole('button', { name: 'Usar 6 etiquetas de exemplo' }).click();
-await page.getByRole('button', { name: 'Enviar 6 encomenda(s)' }).click();
-await page.getByText('Informe o nome do entregador.').waitFor();
+await page.getByText('Informe o nome do entregador antes de fotografar.').waitFor();
 await dlg.getByLabel('Entregador (obrigatório)').fill('Marcos - Correios');
-await dlg.getByRole('list', { name: 'Etiquetas do lote' }).getByRole('listitem').nth(5).waitFor();
-assert.equal(await dlg.getByRole('list', { name: 'Etiquetas do lote' }).getByRole('listitem').count(), 6);
-// Botão de enviar sempre visível embaixo, sem rolar.
-const box = await page.getByRole('button', { name: 'Enviar 6 encomenda(s)' }).boundingBox();
-assert.ok(box && box.y + box.height <= 844, 'enviar visível');
-await page.getByRole('button', { name: 'Enviar 6 encomenda(s)' }).click();
+await dlg.getByRole('button', { name: 'Usar 6 etiquetas de exemplo' }).click();
+const thumbs = dlg.getByRole('list', { name: 'Etiquetas do lote' }).getByRole('listitem');
+await thumbs.nth(5).waitFor();
+await dlg.getByText('Enviada').nth(5).waitFor({ timeout: 10000 });
+assert.equal(await thumbs.count(), 6);
+const box = await page.getByRole('button', { name: 'Concluir lote (6)' }).boundingBox();
+assert.ok(box && box.y + box.height <= 844, 'concluir visível');
+await page.getByRole('button', { name: 'Concluir lote (6)' }).click();
 
-// Relatório: registradas x pendências.
-await dlg.getByText('Relatório do lote').waitFor({ timeout: 30000 });
-const ok = Number(await dlg.getByText('Registradas e moradores avisados').locator('xpath=following-sibling::p').innerText());
-const pend = Number(await dlg.getByText('Precisam de você').locator('xpath=following-sibling::p').innerText());
+// Relatório do entregador aparece na hora; a leitura segue em segundo plano.
+const rep = dlg.getByRole('region', { name: 'Comprovante do entregador' }).or(dlg.locator('section[aria-label="Comprovante do entregador"]')).first();
+await rep.waitFor({ timeout: 5000 });
+assert.match(await rep.innerText(), /Marcos - Correios[\s\S]*6 encomenda/);
+const stat = (label) => dlg.getByText(label, { exact: true }).locator('xpath=following-sibling::p');
+await page.waitForFunction(() => /Registradas/.test(document.body.innerText) && !/Lendo as etiquetas/.test(document.body.innerText), null, { timeout: 30000 });
+const ok = Number((await stat('Registradas').innerText()).replace(/\D/g, ''));
+const pend = Number((await stat('Precisam de você').innerText()).replace(/\D/g, ''));
 assert.equal(ok + pend, 6, `todas processadas (${ok} + ${pend})`);
 assert.ok(ok >= 3 && pend >= 1, `deve haver registradas e pendências (${ok}/${pend})`);
-await dlg.getByRole('region', { name: 'Pendências do lote' }).or(dlg.locator('section[aria-label="Pendências do lote"]')).first().waitFor();
 
 // Resolver uma pendência: escolhe a unidade e um morador por toque.
 await dlg.getByRole('button', { name: 'Resolver' }).first().click();
@@ -55,8 +60,8 @@ await fix.getByRole('listbox', { name: 'Unidades encontradas' }).getByRole('opti
 await fix.getByRole('group', { name: 'Moradores da unidade' }).getByRole('button').first().click();
 await fix.getByRole('button', { name: 'Registrar' }).click();
 await fix.waitFor({ state: 'detached', timeout: 10000 });
-assert.equal(Number(await dlg.getByText('Registradas e moradores avisados').locator('xpath=following-sibling::p').innerText()), ok + 1);
-await page.getByRole('button', { name: 'Concluir' }).click();
+assert.equal(Number((await stat('Registradas').innerText()).replace(/\D/g, '')), ok + 1);
+await page.getByRole('button', { name: /^Fechar/ }).last().click();
 
 // Painel do síndico: aguardando retirada subiu exatamente o número registrado.
 assert.equal(await kpi(), before + ok + 1);
