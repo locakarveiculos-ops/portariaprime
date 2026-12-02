@@ -69,6 +69,10 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 
 :focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
 
+/* Câmera: piscada curta confirmando a foto (some sozinha; sem movimento com "reduzir animações"). */
+@keyframes pp-flash { from { opacity: 0.55; } to { opacity: 0; } }
+.pp-flash { opacity: 0; animation: pp-flash 180ms ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

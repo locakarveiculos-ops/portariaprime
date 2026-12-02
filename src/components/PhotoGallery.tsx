@@ -19,10 +19,11 @@ export interface GalleryPhoto {
 
 /** Normaliza a foto no aparelho: valida tipo/tamanho, reduz e reencoda em JPEG (sem EXIF).
  *  A orientação EXIF é aplicada pelo navegador ao desenhar no canvas (image-orientation: from-image). */
-export async function preparePhoto(b: Blob): Promise<GalleryPhoto> {
+export async function preparePhoto(b: Blob, { fromCamera = false } = {}): Promise<GalleryPhoto> {
   if (b.type && !TYPES.includes(b.type)) throw new Error('Use foto JPG, PNG ou WebP.');
   if (b.size > MAX_INPUT) throw new Error('Foto muito grande (máx. 20 MB).');
-  const jpg = await reencode(b, { max: 1600 });
+  // Foto da câmera do app já sai do canvas reduzida e em JPEG (sem EXIF): reencodar de novo só atrasaria a próxima.
+  const jpg = fromCamera && b.type === 'image/jpeg' ? b : await reencode(b, { max: 1600 });
   if (jpg.size > MAX_UPLOAD) throw new Error('Foto muito detalhada mesmo após reduzir. Tente de novo.');
   const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())), (x) => x.toString(16).padStart(2, '0')).join('');
   return { id: crypto.randomUUID(), blob: jpg, sha, url: URL.createObjectURL(jpg), state: 'ready' };

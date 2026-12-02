@@ -6,17 +6,23 @@ import { Alert, Button } from './ui';
  * Captura de foto pela câmera, com alternativa de arquivo quando a permissão
  * é negada ou não há câmera. Devolve Blob JPEG (re-encodado no chamador).
  */
-export function CameraCapture({ onCapture, label = 'Fotografar', keepOpen = false, multiple = false }: {
+export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOpen = false, multiple = false, maxSide }: {
   onCapture: (b: Blob) => void; label?: string;
+  /** Arquivos escolhidos no aparelho (sem passar pelo canvas: quem recebe reencoda e tira EXIF). Padrão: onCapture. */
+  onFiles?: (b: Blob) => void;
   /** Lote: a câmera continua aberta depois de cada foto; "Concluir" fecha. */
   keepOpen?: boolean;
   /** Lote: "Enviar arquivo" aceita várias fotos de uma vez. */
   multiple?: boolean;
+  /** Captura já reduzida (lado maior em px) e em JPEG final: evita reencodar depois (fotos seguidas sem espera). */
+  maxSide?: number;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<'idle' | 'on' | 'denied'>('idle');
+  const [flash, setFlash] = useState(0);
   const stream = useRef<MediaStream | null>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
 
   const stop = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -47,18 +53,24 @@ export function CameraCapture({ onCapture, label = 'Fotografar', keepOpen = fals
     const v = video.current;
     if (!v) return;
     if (!v.videoWidth) { v.play().catch(() => {}); return; }   // câmera ainda sem imagem: tenta de novo em vez de falhar calado
-    const c = document.createElement('canvas');
-    c.width = v.videoWidth;
-    c.height = v.videoHeight;
-    c.getContext('2d')!.drawImage(v, 0, 0);
-    c.toBlob((b) => { if (!b) return; if (!keepOpen) { stop(); setState('idle'); } onCapture(b); }, 'image/jpeg', 0.9);
+    setFlash((n) => n + 1);   // retorno imediato do toque
+    const scale = maxSide ? Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight)) : 1;
+    // Um canvas reaproveitado entre fotos (o lote tira várias seguidas).
+    const c = (canvas.current ??= document.createElement('canvas'));
+    c.width = Math.round(v.videoWidth * scale);
+    c.height = Math.round(v.videoHeight * scale);
+    c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob((b) => { if (!b) return; if (!keepOpen) { stop(); setState('idle'); } onCapture(b); }, 'image/jpeg', maxSide ? 0.85 : 0.9);
   };
 
   return (
     <div className="space-y-2">
       {state === 'on' ? (
         <div className="space-y-2">
-          <video ref={video} playsInline muted className="w-full rounded-xl bg-black aspect-video object-cover" />
+          <div className="relative">
+            <video ref={video} playsInline muted className="w-full rounded-xl bg-black aspect-video object-cover" />
+            {flash > 0 && <div key={flash} aria-hidden className="pp-flash pointer-events-none absolute inset-0 rounded-xl bg-white" />}
+          </div>
           <div className="flex gap-2">
             <Button type="button" onClick={shoot} className="flex-1"><Camera className="w-4 h-4" /> Capturar</Button>
             <Button type="button" variant="secondary" onClick={() => { stop(); setState('idle'); }}>{keepOpen ? 'Concluir' : 'Cancelar'}</Button>
@@ -72,7 +84,7 @@ export function CameraCapture({ onCapture, label = 'Fotografar', keepOpen = fals
       )}
       {state === 'denied' && <Alert tone="warning">Câmera indisponível ou sem permissão. Envie um arquivo ou siga sem foto.</Alert>}
       <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" capture={multiple ? undefined : 'environment'} multiple={multiple} className="hidden"
-        onChange={(e) => { for (const f of Array.from(e.target.files || [])) onCapture(f); e.target.value = ''; }} />
+        onChange={(e) => { for (const f of Array.from(e.target.files || [])) (onFiles || onCapture)(f); e.target.value = ''; }} />
     </div>
   );
 }

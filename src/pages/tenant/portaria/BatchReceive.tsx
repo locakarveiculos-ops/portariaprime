@@ -107,19 +107,28 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     if (!ocrEnabled) { setError('A leitura automática não está no plano. Use “Receber encomenda” para registrar uma a uma.'); return false; }
     return true;
   };
-  const add = async (b: Blob) => {
+  const count = useRef(0);   // fotos aceitas (o estado ainda não propagou entre toques rápidos)
+  const shas = useRef(new Set<string>());
+  const add = async (b: Blob, fromCamera = false) => {
     setError(null);
     if (!ready()) return;
-    if (shots.length >= MAX) { setError(`Até ${MAX} encomendas por lote. Conclua este lote e comece outro.`); return; }
+    if (count.current >= MAX) { setError(`Até ${MAX} encomendas por lote. Conclua este lote e comece outro.`); return; }
+    count.current++;
     try {
-      const photo = await preparePhoto(b);
-      if (shots.some((x) => x.photo.sha === photo.sha)) return;   // mesma foto duas vezes = uma encomenda só
+      const photo = await preparePhoto(b, { fromCamera });
+      // Mesma foto duas vezes = uma encomenda só (registro síncrono: toques rápidos não passam juntos).
+      if (shas.current.has(photo.sha)) { count.current--; URL.revokeObjectURL(photo.url); return; }
+      shas.current.add(photo.sha);
       const s: Shot = { key: photo.id, photo, state: 'sending' };
       setShots((all) => [...all, s]);
       void send(s);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { count.current--; setError(e.message); }
   };
-  const removeShot = (key: string) => setShots((all) => { const x = all.find((i) => i.key === key); if (x) URL.revokeObjectURL(x.photo.url); return all.filter((i) => i.key !== key); });
+  const removeShot = (key: string) => setShots((all) => {
+    const x = all.find((i) => i.key === key);
+    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); }
+    return all.filter((i) => i.key !== key);
+  });
 
   const load = useCallback(async (id: string) => {
     const s = await rpc<BatchStatus>('batch_status', { p_batch: id });
@@ -194,7 +203,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
             </div>
           </div>
           <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>
-          <CameraCapture onCapture={add} label="Fotografar etiquetas" keepOpen multiple />
+          <CameraCapture onCapture={(b) => add(b, true)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple />
           {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
           {shots.length > 0 && (
