@@ -8,6 +8,7 @@ import { IMPORT_HANDLERS } from './rpc-import';
 import { ASSISTANT_HANDLERS } from './rpc-assistant';
 import { MODULE_HANDLERS } from './rpc-modules';
 import { BATCH_HANDLERS } from './rpc-batch';
+import { ANNOUNCEMENT_HANDLERS } from './rpc-announcements';
 
 /** Same RPC names and parameter names the pages send to Supabase; data from the local store. */
 export type Handler = (a: Record<string, any>) => any;
@@ -95,7 +96,7 @@ const CORE: Record<string, Handler> = {
     tenant(a);
     const all = store.s.notifications.filter((n) => n.user_id === store.userId).sort((x, y) => y.created_at.localeCompare(x.created_at));
     const items = all.filter((n) => (!a.p_unread || !n.read_at) && (!a.p_before || n.created_at < a.p_before)).slice(0, a.p_limit || 20)
-      .map((n) => ({ ...n, package_status: n.package_id ? store.pkg(n.package_id)?.status ?? null : null }));
+      .map((n) => ({ ...n, package_status: n.package_id ? store.pkg(n.package_id)?.status ?? null : null, image_path: (n as any).image_path ?? null }));
     return { unread: all.filter((n) => !n.read_at).length, items };
   },
 
@@ -236,4 +237,4 @@ const CORE: Record<string, Handler> = {
   },
 };
 
-export const HANDLERS: Record<string, Handler> = { ...CORE, ...ADMIN_HANDLERS, ...DASH_HANDLERS, ...PORTARIA_HANDLERS, ...COURIER_HANDLERS, ...IMPORT_HANDLERS, ...ASSISTANT_HANDLERS, ...MODULE_HANDLERS, ...BATCH_HANDLERS };
+export const HANDLERS: Record<string, Handler> = { ...CORE, ...ADMIN_HANDLERS, ...DASH_HANDLERS, ...PORTARIA_HANDLERS, ...COURIER_HANDLERS, ...IMPORT_HANDLERS, ...ASSISTANT_HANDLERS, ...MODULE_HANDLERS, ...BATCH_HANDLERS, ...ANNOUNCEMENT_HANDLERS };

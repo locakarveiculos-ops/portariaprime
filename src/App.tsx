@@ -36,6 +36,7 @@ const Painel = lazy(() => import('./pages/tenant/PainelPage').then(m => ({ defau
 const Relatorios = lazy(() => import('./pages/tenant/RelatoriosPage').then(m => ({ default: m.RelatoriosPage })));
 const Entregadores = lazy(() => import('./pages/tenant/EntregadoresPage').then(m => ({ default: m.EntregadoresPage })));
 const Conversas = lazy(() => import('./pages/tenant/ConversasPage').then(m => ({ default: m.ConversasPage })));
+const Comunicados = lazy(() => import('./pages/tenant/ComunicadosPage').then(m => ({ default: m.ComunicadosPage })));
 const Visitantes = lazy(() => import('./pages/tenant/VisitantesPage').then(m => ({ default: m.VisitantesPage })));
 const Central = lazy(() => import('./pages/tenant/CentralPage').then(m => ({ default: m.CentralPage })));
 const Pessoas = lazy(() => import('./pages/tenant/PessoasPage').then(m => ({ default: m.PessoasPage })));
@@ -178,6 +179,7 @@ function Routes() {
     if (route.area === 'auditoria-portaria' && perm('team')) page = <PorterAudit />;
     if (route.area === 'entregadores' && admin) page = <Entregadores />;
     if (route.area === 'conversas' && perm('settings')) page = <Conversas />;
+    if (route.area === 'comunicados' && (perm('settings') || perm('approve'))) page = <Comunicados />;
     // Módulos novos: a tela confere o contrato e o banco confere de novo em cada operação.
     if (route.area === 'visitantes' && staff) page = <Visitantes />;
     if (route.area === 'central' && staff) page = <Central />;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { LifeBuoy, BarChart3, Building2, ChevronsLeft, ChevronsRight, CircleUser, HelpCircle, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, Radar, Contact, Settings, Shield, Smartphone, Truck, UserCheck, Users, X } from 'lucide-react';
+import { LifeBuoy, BarChart3, Building2, ChevronsLeft, ChevronsRight, CircleUser, HelpCircle, LayoutDashboard, LogOut, Megaphone, Menu, MessagesSquare, Package, Radar, Contact, Settings, Shield, Smartphone, Truck, UserCheck, Users, X } from 'lucide-react';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { supabase } from '../../lib/supabase';
@@ -112,6 +112,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
     { area: 'pessoas', label: 'Unidades e moradores', icon: Users, show: t.can('approve') || admin, badge: pending },
     { area: 'relatorios', label: 'Relatórios', icon: BarChart3, show: admin },
     { area: 'entregadores', label: 'Entregadores', icon: Truck, show: admin },
+    { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve') },
     { area: 'conversas', label: 'Conversas do WhatsApp', icon: MessagesSquare, show: t.can('settings') && (DEMO || !!t.overview?.entitlements?.feature_whatsapp) },
     { area: 'auditoria-portaria', label: 'Auditoria da portaria', icon: UserCheck, show: t.can('team') },
   ];

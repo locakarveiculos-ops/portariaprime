@@ -25,6 +25,8 @@ export interface MessageCtx {
   support?: { ticket_id?: string; protocol?: string } | null;
   /** Código de 6 dígitos do atendimento pelo WhatsApp (só enquanto válido). */
   bot_code?: string | null;
+  /** Comunicado do síndico (push). */
+  announcement?: { title?: string; body?: string } | null;
   /** Cadastro feito pelo WhatsApp e aprovado: link pessoal para criar a senha (7 dias, uso único). */
   password_link?: { token?: string; expires_at?: string } | null;
   contract?: {
@@ -48,6 +50,14 @@ export function render(event: string, ctx: MessageCtx, payload: any, appUrl: str
   const receiptLink = p.id ? `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/comprovante?p=${encodeURIComponent(p.id)}` : home;
   const billingLink = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/assinatura`;
   switch (event) {
+    case 'announcement': {
+      // Só push (o texto completo e a imagem ficam no app). Nunca vai por WhatsApp ou e-mail.
+      const a = ctx.announcement || {};
+      const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/notificacoes`;
+      const title = String(a.title || 'Comunicado do condomínio').slice(0, 80);
+      return { subject: title, intro: String(a.body || 'Há um novo comunicado do condomínio no app.'), lines: [], cta: ['Abrir no app', url],
+        push: { title: `${ctx.tenant_name}: ${title}`.slice(0, 100), body: String(a.body || 'Toque para ler o comunicado.').slice(0, 140), url } };
+    }
     case 'package_rejected': {
       const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/portaria?aba=buscar`;
       return { subject: 'Pendência na portaria', intro: 'Há uma encomenda recusada. Consulte a portaria para devolver.', lines: [],

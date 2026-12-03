@@ -117,7 +117,7 @@ test('recusa pelo morador: push discreto para a equipe, sem unidade/nome/PIN, li
 
 test('todo evento que o banco enfileira tem template (sem "Evento sem template")', () => {
   const events = ['package_received', 'package_reminder', 'package_picked_up', 'portal_welcome', 'access_request', 'access_received', 'access_decision',
-    'ops_alert', 'trial_reminder', 'billing_order', 'billing_paid', 'support_reply', 'quote_sent', 'contract_copy', 'package_rejected', 'resident_invite'];
+    'ops_alert', 'trial_reminder', 'billing_order', 'billing_paid', 'support_reply', 'quote_sent', 'contract_copy', 'package_rejected', 'resident_invite', 'announcement'];
   const payload = { approved: true, amount_cents: 1000, cycle: 'monthly', plan_name: 'Prime', trial_ends_at: '2026-12-01T00:00:00Z', period_end: '2026-12-01T00:00:00Z',
     kind: 'trial_d7', token: 't', protocol: 'P', valid_until: '2026-12-01T00:00:00Z' };
   for (const e of events) {
@@ -127,4 +127,12 @@ test('todo evento que o banco enfileira tem template (sem "Evento sem template")
     assert.ok(!/localhost|127\.0\.0\.1/.test(JSON.stringify(m)), `${e}: sem URL local`);
   }
   assert.throws(() => render('evento_inexistente', A, {}, APP), /sem template/);
+});
+
+test('comunicado do síndico: só push, com título do condomínio e link para as notificações do app', () => {
+  const m = render('announcement', { ...A, announcement: { title: 'Falta de água', body: 'Amanhã das 8h às 12h.' } }, {}, APP);
+  assert.equal(m.push.url, `${APP}/c/aurora/notificacoes`);
+  assert.match(m.push.title, /Falta de água/);
+  assert.equal(m.push.body, 'Amanhã das 8h às 12h.');
+  assert.equal(m.whatsapp, undefined, 'nunca por WhatsApp');
 });
