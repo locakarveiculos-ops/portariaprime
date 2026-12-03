@@ -67,6 +67,17 @@ test('comunicados: destino, central, push, imagem e permissões', async () => {
   const can = async (who) => (await db.as(who, `select app.can_read_package_file($1) ok`, [img]))[0].ok;
   assert.deepEqual([await can(ana), await can(bia), await can(sind), await can(dan)], [true, false, true, false], 'imagem: destinatário e equipe');
 
+  // Uma página cheia de avisos de encomenda não pode ocultar o comunicado com imagem.
+  const newest = (await inbox(ana))[0];
+  await db.as(ana, 'update notifications set read_at=now() where id <> $1', [newest.id]);
+  await db.sql(`insert into notifications(tenant_id,user_id,kind,title,body) select $1,$2,'package_received','Nova encomenda','Retirada' from generate_series(1,25)`, [A, ana]);
+  const pending = () => db.rpc(ana, 'resident_pending_announcement', { p_tenant: A });
+  assert.equal((await pending()).image_path, img);
+  assert.equal((await pending()).id, newest.id);
+  assert.equal(await db.rpc(dan, 'resident_pending_announcement', { p_tenant: A }), null);
+  await db.as(ana, 'update notifications set read_at=now() where id=$1', [newest.id]);
+  assert.equal(await pending(), null);
+
   // Histórico do síndico.
   const hist = await db.rpc(sind, 'announcement_list', { p_tenant: A });
   assert.equal(hist[0].id, pic.id);

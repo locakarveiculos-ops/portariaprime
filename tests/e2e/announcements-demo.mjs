@@ -41,9 +41,22 @@ try {
 
   // Morador do bloco A recebe na central (a demonstração guarda arquivos só em memória: a troca de perfil recarrega
   // a página, então aqui conferimos texto e o vínculo da imagem; no sistema real a imagem vem do armazenamento).
+  await page.goto(`${APP}/c/demonstracao/inicio?perfil=morador`);
+  const popup = page.getByRole('dialog', { name: 'Manutenção do elevador' });
+  await popup.waitFor({ timeout: 15000 });
+  assert.match(await popup.innerText(), /Elevador do bloco A parado amanhã/);
+  for (const [width, height] of [[320, 568], [768, 1024], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const box = await popup.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Janela dentro da tela ${width}×${height}`);
+  }
+  await popup.getByRole('button', { name: 'Ver depois' }).click();
+  await page.reload(); await popup.waitFor();
+  await popup.getByRole('button', { name: 'Marcar como lido' }).click();
+  await popup.waitFor({ state: 'detached' });
   await page.goto(`${APP}/c/demonstracao/notificacoes?perfil=morador`);
   await page.getByText('Manutenção do elevador').waitFor({ timeout: 15000 });
-  assert.match(await page.locator('body').innerText(), /Elevador do bloco A parado amanhã/);
+  assert.equal(await page.getByRole('dialog').count(), 0);
   assert.deepEqual(errors, [], 'sem erros de página');
   console.log('OK comunicados: envio por bloco com imagem; morador recebe e amplia sem sair do app');
 } finally { await browser.close(); }

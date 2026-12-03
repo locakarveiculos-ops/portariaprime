@@ -6,6 +6,8 @@ import { onLink } from '../../lib/router';
 import { publicLogoUrl } from '../../lib/theme';
 import { unitName } from '../../lib/format';
 import { useNotifications } from '../../components/NotificationBell';
+import { useSession } from '../../lib/session';
+import { AnnouncementPopup } from './AnnouncementPopup';
 import { Alert, Button, Spinner } from '../../components/ui';
 
 export interface Unit { id: string; block: string | null; label: string; since?: string }
@@ -31,6 +33,7 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
   const prefKey = `pp_unit:${t.tenant.id}`;
   const [unit, setUnitState] = useState<string | null>(() => { try { return sessionStorage.getItem(prefKey); } catch { return null; } });
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('pp_res_nav') === '1'; } catch { return false; } });
+  const { session } = useSession();
   const { data, load: refreshUnread } = useNotifications(false);
   const unread = data?.unread || 0;
 
@@ -103,7 +106,8 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
           </div>
         </header>
 
-        <main className="w-full max-w-3xl mx-auto px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 flex-1">
+        {session?.user.id && <AnnouncementPopup key={`${t.tenant.id}:${session.user.id}`} userId={session.user.id} onRead={refreshUnread} />}
+      <main className="w-full max-w-3xl mx-auto px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 flex-1">
           {error ? <div className="space-y-3"><Alert tone="danger">Não foi possível carregar seus dados agora. {error}</Alert><Button onClick={reloadProfile}>Tentar novamente</Button></div>
             : !profile ? <Spinner />
             : <Ctx.Provider value={{ base, name: profile.full_name, email: profile.email, units, unit: current, setUnit, unread, refreshUnread, reloadProfile }}>{children}</Ctx.Provider>}

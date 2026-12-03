@@ -8,6 +8,12 @@ const list: Ann[] = [];
 const norm = (b: string | null) => (b || '').trim().toUpperCase().replace(/^(BLOCO|BL|TORRE)\s*/, '');
 
 export const ANNOUNCEMENT_HANDLERS: Record<string, Handler> = {
+  resident_pending_announcement: (a) => {
+    tenant(a);
+    if (store.user.role !== 'morador') return null;
+    return store.s.notifications.filter(n => n.kind === 'announcement' && n.user_id === store.userId && !n.read_at)
+      .sort((x, y) => x.created_at.localeCompare(y.created_at) || x.id.localeCompare(y.id))[0] || null;
+  },
   announcement_blocks: (a) => { tenant(a); admin(); return [...new Set(store.s.units.filter((u) => u.active && u.block).map((u) => u.block!.trim()))].sort(); },
   announcement_list: (a) => { tenant(a); admin();
     return list.map((x) => ({ id: x.id, title: x.title, body: x.body, scope: x.scope, blocks: x.blocks, image_path: x.image_path,
