@@ -140,8 +140,24 @@ test('avisos: WhatsApp de chegada só 5 min depois e no máximo 1 por minuto por
   assert.equal(await svc('whatsapp_pace_claim', { p_instance: inst }), true, 'primeiro aviso do minuto sai');
   assert.equal(await svc('whatsapp_pace_claim', { p_instance: inst }), false, 'segundo no mesmo minuto espera');
   assert.equal(await svc('whatsapp_pace_claim', { p_instance: 'pp-22222222-bbbb' }), true, 'outro número não espera');
+  // Mesmo relógio/transação para testar a fronteira sem depender de sleep nem da velocidade do CI.
+  for (const [age, expected] of [['55 seconds', false], ['59.999 seconds', false], ['60 seconds', true]]) {
+    await db.raw.transaction(async tx => {
+      await tx.query(`update whatsapp_pacing set last_at = now() - $2::interval where instance=$1`, [inst, age]);
+      assert.equal((await tx.query(`select public.whatsapp_pace_claim($1) ok`, [inst])).rows[0].ok, expected, age);
+    });
+  }
   await db.sql(`update whatsapp_pacing set last_at = now() - interval '61 seconds' where instance=$1`, [inst]);
   assert.equal(await svc('whatsapp_pace_claim', { p_instance: inst }), true, 'passado 1 min, libera');
+
+  const begin = () => svc('package_whatsapp_slot_begin', { p_instance: inst });
+  await db.sql(`update whatsapp_pacing set last_at = now() - interval '61 seconds' where instance=$1`, [inst]);
+  const token = await begin(); assert.ok(token);
+  for (let i = 0; i < 39; i++) assert.equal(await begin(), null, 'outros avisos do lote esperam');
+  await svc('package_whatsapp_slot_finish', { p_instance: inst, p_token: crypto.randomUUID() });
+  assert.equal((await db.sql(`select slot_token from whatsapp_pacing where instance=$1`, [inst]))[0].slot_token, token);
+  await svc('package_whatsapp_slot_finish', { p_instance: inst, p_token: token });
+  assert.equal(await begin(), null, 'terminado o envio, começa outro minuto completo');
 
   // Reagendar sem gastar tentativa nem marcar falha.
   const [job] = await db.sql(`select id from notification_jobs where channel='whatsapp' and payload->>'package_id'=$1`, [r.id]);

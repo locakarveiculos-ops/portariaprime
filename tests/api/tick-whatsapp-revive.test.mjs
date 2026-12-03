@@ -26,7 +26,7 @@ async function run(evoState, event = 'package_received', { paceFree = 99 } = {})
       if (m[1] === 'notification_context') return Response.json(structuredClone(ctx));
       if (m[1] === 'consume_whatsapp') return Response.json(true);
       if (m[1] === 'defer_notification_job') return Response.json('waiting');
-      if (m[1] === 'whatsapp_pace_claim') return Response.json(paceFree-- > 0);
+      if (m[1] === 'package_whatsapp_slot_begin') return Response.json(paceFree-- > 0 ? 'aaaaaaaa-1111-4222-8333-123456789012' : null);
       if (m[1] === 'batch_claim_items' || m[1] === 'batch_photo_pending') return Response.json([]);
       if (m[1] === 'claim_payment_events') return Response.json([]);
       return Response.json(null);
@@ -77,5 +77,5 @@ test('ritmo: com 1 vaga no minuto, só 1 aviso de encomenda sai; o outro volta p
 test('ritmo: avisos que não são de encomenda (cadastro) não esperam vaga', async () => {
   const r = await run('open', 'access_received', { paceFree: 0 });
   assert.ok(r.sent.length >= 1);
-  assert.equal(calls(r, 'whatsapp_pace_claim').length, 0);
+  assert.equal(calls(r, 'package_whatsapp_slot_begin').length, 0);
 });

@@ -157,8 +157,8 @@ async function run(request: Request) {
   const waRevived = new Map<string, boolean>();
   // Vaga de envio por número (no banco: vale entre rodadas e workers em paralelo). Erro na consulta = não envia agora.
   const pace = async (instance: string) => {
-    const { data, error } = await svc.rpc('whatsapp_pace_claim', { p_instance: instance });
-    return !error && data === true;
+    const { data, error } = await svc.rpc('package_whatsapp_slot_begin', { p_instance: instance });
+    return !error && typeof data === 'string' && data ? data : null;
   };
   const revived = async (tenantId: string, instance: string) => {
     if (!waRevived.has(instance)) {
@@ -250,15 +250,28 @@ async function run(request: Request) {
             res = { status: 'failed', error: 'WhatsApp do condomínio desconectado' };
           } else {
             // Aviso de encomenda: 1 por minuto neste número. Sem vaga, volta para a fila sem gastar tentativa nem franquia.
-            if (PACED.has(job.event) && !(await pace(wa.instance))) {
-              await svc.rpc('pace_notification_job', { p_job: job.id });
+            const paced = PACED.has(job.event);
+            const started = performance.now();
+            const token = paced ? await pace(wa.instance) : null;
+            if (paced && !token) {
+              const { error } = await svc.rpc('pace_notification_job', { p_job: job.id });
+              if (error) throw new Error('Falha ao reagendar aviso.');
               counts[`${job.channel}:paced`] = (counts[`${job.channel}:paced`] || 0) + 1;
               continue;
             }
-            const { data: allowed } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
-            res = !allowed ? { status: 'disabled', error: 'Franquia de WhatsApp esgotada' }
-              : pdf ? await sendWhatsAppDocument(wa.instance, job.recipient, m.whatsapp, pdf)
-              : await sendMessage(wa.instance);
+            try {
+              const { data: allowed, error } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
+              if (error) throw new Error('Falha ao consultar franquia.');
+              // Não despachar tardiamente após uma reserva expirada. PDF pode levar até 30 s no provedor.
+              if (token && performance.now() - started >= 15_000) throw new Error('Janela de despacho encerrada; envio não iniciado.');
+              res = !allowed ? { status: 'disabled', error: 'Franquia de WhatsApp esgotada' }
+                : pdf ? await sendWhatsAppDocument(wa.instance, job.recipient, m.whatsapp, pdf)
+                : await sendMessage(wa.instance);
+            } finally {
+              // Se não confirmar, permanece a reserva conservadora do banco; nunca repetir um POST por falha aqui.
+              if (token) await svc.rpc('package_whatsapp_slot_finish', { p_instance: wa.instance, p_token: token })
+                .then(({ error }) => { if (error) console.error('[pacing] reserva mantida'); }, () => console.error('[pacing] reserva mantida'));
+            }
           }
         }
       } else {
