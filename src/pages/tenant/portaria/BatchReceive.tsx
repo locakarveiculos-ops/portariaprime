@@ -6,6 +6,7 @@ import { supabase } from '../../../lib/supabase';
 import { api, rpc } from '../../../lib/api';
 import { signedUrl } from '../../../lib/files';
 import { setCaptureBusy } from '../../../lib/capture';
+import { createUploadQueue, type UploadState } from '../../../lib/upload-queue';
 import { DEMO } from '../../../demo/mode';
 import { CARRIERS, dateTime, unitName } from '../../../lib/format';
 import { listPackages, matchUnits, type StorageLoc, type UnitRow } from '../../../lib/packages';
@@ -22,7 +23,7 @@ import { preparePhoto, type GalleryPhoto } from '../../../components/PhotoGaller
  * A tela pode ser fechada a qualquer momento: o lote continua e volta pelo cartão "Lotes recentes" da portaria.
  */
 type Step = 'capture' | 'report';
-interface Shot { key: string; photo: GalleryPhoto; state: 'sending' | 'sent' | 'error'; error?: string }
+interface Shot { key: string; photo: GalleryPhoto; state: UploadState; error?: string }
 export interface BatchItem {
   id: string; position: number; status: 'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded'; reason: string | null;
   ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null } | null;
@@ -44,9 +45,12 @@ const REASON: Record<string, string> = {
 export const reasonText = (r: string | null) => (r ? REASON[r] || r : 'Precisa de conferência');
 
 /** Envia a foto para o servidor (pasta do lote) e adiciona ao lote. Idempotente pelo sha da foto. */
-async function uploadShot(tenantId: string, batchId: string, p: GalleryPhoto) {
+async function uploadShot(tenantId: string, batchId: string, p: GalleryPhoto, signal?: AbortSignal) {
   const path = `${tenantId}/batches/${batchId}/${p.sha.slice(0, 32)}.jpg`;
+  // O upload do Storage não aceita cancelamento: o tempo máximo é da fila. Envio atrasado que termina depois não duplica
+  // (mesmo caminho = hash da foto; "já existe" conta como enviado).
   const { error } = await supabase.storage.from('tenant-private').upload(path, p.blob, { contentType: 'image/jpeg', upsert: false });
+  if (signal?.aborted) throw new Error('O envio demorou demais. Verifique a internet e toque em Reenviar.');
   // Já enviado antes (nova tentativa após queda de rede): segue para o vínculo.
   if (error && !/exist|duplicate/i.test(error.message)) throw new Error('Falha ao enviar a foto. Verifique a conexão e tente de novo.');
   return rpc('batch_add_item', { p_batch: batchId, p_path: path, p_sha: p.sha });
@@ -96,11 +100,20 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
       p_received_by_name: receiver.trim() }).then((b) => { setBatchId(b.id); return b.id; }, (e) => { creating.current = null; throw e; });
     return creating.current;
   };
-  const send = async (s: Shot) => {
-    patch(s.key, { state: 'sending', error: undefined });
-    try { await uploadShot(t.tenant.id, await ensureBatch(), s.photo); patch(s.key, { state: 'sent' }); }
-    catch (e: any) { patch(s.key, { state: 'error', error: e.message }); }
-  };
+  // Fila de envio: 2 fotos ao mesmo tempo, 30 s por tentativa, 2 novas tentativas sozinhas. Nada fica "Enviando" para sempre.
+  const photos = useRef(new Map<string, GalleryPhoto>());
+  const queue = useRef<ReturnType<typeof createUploadQueue> | null>(null);
+  const getBatch = useRef(ensureBatch);
+  getBatch.current = ensureBatch;
+  queue.current ??= createUploadQueue({
+    run: async (key, signal) => {
+      const p = photos.current.get(key);
+      if (!p) return;
+      await uploadShot(t.tenant.id, await getBatch.current(), p, signal);
+    },
+    onState: (key, state, err) => patch(key, { state, error: err }),
+  });
+  const send = (s: Shot) => queue.current!.retry(s.key);
   const ready = () => {
     if (courier.trim().length < 2) { setError('Informe o nome do entregador antes de fotografar.'); return false; }
     if (receiver.trim().length < 2) { setError('Informe o porteiro que está recebendo.'); return false; }
@@ -119,14 +132,15 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
       // Mesma foto duas vezes = uma encomenda só (registro síncrono: toques rápidos não passam juntos).
       if (shas.current.has(photo.sha)) { count.current--; URL.revokeObjectURL(photo.url); return; }
       shas.current.add(photo.sha);
-      const s: Shot = { key: photo.id, photo, state: 'sending' };
+      const s: Shot = { key: photo.id, photo, state: 'queued' };
+      photos.current.set(s.key, photo);
       setShots((all) => [...all, s]);
-      void send(s);
+      queue.current!.add(s.key);
     } catch (e: any) { count.current--; setError(e.message); }
   };
   const removeShot = (key: string) => setShots((all) => {
     const x = all.find((i) => i.key === key);
-    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); }
+    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); photos.current.delete(key); queue.current?.remove(key); }
     return all.filter((i) => i.key !== key);
   });
 
@@ -139,7 +153,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   /** Concluir: todas as fotos no servidor → fecha o lote → relatório. Leitura começa no servidor sem prender a tela. */
   const finish = async () => {
     setError(null);
-    if (shots.some((s) => s.state === 'sending')) return setError('Aguarde terminar o envio das fotos.');
+    if (count.current > shots.length || shots.some((s) => s.state === 'sending' || s.state === 'queued')) return setError('Ainda há fotos sendo preparadas ou enviadas. Aguarde para concluir o lote.');
     const failed = shots.filter((s) => s.state === 'error');
     if (failed.length) return setError(`${failed.length} foto(s) não foram enviadas. Toque em “Reenviar” ou remova antes de concluir.`);
     if (!shots.length || !batchId) return setError('Fotografe pelo menos uma etiqueta.');
@@ -176,15 +190,19 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     ? <Button key="fim" type="button" className={big} onClick={onClose}>{status?.status === 'done' ? 'Fechar' : 'Fechar (a leitura continua)'}</Button>
     : <>{error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
       <Button key="concluir" type="button" className={big} loading={busy} disabled={!shots.length} onClick={finish}>
-        {shots.some((s) => s.state === 'sending') ? `Enviando fotos… ${sent}/${shots.length}` : `Concluir lote (${shots.length})`}
+        {shots.some((s) => s.state === 'sending' || s.state === 'queued') ? `Enviando fotos… ${sent}/${shots.length}` : `Concluir lote (${shots.length})`}
       </Button></>;
 
   return (
     <>
-    <Modal title="Receber várias encomendas" step={step === 'report' ? 'Relatório do entregador' : `${shots.length} foto(s) · uma etiqueta por foto`}
+    <Modal title="Receber várias encomendas" step={step === 'report' ? 'Relatório do entregador' : 'Captura · uma etiqueta por foto'}
       onClose={onClose} wide footer={footer}>
       {step === 'capture' ? (
         <div className="space-y-4">
+          {batchId ? (
+            // Lote começado: só o resumo (a câmera fica no topo; ninguém precisa rolar a cada foto).
+            <p className="text-sm rounded-xl border border-line px-3 py-2"><strong>{courier}</strong>{carrier ? ` · ${carrier}` : ''} · recebido por {receiver}</p>
+          ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Field label="Entregador (obrigatório)"><Input value={courier} disabled={!!batchId} onChange={(e) => setCourier(e.target.value)} maxLength={80} autoComplete="off" placeholder="Ex.: João - Mercado Livre" /></Field>
@@ -202,8 +220,9 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
               {!batchId && <Chips label="Porteiros recentes" options={porters} selected={[receiver]} onPick={(n) => { edited.current = true; setReceiver(n); }} />}
             </div>
           </div>
-          <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>
-          <CameraCapture onCapture={(b) => add(b, true)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple />
+          )}
+          {!batchId && <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>}
+          <CameraCapture onCapture={(b) => add(b, true)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple sticky />
           {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
           {shots.length > 0 && (
@@ -213,7 +232,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
                   <img src={x.photo.url} alt={`Etiqueta ${i + 1}`} className="h-24 w-full object-cover" />
                   <span className="absolute top-1 left-1 text-[11px] px-1.5 rounded bg-surface">{i + 1}</span>
                   <span className="absolute bottom-1 left-1 right-1 text-[11px] px-1.5 rounded bg-surface flex items-center gap-1">
-                    {x.state === 'sending' ? <><Loader2 className="w-4 h-4 animate-spin" />Enviando</>
+                    {x.state === 'sending' || x.state === 'queued' ? <><Loader2 className="w-4 h-4 animate-spin" />{x.state === 'queued' ? 'Na fila' : 'Enviando'}</>
                       : x.state === 'sent' ? <><CheckCircle2 className="w-4 h-4 text-success" />Enviada</>
                       : <button type="button" className="flex items-center gap-1 text-danger" onClick={() => send(x)} title={x.error}><XCircle className="w-4 h-4" />Reenviar</button>}
                   </span>

@@ -6,7 +6,7 @@ import { Alert, Button } from './ui';
  * Captura de foto pela câmera, com alternativa de arquivo quando a permissão
  * é negada ou não há câmera. Devolve Blob JPEG (re-encodado no chamador).
  */
-export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOpen = false, multiple = false, maxSide }: {
+export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOpen = false, multiple = false, maxSide, sticky = false }: {
   onCapture: (b: Blob) => void; label?: string;
   /** Arquivos escolhidos no aparelho (sem passar pelo canvas: quem recebe reencoda e tira EXIF). Padrão: onCapture. */
   onFiles?: (b: Blob) => void;
@@ -16,6 +16,8 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
   multiple?: boolean;
   /** Captura já reduzida (lado maior em px) e em JPEG final: evita reencodar depois (fotos seguidas sem espera). */
   maxSide?: number;
+  /** Lote: câmera e "Capturar" presos no topo da área rolável enquanto abertos (fotos em sequência sem rolar). */
+  sticky?: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -23,6 +25,7 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
   const [flash, setFlash] = useState(0);
   const stream = useRef<MediaStream | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const box = useRef<HTMLDivElement>(null);
 
   const stop = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -37,6 +40,8 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
     if (state !== 'on' || !v || !stream.current) return;
     v.srcObject = stream.current;
     v.play().catch(() => { /* autoplay bloqueado: o usuário toca no vídeo */ });
+    // Câmera aberta: traz o botão Capturar para a tela (no celular ficava abaixo do formulário).
+    box.current?.scrollIntoView({ block: 'nearest' });
   }, [state]);
 
   const start = async () => {
@@ -66,9 +71,9 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
   return (
     <div className="space-y-2">
       {state === 'on' ? (
-        <div className="space-y-2">
+        <div ref={box} className={`space-y-2 ${sticky ? 'sticky top-0 z-10 bg-surface pb-2 -mx-1 px-1' : ''}`}>
           <div className="relative">
-            <video ref={video} playsInline muted className="w-full rounded-xl bg-black aspect-video object-cover" />
+            <video ref={video} playsInline muted className={`w-full rounded-xl bg-black aspect-video object-cover ${sticky ? 'max-h-[38vh]' : ''}`} />
             {flash > 0 && <div key={flash} aria-hidden className="pp-flash pointer-events-none absolute inset-0 rounded-xl bg-white" />}
           </div>
           <div className="flex gap-2">

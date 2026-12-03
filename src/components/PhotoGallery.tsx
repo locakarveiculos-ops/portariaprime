@@ -4,7 +4,22 @@ import { supabase } from '../lib/supabase';
 import { rpc } from '../lib/api';
 import { reencode, signedUrl, uploadPackageFile } from '../lib/files';
 import { CameraCapture } from './CameraCapture';
-import { Alert, Button } from './ui';
+import { createPortal } from 'react-dom';
+import { Alert, Button, Modal } from './ui';
+
+/** Amplia a foto já autorizada dentro do aplicativo, inclusive no quiosque sem navegador externo. */
+export function ExpandablePhoto({ src, alt, className }: { src: string; alt: string; className: string }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return <>
+    <button type="button" aria-label={`Ampliar: ${alt}`} aria-haspopup="dialog" onClick={() => setOpen(true)} className="min-w-0 shrink-0 cursor-zoom-in rounded-lg">
+      <img src={src} alt={alt} className={className} />
+    </button>
+    {open && createPortal(<Modal title={alt} onClose={close} wide footer={<Button type="button" onClick={close}>Voltar à conferência</Button>}>
+      <img src={src} alt={alt} className="block w-full max-h-[70dvh] object-contain" />
+    </Modal>, document.body)}
+  </>;
+}
 
 export const MAX_PHOTOS = 8;
 const MAX_INPUT = 20 * 1024 * 1024;   // arquivo bruto aceito antes de reduzir
@@ -111,7 +126,7 @@ export function PackagePhotos({ packageId, title = 'Fotos do recebimento' }: { p
     <figure className="space-y-1">
       <figcaption className="text-[11px] text-muted">{title} ({urls.length})</figcaption>
       <div className="grid grid-cols-4 gap-2">
-        {urls.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt={`Foto ${i + 1} do recebimento`} className="h-20 w-full object-cover rounded" /></a>)}
+        {urls.map((u, i) => <ExpandablePhoto key={u} src={u} alt={`Foto ${i + 1} do recebimento`} className="h-20 w-full object-cover rounded" />)}
       </div>
     </figure>
   );

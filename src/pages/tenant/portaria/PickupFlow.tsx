@@ -11,7 +11,7 @@ import { Alert, Button, Field, Input, Modal, Select } from '../../../components/
 import { QrCodeScanner } from '../../../components/QrCodeScanner';
 import { SignaturePad } from '../../../components/SignaturePad';
 import { CameraCapture } from '../../../components/CameraCapture';
-import { PackagePhotos } from '../../../components/PhotoGallery';
+import { ExpandablePhoto, PackagePhotos } from '../../../components/PhotoGallery';
 import { DemoPhotoSample, DemoQrSample } from '../../../demo/samples';
 
 export type PickupPackage = PackageRow & {
@@ -71,7 +71,7 @@ function PackageSummary({ pkg }: { pkg: PickupPackage }) {
   return (
     <>
       <div className="rounded-xl bg-surface-2 p-3 text-sm flex gap-3">
-        {labelUrl && <img src={labelUrl} alt="Foto da etiqueta no recebimento" className="h-24 w-24 rounded-lg object-cover shrink-0" />}
+        {labelUrl && <ExpandablePhoto src={labelUrl} alt="Foto da etiqueta no recebimento" className="h-24 w-24 rounded-lg object-cover" />}
         <div className="min-w-0 space-y-1">
           <p className="font-semibold">{unitName(pkg.unit_block, pkg.unit_label, t.unitLabels)} · {pkg.carrier}</p>
           <p className="text-muted break-all">{pkg.tracking_code || 'Sem rastreio'} · recebida {dateTime(pkg.received_at, t.tenant.timezone)}</p>
