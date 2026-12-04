@@ -209,7 +209,8 @@ export function createDemoClient() {
     channel,
     async removeChannel(ch: Channel) { chans.delete(ch); return ch.unsubscribe(); },
     async removeAllChannels() { const all = [...chans]; chans.clear(); return Promise.all(all.map((c) => c.unsubscribe())); },
-    storage: { from: (bucket: string) => (bucket === 'tenant-private' ? priv : deniedBucket) },
+    // Anexos de comunicado usam o mesmo armazenamento em memória (bucket próprio no sistema real).
+    storage: { from: (bucket: string) => (bucket === 'tenant-private' || bucket === 'announcement-files' ? priv : deniedBucket) },
     functions: { invoke: denied },
     auth: {
       onAuthStateChange(cb: (event: string, s: any) => void) {

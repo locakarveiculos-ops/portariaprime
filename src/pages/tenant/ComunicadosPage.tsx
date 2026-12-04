@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ImagePlus, Megaphone, Send, X } from 'lucide-react';
+import { Megaphone, Paperclip, Send, X } from 'lucide-react';
 import { useTenant } from '../../lib/tenant';
 import { rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
@@ -8,15 +8,19 @@ import { dateTime, unitName } from '../../lib/format';
 import { loadUnits, matchUnits, type UnitRow } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Chips, Empty, Field, Input, Spinner, inputCls, toast } from '../../components/ui';
 import { AnnouncementImage } from '../../components/AnnouncementImage';
+import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
+import { ACCEPT, MAX_FILES, checkFile, safeName, sizeText, type FileKind } from '../../lib/announcement-files';
 
 /**
  * Comunicados do síndico pelo app (não usa WhatsApp nem e-mail).
- * Destino: todos os moradores, blocos ou unidades. Imagem opcional (reduzida no aparelho, sem localização).
+ * Destino: todos os moradores, blocos ou unidades. Até 5 anexos (PDF, Office, texto, CSV, imagens) de 20 MB;
+ * imagens são reduzidas no aparelho (sem localização), os demais vão como estão.
  * O morador recebe no sino / Notificações do app e um push no celular (se ativou as notificações).
  */
 type Scope = 'all' | 'blocks' | 'units';
 interface Sent { id: string; title: string; body: string; scope: Scope; blocks: string[] | null; units: string[] | null;
-  image_path: string | null; recipients: number; read: number; created_at: string; author: string | null }
+  image_path: string | null; attachments?: Attachment[]; recipients: number; read: number; created_at: string; author: string | null }
+interface Picked { key: string; blob: Blob; name: string; mime: string; ext: string; kind: FileKind; preview: string | null }
 
 export function ComunicadosPage() {
   const t = useTenant();
@@ -28,7 +32,8 @@ export function ComunicadosPage() {
   const [units, setUnits] = useState<UnitRow[]>([]);
   const [picked, setPicked] = useState<UnitRow[]>([]);
   const [q, setQ] = useState('');
-  const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);
+  const [files, setFiles] = useState<Picked[]>([]);
+  const [progress, setProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<Sent[] | null>(null);
@@ -39,20 +44,27 @@ export function ComunicadosPage() {
     rpc<string[]>('announcement_blocks', { p_tenant: t.tenant.id }).then(setAllBlocks).catch(() => {});
     loadUnits(t.tenant.id).then((u) => setUnits(u.filter((x) => x.active))).catch(() => {});
   }, [t.tenant.id, load]);
-  useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+  const freeAll = (list: Picked[]) => list.forEach((f) => f.preview && URL.revokeObjectURL(f.preview));
 
-  const pickImage = async (f: File | undefined) => {
-    if (!f) return;
+  const pickFiles = async (list: FileList | null) => {
+    if (!list?.length) return;
     setError(null);
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return setError('Use foto JPG, PNG ou WebP.');
-    if (f.size > 20 * 1024 * 1024) return setError('Imagem muito grande (máx. 20 MB).');
-    try {
-      // Reencodar tira dados ocultos (localização, câmera) e reduz o arquivo.
-      const blob = await reencode(f, { max: 1600, quality: 0.85 });
-      if (blob.size > 5 * 1024 * 1024) return setError('Imagem muito detalhada mesmo após reduzir. Tente outra.');
-      setImage({ blob, url: URL.createObjectURL(blob) });
-    } catch (e: any) { setError(e.message); }
+    const add: Picked[] = [];
+    for (const f of Array.from(list)) {
+      if (files.length + add.length >= MAX_FILES) { setError(`Anexe no máximo ${MAX_FILES} arquivos.`); break; }
+      const c = checkFile(f);
+      if (c.ok === false) { setError(c.error); continue; }
+      try {
+        // Imagem: reencodar tira localização e dados da câmera e reduz o tamanho. Documento vai como está.
+        const image = c.kind === 'image';
+        const blob = image ? await reencode(f, { max: 1600, quality: 0.85 }) : f;
+        add.push({ key: crypto.randomUUID(), blob, name: image ? safeName(f.name).replace(/\.[^.]+$/, '.jpg') : safeName(f.name),
+          mime: image ? 'image/jpeg' : c.mime, ext: image ? 'jpg' : c.ext, kind: c.kind, preview: image ? URL.createObjectURL(blob) : null });
+      } catch (e: any) { setError(`${safeName(f.name)}: ${e.message}`); }
+    }
+    setFiles((x) => [...x, ...add]);
   };
+  const removeFile = (key: string) => setFiles((x) => { freeAll(x.filter((f) => f.key === key)); return x.filter((f) => f.key !== key); });
 
   const recipientsText = scope === 'all' ? 'todos os moradores' : scope === 'blocks' ? `bloco(s) ${blocks.join(', ')}`
     : `${picked.length} unidade(s)`;
@@ -66,20 +78,25 @@ export function ComunicadosPage() {
     if (!window.confirm(`Enviar este comunicado para ${recipientsText} pelo app?`)) return;
     setBusy(true);
     try {
-      let path: string | null = null;
-      if (image) {
+      // Arquivos primeiro (um de cada vez, com progresso); o comunicado só sai se todos subirem.
+      const uploaded: { path: string; name: string; mime: string }[] = [];
+      for (const [i, f] of files.entries()) {
+        setProgress(`Enviando anexo ${i + 1} de ${files.length}: ${f.name} (${sizeText(f.blob.size)})…`);
         const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        path = `${t.tenant.id}/announcements/${hex}.jpg`;
-        const { error: ue } = await supabase.storage.from('tenant-private').upload(path, image.blob, { contentType: 'image/jpeg', upsert: false });
-        if (ue) throw new Error('Falha ao enviar a imagem. Verifique a conexão e tente de novo.');
+        const path = `${t.tenant.id}/announcement-files/${hex}.${f.ext}`;
+        const { error: ue } = await supabase.storage.from('announcement-files').upload(path, f.blob, { contentType: f.mime, upsert: false });
+        if (ue) throw new Error(`Falha ao enviar ${f.name}. Verifique a conexão e tente de novo.`);
+        uploaded.push({ path, name: f.name, mime: f.mime });
       }
-      const r = await rpc<{ recipients: number }>('announcement_send', { p_tenant: t.tenant.id, p_title: title.trim(), p_body: body.trim(),
-        p_scope: scope, p_blocks: scope === 'blocks' ? blocks : null, p_units: scope === 'units' ? picked.map((u) => u.id) : null, p_image_path: path });
+      setProgress('Enviando comunicado…');
+      const r = await rpc<{ recipients: number }>('announcement_send_v2', { p_tenant: t.tenant.id, p_title: title.trim(), p_body: body.trim(),
+        p_scope: scope, p_blocks: scope === 'blocks' ? blocks : null, p_units: scope === 'units' ? picked.map((u) => u.id) : null, p_files: uploaded });
       toast.success(`Comunicado enviado para ${r.recipients} morador(es).`);
-      setTitle(''); setBody(''); setImage(null); setPicked([]); setBlocks([]); setScope('all');
+      freeAll(files);
+      setTitle(''); setBody(''); setFiles([]); setPicked([]); setBlocks([]); setScope('all');
       await load();
     } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setProgress(null); }
   };
 
   const found = q.trim() ? matchUnits(units, q).filter((u) => !picked.some((p) => p.id === u.id)).slice(0, 12) : [];
@@ -95,16 +112,24 @@ export function ComunicadosPage() {
         </Field>
 
         <div className="space-y-2">
-          <p className="text-sm font-medium">Imagem (opcional)</p>
-          {image ? (
-            <div className="flex items-start gap-3">
-              <img src={image.url} alt="Imagem do comunicado" className="h-28 w-28 rounded-xl object-cover border border-line" />
-              <Button type="button" variant="ghost" onClick={() => setImage(null)}><X className="w-4 h-4" /> Remover</Button>
-            </div>
-          ) : (
+          <p className="text-sm font-medium">Anexos (opcional)</p>
+          <p className="text-xs text-muted">Até {MAX_FILES} arquivos de 20 MB: PDF, Word, Excel, PowerPoint, texto, CSV ou imagem.</p>
+          {files.length > 0 && (
+            <ul className="space-y-2" aria-label="Anexos escolhidos">
+              {files.map((f) => (
+                <li key={f.key} className="flex items-center gap-3 rounded-xl border border-line p-2">
+                  {f.preview ? <img src={f.preview} alt="" className="h-12 w-12 rounded-lg object-cover" /> : <Paperclip className="w-6 h-6 shrink-0 text-primary" aria-hidden />}
+                  <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium">{f.name}</span><span className="text-xs text-muted">{sizeText(f.blob.size)}</span></span>
+                  <Button type="button" variant="ghost" disabled={busy} onClick={() => removeFile(f.key)} aria-label={`Remover anexo ${f.name}`}><X className="w-4 h-4" /></Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {files.length < MAX_FILES && (
             <label className="inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border border-dashed border-line cursor-pointer text-sm">
-              <ImagePlus className="w-4 h-4" aria-hidden /> Escolher imagem
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { void pickImage(e.target.files?.[0]); e.target.value = ''; }} />
+              <Paperclip className="w-4 h-4" aria-hidden /> Anexar arquivos
+              <input type="file" multiple accept={ACCEPT} className="sr-only" aria-label="Anexar arquivos" disabled={busy}
+                onChange={(e) => { void pickFiles(e.target.files); e.target.value = ''; }} />
             </label>
           )}
         </div>
@@ -136,6 +161,7 @@ export function ComunicadosPage() {
           )}
         </div>
 
+        {progress && <p role="status" className="text-sm text-muted">{progress}</p>}
         {error && <Alert tone="danger">{error}</Alert>}
         <Button type="button" className="w-full sm:w-auto min-h-12" loading={busy} onClick={send}><Send className="w-4 h-4" /> Enviar comunicado</Button>
       </Card>
@@ -152,6 +178,7 @@ export function ComunicadosPage() {
                 </div>
                 <p className="text-sm whitespace-pre-wrap break-words">{a.body}</p>
                 {a.image_path && <AnnouncementImage path={a.image_path} />}
+                {a.attachments && a.attachments.length > 0 && <AnnouncementAttachments files={a.attachments} />}
                 <p className="text-xs text-muted">{dateTime(a.created_at, t.tenant.timezone)} · {a.scope === 'all' ? 'Todos os moradores'
                   : a.scope === 'blocks' ? `Blocos: ${(a.blocks || []).join(', ')}` : `Unidades: ${(a.units || []).join(', ')}`}{a.author ? ` · ${a.author}` : ''}</p>
               </Card></li>

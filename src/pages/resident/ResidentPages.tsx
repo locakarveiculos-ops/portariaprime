@@ -11,6 +11,7 @@ import { useResident } from './ResidentShell';
 import { InstallApp } from '../../components/InstallApp';
 import { ExceptionNote, HistoryItem, KeywordCard, pkgTitle, QrSheet, ReceiptActions, RejectButton, RejectedNote, ResidentPackage, StatusBadge, WAITING, WaitingCard } from './parts';
 import { AnnouncementImage } from '../../components/AnnouncementImage';
+import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
 
 interface Home {
   name: string | null; waiting: ResidentPackage[]; recent: ResidentPackage[]; unread: number;
@@ -248,7 +249,7 @@ export function HistoricoPage() {
   );
 }
 
-type RNotif = Notif & { package_status?: string | null; image_path?: string | null };
+type RNotif = Notif & { package_status?: string | null; image_path?: string | null; attachments?: Attachment[] };
 
 /** Notificações com ação direta conforme o estado ATUAL da encomenda. */
 export function NotificacoesPage() {
@@ -304,6 +305,7 @@ export function NotificacoesPage() {
                       <p className="font-medium">{n.title}{!n.read_at && <span className="sr-only"> (não lida)</span>}</p>
                       <p className="text-sm text-muted whitespace-pre-wrap break-words">{n.body}</p>
                       {n.image_path && <AnnouncementImage path={n.image_path} />}
+                      {n.attachments && n.attachments.length > 0 && <AnnouncementAttachments files={n.attachments} />}
                       {s && <p className="text-sm">{s}</p>}
                       <p className="text-xs text-muted">{dateTime(n.created_at, t.tenant.timezone)}</p>
                       <div className="flex flex-wrap gap-3 pt-1">

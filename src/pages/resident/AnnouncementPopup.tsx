@@ -6,8 +6,9 @@ import { supabase } from '../../lib/supabase';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { dateTime } from '../../lib/format';
 import { Alert, Button } from '../../components/ui';
+import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
 
-type Notice = { id: string; title: string; body: string; created_at: string; image_path: string | null };
+type Notice = { id: string; title: string; body: string; created_at: string; image_path: string | null; attachments?: Attachment[] };
 function Poster({ path }: { path: string }) {
   const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
@@ -60,7 +61,7 @@ export function AnnouncementPopup({ userId, onRead }: { userId: string; onRead: 
     className="m-auto w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-text shadow-xl backdrop:bg-black/60">
     <div className="flex max-h-[90dvh] flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3 sm:px-6"><Megaphone aria-hidden className="size-5 shrink-0 text-primary" /><div className="min-w-0"><p className="text-sm font-semibold">Comunicado do condomínio</p><p className="truncate text-xs text-muted">{t.branding?.display_name || t.tenant.name}</p></div></header>
-      <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:p-6"><p className="text-xs text-muted">{dateTime(notice.created_at, t.tenant.timezone)}</p><h2 id="announcement-heading" className="break-words text-xl font-semibold">{notice.title}</h2><p className="whitespace-pre-wrap break-words">{notice.body}</p>{notice.image_path && <Poster key={notice.image_path} path={notice.image_path} />}</div>
+      <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:p-6"><p className="text-xs text-muted">{dateTime(notice.created_at, t.tenant.timezone)}</p><h2 id="announcement-heading" className="break-words text-xl font-semibold">{notice.title}</h2><p className="whitespace-pre-wrap break-words">{notice.body}</p>{notice.image_path && <Poster key={notice.image_path} path={notice.image_path} />}{notice.attachments && notice.attachments.length > 0 && <AnnouncementAttachments files={notice.attachments} />}</div>
       <footer className="shrink-0 border-t border-line p-3 sm:px-6">{error && <Alert tone="danger">Não foi possível confirmar a leitura. Tente novamente.</Alert>}<div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setLater(true)}>Ver depois</Button><Button loading={busy} onClick={confirm}>Marcar como lido</Button></div></footer>
     </div>
   </dialog>;
