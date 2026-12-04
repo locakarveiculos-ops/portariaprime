@@ -126,15 +126,15 @@ test('lote: item travado volta para a fila; tentativas esgotadas viram pendênci
   assert.equal(st.counts.review, 1, 'depois de 3 tentativas: pendência para o porteiro');
 });
 
-test('avisos: WhatsApp de chegada só 5 min depois e no máximo 1 por minuto por número; e-mail/push na hora', async () => {
+test('avisos: chegada após o prazo em todos os canais e no máximo 1 WhatsApp por minuto por número', async () => {
   const { db, svc, A, por, u101 } = await setup();
   await db.sql(`insert into resident_contacts(tenant_id,unit_id,name,email,notify_email) values($1,$2,'Ana E','ana.mail@lote.invalid',true)`, [A, u101]);
   const r = await db.rpc(por, 'receive_and_store', { p_tenant: A, p_idempotency_key: 'k-lote-1', p_unit: u101, p_tracking: 'T1', p_carrier: 'Shopee',
     p_recipient: 'Ana', p_notes: null, p_storage_location: null, p_label_sha256: null, p_courier: 'Carlos', p_received_by_name: 'Porteiro' });
   const jobs = await db.sql(`select channel, extract(epoch from (next_attempt_at - created_at))::int delay from notification_jobs where payload->>'package_id'=$1 order by channel`, [r.id]);
   const wa = jobs.find((j) => j.channel === 'whatsapp'); const mail = jobs.find((j) => j.channel === 'email');
-  assert.ok(wa.delay >= 299 && wa.delay <= 301, `WhatsApp espera 5 min (${wa.delay}s)`);
-  assert.ok(mail.delay <= 1, 'e-mail sai na hora');
+  assert.ok(wa.delay >= 3599 && wa.delay <= 3601, `WhatsApp espera 60 min (${wa.delay}s)`);
+  assert.ok(mail.delay === wa.delay, 'e-mail respeita o mesmo prazo');
 
   const inst = 'pp-11111111-aaaa';
   assert.equal(await svc('whatsapp_pace_claim', { p_instance: inst }), true, 'primeiro aviso do minuto sai');

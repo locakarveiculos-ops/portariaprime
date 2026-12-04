@@ -42,6 +42,7 @@ before(async () => {
   morB = await db.createUser('morador@b.test');
   outsider = await db.createUser('curioso@x.test');
   A = (await provision(adminA, 'cond-a', '11222333000181')).tenant_id;
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]); // Cenário de liberação imediata.
   B = (await provision(adminB, 'cond-b', '44555666000172')).tenant_id;
   // Mesmo bloco/unidade nos dois condomínios.
   [{ id: unitA }] = await db.as(adminA, `insert into public.units (tenant_id, block, label) values ($1,'A','101') returning id`, [A]);

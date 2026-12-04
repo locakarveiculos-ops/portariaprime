@@ -11,6 +11,7 @@ async function setup() {
     p_request_id: crypto.randomUUID(), p_name: 'Teste isolado', p_slug: 'teste-isolado',
     p_document: '12345678000190', p_timezone: 'America/Sao_Paulo', p_plan_code: 'profissional', p_cycle: 'monthly',
   })).tenant_id;
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [tenant]); // Cenário de liberação imediata.
   const [{ id: unit }] = await db.as(admin, "insert into units(tenant_id,label) values($1,'101') returning id", [tenant]);
   return { db, admin, tenant, unit };
 }

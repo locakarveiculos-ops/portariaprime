@@ -10,6 +10,7 @@ export interface User { id: string; email: string; full_name: string; role: 'adm
 export interface Membership { id: string; user_id: string; role: User['role']; status: 'active' | 'pending' | 'revoked'; unit_id: string | null; relation: string | null; since: string }
 export interface Unit { id: string; tenant_id: string; block: string | null; label: string; active: boolean }
 export interface Pkg {
+  resident_release_at?: string;
   id: string; ref: string; status: string; carrier: string; tracking_code: string | null; recipient_name: string | null; notes: string | null;
   unit_id: string | null; received_at: string; stored_at: string | null; notified_at: string | null; picked_up_at: string | null; picked_up_by_name: string | null;
   pickup_method: string | null; delivered_by: string | null; resolution_reason: string | null; resolved_at: string | null;
@@ -104,7 +105,7 @@ function seed() {
   }
   const settings = {
     tenant_id: TENANT, condo_type: 'vertical', unit_group_label: 'Bloco', unit_number_label: 'Apartamento',
-    notify_email: true, notify_whatsapp: false, notify_push: true, qr_ttl_hours: 48, max_residents_per_unit: 6,
+    notify_email: true, notify_whatsapp: false, notify_push: true, resident_release_minutes: 60, qr_ttl_hours: 48, max_residents_per_unit: 6,
     reminder_enabled: true, reminder_after_hours: 24, reminder_interval_hours: 24, reminder_max: 3, reminder_start_hour: 8, reminder_end_hour: 20,
   };
   const MARCOS = uid(300);
@@ -160,8 +161,14 @@ export const store = {
   pkg(id: string) { return this.s.packages.find((p) => p.id === id); },
   /** Active resident memberships of one unit. */
   residents(unitId: string | null) { return this.s.memberships.filter((m) => m.role === 'morador' && m.status === 'active' && m.unit_id === unitId); },
+  releaseAt() { return new Date(Date.now() + (this.s.settings.resident_release_minutes ?? 60) * 60000).toISOString(); },
+  released(p: Pkg) { return p.status !== 'PRE_REGISTRADA' && (!p.resident_release_at || p.resident_release_at <= nowIso()); },
+  visibleNotice(n: Notice) { return n.user_id === this.userId && n.created_at <= nowIso(); },
+  cancelHeldArrival(id: string) {
+    this.s.notifications = this.s.notifications.filter(n => !(n.package_id === id && n.kind === 'package_received' && n.created_at > nowIso()));
+  },
   notify(unitId: string | null, kind: string, title: string, body: string, packageId: string) {
-    for (const m of this.residents(unitId)) this.s.notifications.unshift({ id: crypto.randomUUID(), user_id: m.user_id, kind, title, body, package_id: packageId, read_at: null, created_at: nowIso() });
+    for (const m of this.residents(unitId)) this.s.notifications.unshift({ id: crypto.randomUUID(), user_id: m.user_id, kind, title, body, package_id: packageId, read_at: null, created_at: [this.pkg(packageId)?.resident_release_at ?? '', nowIso()].sort()[1] });
   },
 };
 export const IDS = { ADMIN, PORTEIRO, MORADOR };

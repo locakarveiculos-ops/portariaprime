@@ -13,6 +13,7 @@ test('layout, snapshot, retenção dos canais, conclusão única e acesso', asyn
     const prov = async (u, slug, doc) => (await db.rpc(u, 'provision_tenant', { p_request_id: uuid(), p_name: slug, p_slug: slug, p_document: doc,
       p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' })).tenant_id;
     const A = await prov(adminA, 'pdf-a', '11444777000161');
+    await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]); // Cenário de liberação imediata.
     const B = await prov(adminB, 'pdf-b', '11222333000181');
     const [{ id: unit }] = await db.as(adminA, "insert into units(tenant_id,block,label) values($1,'A','12B') returning id", [A]);
     for (const [u, email, role, un] of [[port, 'porteiro@pdf.invalid', 'porteiro', null], [mor, 'morador@pdf.invalid', 'morador', unit]]) {

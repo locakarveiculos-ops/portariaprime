@@ -15,6 +15,7 @@ before(async () => {
   const prov = (u, slug, doc) => db.rpc(u, 'provision_tenant', { p_request_id: uuid(), p_name: slug, p_slug: slug, p_document: doc,
     p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' }).then((r) => r.tenant_id);
   A = await prov(admA, 'pm-a', '11444777000161');
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]); // Cenário de liberação imediata.
   B = await prov(admB, 'pm-b', '11222333000181');
   const unit = async (T, block, label) => (await db.sql('insert into units (tenant_id, block, label) values ($1,$2,$3) returning id', [T, block, label]))[0].id;
   a101 = await unit(A, 'A', '101'); a102 = await unit(A, 'A', '102'); b101 = await unit(B, 'A', '101');

@@ -16,6 +16,7 @@ test('app do morador: isolamento, estados e contatos', async () => {
     const prov = async (u, slug, doc) => (await db.rpc(u, 'provision_tenant', { p_request_id: uuid(), p_name: slug, p_slug: slug, p_document: doc,
       p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' })).tenant_id;
     const T = await prov(admin, 'res-a', '11444777000161');
+    await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [T]); // Cenário de liberação imediata.
     const O = await prov(other, 'res-b', '11222333000181');
     const [{ id: u1 }] = await db.as(admin, "insert into units(tenant_id,block,label) values($1,'A','101') returning id", [T]);
     const [{ id: u2 }] = await db.as(admin, "insert into units(tenant_id,block,label) values($1,'A','102') returning id", [T]);

@@ -47,14 +47,14 @@ function residentPkg(p: Pkg) {
 }
 const mine = (id: string) => {
   const p = store.pkg(id);
-  if (!p || (store.user.role === 'morador' && !myUnits().includes(p.unit_id!))) fail('Encomenda não encontrada.');
+  if (!p || (store.user.role === 'morador' && (!myUnits().includes(p.unit_id!) || !store.released(p)))) fail('Encomenda não encontrada.');
   return p!;
 };
 
 function newPackage(a: Record<string, any>, status: string): Pkg {
   const p: Pkg = {
     id: crypto.randomUUID(), ref: `JP-${++store.s.seq}`, status, carrier: a.p_carrier || 'Outra', tracking_code: a.p_tracking || null, recipient_name: a.p_recipient || null,
-    notes: a.p_notes || null, unit_id: a.p_unit, received_at: nowIso(), stored_at: status === 'ARMAZENADA' ? nowIso() : null, notified_at: nowIso(), picked_up_at: null,
+    notes: a.p_notes || null, unit_id: a.p_unit, resident_release_at: store.releaseAt(), received_at: nowIso(), stored_at: status === 'ARMAZENADA' ? nowIso() : null, notified_at: nowIso(), picked_up_at: null,
     picked_up_by_name: null, pickup_method: null, delivered_by: null, resolution_reason: null, resolved_at: null, storage_location_id: a.p_storage_location || null,
     courier_name: a.p_courier || null, received_by_name: a.p_received_by_name || null, registered_via: 'portaria', idempotency_key: a.p_idempotency_key,
   };
@@ -94,7 +94,7 @@ const CORE: Record<string, Handler> = {
 
   my_notifications: (a) => {
     tenant(a);
-    const all = store.s.notifications.filter((n) => n.user_id === store.userId).sort((x, y) => y.created_at.localeCompare(x.created_at));
+    const all = store.s.notifications.filter((n) => store.visibleNotice(n)).sort((x, y) => y.created_at.localeCompare(x.created_at));
     const items = all.filter((n) => (!a.p_unread || !n.read_at) && (!a.p_before || n.created_at < a.p_before)).slice(0, a.p_limit || 20)
       .map((n) => ({ ...n, package_status: n.package_id ? store.pkg(n.package_id)?.status ?? null : null, image_path: (n as any).image_path ?? null }));
     return { unread: all.filter((n) => !n.read_at).length, items };
@@ -133,7 +133,7 @@ const CORE: Record<string, Handler> = {
     tenant(a); staff();
     const p = store.pkg(a.p_package);
     if (!p || p.status !== 'PRE_REGISTRADA') fail('Pré-cadastro não encontrado.');
-    Object.assign(p!, { status: 'ARMAZENADA', unit_id: a.p_unit || p!.unit_id, tracking_code: a.p_tracking || p!.tracking_code, carrier: a.p_carrier || p!.carrier,
+    Object.assign(p!, { status: 'ARMAZENADA', resident_release_at: store.releaseAt(), unit_id: a.p_unit || p!.unit_id, tracking_code: a.p_tracking || p!.tracking_code, carrier: a.p_carrier || p!.carrier,
       storage_location_id: a.p_storage_location || freeSlot()?.id || null, courier_name: a.p_courier, received_by_name: a.p_received_by_name, stored_at: nowIso(), notified_at: nowIso() });
     store.notify(p!.unit_id, 'package_received', 'Encomenda na portaria', `${p!.carrier} aguardando retirada.`, p!.id);
     store.changed('packages');
@@ -159,6 +159,7 @@ const CORE: Record<string, Handler> = {
     const p = store.pkg(a.p_package);
     if (!p || !PENDING.includes(p.status)) fail('Encomenda não está pendente.');
     if (String(a.p_reason || '').trim().length < 5) fail('Informe o motivo.');
+    store.cancelHeldArrival(p!.id);
     Object.assign(p!, { status: a.p_status, resolution_reason: a.p_reason, resolved_at: nowIso() });
     store.changed('packages'); return null;
   },
@@ -194,6 +195,7 @@ const CORE: Record<string, Handler> = {
       if (!tok || tok.used_at || tok.expires_at < nowIso()) fail('QR inválido, vencido ou já usado.');
     } else if (String(a.p_manual_reason || '').trim().length < 10) fail('Explique a retirada sem QR.');
     if (!store.files.has(a.p_signature_path) || !store.files.has(a.p_item_photo_path)) fail('Assinatura e foto são obrigatórias.');
+    store.cancelHeldArrival(p!.id);
     Object.assign(p!, { status: 'RETIRADA', picked_up_at: nowIso(), picked_up_by_name: a.p_picked_up_by, pickup_method: a.p_qr ? 'qr' : 'manual', delivered_by: store.userId, request_id: a.p_request });
     if (tok) tok.used_at = nowIso();
     const r = receiptFor(p!, store.s.units, a.p_qr ? null : a.p_manual_reason, a.p_recipient_kind, a.p_signature_path, a.p_item_photo_path);
@@ -208,9 +210,9 @@ const CORE: Record<string, Handler> = {
   resident_home: (a) => {
     tenant(a);
     const units = a.p_unit ? [a.p_unit].filter((u) => myUnits().includes(u)) : myUnits();
-    const all = store.s.packages.filter((p) => units.includes(p.unit_id!)).sort(byRecent);
+    const all = store.s.packages.filter((p) => store.released(p) && units.includes(p.unit_id!)).sort(byRecent);
     return { waiting: all.filter((p) => WAITING.includes(p.status)).map(residentPkg), recent: all.filter((p) => !WAITING.includes(p.status)).slice(0, 5).map(residentPkg),
-      unread: store.s.notifications.filter((n) => n.user_id === store.userId && !n.read_at).length,
+      unread: store.s.notifications.filter((n) => store.visibleNotice(n) && !n.read_at).length,
       channels: { push_devices: 0, whatsapp: false, email: true, push_enabled: false } };
   },
   resident_package: (a) => { tenant(a); return residentPkg(mine(a.p_package)); },
@@ -218,7 +220,7 @@ const CORE: Record<string, Handler> = {
     tenant(a);
     const units = a.p_unit ? [a.p_unit].filter((u) => myUnits().includes(u)) : myUnits();
     const q = (a.p_search || '').toLowerCase();
-    return store.s.packages.filter((p) => units.includes(p.unit_id!) && !WAITING.includes(p.status) && (!a.p_status || p.status === a.p_status)
+    return store.s.packages.filter((p) => store.released(p) && units.includes(p.unit_id!) && !WAITING.includes(p.status) && (!a.p_status || p.status === a.p_status)
       && (!a.p_from || p.received_at >= dayStart(a.p_from)) && (!a.p_to || p.received_at <= dayEnd(a.p_to))
       && (!q || `${p.carrier} ${p.tracking_code || ''} ${p.recipient_name || ''}`.toLowerCase().includes(q)))
       .sort(byRecent).filter(cursor(a)).slice(0, a.p_limit || 20).map(residentPkg);

@@ -28,6 +28,7 @@ before(async () => {
   port = await db.createUser('porteiro@totem.test');
   T = (await db.rpc(admin, 'provision_tenant', { p_request_id: uuid(), p_name: 'Cond Totem', p_slug: 'cond-totem',
     p_document: '11444777000161', p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' })).tenant_id;
+    await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [T]); // Cenário de liberação imediata.
   [{ id: u12b }] = await db.as(admin, `insert into units (tenant_id, block, label) values ($1, 'A', '12B') returning id`, [T]);
   [{ id: u12c }] = await db.as(admin, `insert into units (tenant_id, block, label) values ($1, 'A', '12C') returning id`, [T]);
   [{ id: u34 }] = await db.as(admin, `insert into units (tenant_id, block, label) values ($1, 'B', '34') returning id`, [T]);

@@ -68,7 +68,7 @@ export const PORTARIA_HANDLERS: Record<string, Handler> = {
   resident_reject_package: (a) => {
     tenant(a);
     const p = store.pkg(a.p_package);
-    if (!p || !myUnits().includes(p.unit_id!)) fail('Encomenda não encontrada.');
+    if (!p || !store.released(p) || !myUnits().includes(p.unit_id!)) fail('Encomenda não encontrada.');
     if (p!.rejected_at) return pkgRow(p!);
     if (!WAITING.includes(p!.status)) fail('Esta encomenda não está aguardando retirada.');
     if (!['wrong_unit', 'cancelled', 'other'].includes(a.p_reason)) fail('Motivo inválido.');

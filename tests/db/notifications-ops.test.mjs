@@ -14,6 +14,7 @@ test('falhas, alertas, reenvio, diagnóstico e inscrição push', async () => {
     const other = await db.createUser('outro@ops.invalid');
     const { tenant_id: T } = await db.rpc(admin, 'provision_tenant', { p_request_id: crypto.randomUUID(), p_name: 'Ops', p_slug: 'ops-cond',
       p_document: '11444777000161', p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' });
+      await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [T]); // Cenário de liberação imediata.
     const [{ id: unit }] = await db.as(admin, "insert into units(tenant_id,label) values($1,'101') returning id", [T]);
     for (const [u, email, role, un] of [[port, 'porteiro@ops.invalid', 'porteiro', null], [mor, 'morador@ops.invalid', 'morador', unit]]) {
       const inv = await db.rpc(admin, 'create_invitation', { p_tenant: T, p_email: email, p_role: role, p_unit: un, p_permissions: '{}' });

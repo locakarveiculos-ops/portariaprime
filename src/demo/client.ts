@@ -53,7 +53,7 @@ const TABLES: Record<string, () => Table> = {
     update: (r, p) => { if (r.user_id !== store.userId && store.user.role === 'morador' && !store.residents(r.unit_id).some((m) => m.user_id === store.userId)) return; Object.assign(r, p); },
   }),
   notifications: () => T('notifications', {
-    rows: () => store.s.notifications.filter((n) => n.user_id === store.userId).map((n) => Object.assign(n, { tenant_id: TENANT })),
+    rows: () => store.s.notifications.filter((n) => store.visibleNotice(n)).map((n) => Object.assign(n, { tenant_id: TENANT })),
     update: (r, p) => { if ('read_at' in p) r.read_at = p.read_at; },
   }),
   package_attachments: () => ro(() => store.s.attachments),

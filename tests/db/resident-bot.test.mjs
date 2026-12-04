@@ -24,7 +24,9 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
   const prov = (u, slug, doc) => db.rpc(u, 'provision_tenant', { p_request_id: crypto.randomUUID(), p_name: `C ${slug}`, p_slug: slug,
     p_document: doc, p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly' }).then((r) => r.tenant_id);
   const A = await prov(sind, 'bot-a', '11444777000161');
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]); // Cenário de liberação imediata.
   const B = await prov(sindB, 'bot-b', '11222333000181');
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [B]);
   await db.sql(`insert into tenant_memberships(tenant_id,user_id,role,status) values($1,$2,'porteiro','active')`, [A, por]);
   const [{ id: u101 }] = await db.sql(`insert into units(tenant_id,block,label) values($1,'Quadra 3','Lote 15') returning id`, [A]);
   const [{ id: u202 }] = await db.sql(`insert into units(tenant_id,block,label) values($1,'B','202') returning id`, [A]);

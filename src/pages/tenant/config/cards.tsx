@@ -173,6 +173,7 @@ export function ChannelsCard() {
   if (!s || !t.can('settings')) return null;
   const save = () => run(async () => {
     const { error } = await supabase.from('tenant_settings').update({
+      resident_release_minutes: Number(s.resident_release_minutes ?? 60),
       notify_whatsapp: s.notify_whatsapp, notify_email: s.notify_email, notify_push: s.notify_push,
       qr_ttl_hours: Number(s.qr_ttl_hours), max_residents_per_unit: Number(s.max_residents_per_unit),
     }).eq('tenant_id', t.tenant.id);
@@ -187,9 +188,13 @@ export function ChannelsCard() {
         ))}
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Liberar novas encomendas ao morador após"><Select value={s.resident_release_minutes ?? 60} onChange={e => setS({ ...s, resident_release_minutes: Number(e.target.value) })}>
+          {[...new Set([0, 15, 30, 60, 90, 120, 180, 240, Number(s.resident_release_minutes ?? 60)])].sort((a,b) => a-b).map(m => <option key={m} value={m}>{m === 0 ? 'Imediatamente' : `${m} minutos`}</option>)}
+        </Select></Field>
         <Field label="Validade do QR de retirada (horas)"><Input type="number" min={1} max={720} value={s.qr_ttl_hours} onChange={(e) => setS({ ...s, qr_ttl_hours: e.target.value })} /></Field>
         <Field label="Máximo de moradores por unidade"><Input type="number" min={1} max={50} value={s.max_residents_per_unit} onChange={(e) => setS({ ...s, max_residents_per_unit: e.target.value })} /></Field>
       </div>
+      <p className="text-sm text-muted">O prazo conta a partir do registro. Até lá, só a equipe vê a encomenda. O QR e os avisos ao morador são liberados depois. Alterações valem apenas para novos registros.</p>
       <Button onClick={save} loading={busy}>Salvar</Button>
     </Card>
   );
