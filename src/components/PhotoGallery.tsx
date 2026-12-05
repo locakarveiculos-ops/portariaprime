@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { rpc } from '../lib/api';
 import { reencode, signedUrl, uploadPackageFile } from '../lib/files';
@@ -8,17 +8,38 @@ import { createPortal } from 'react-dom';
 import { Alert, Button, Modal } from './ui';
 
 /** Amplia a foto já autorizada dentro do aplicativo, inclusive no quiosque sem navegador externo. */
-export function ExpandablePhoto({ src, alt, className }: { src: string; alt: string; className: string }) {
+export function ExpandablePhoto({ src, alt, className, zoom = false }: { src: string; alt: string; className: string; zoom?: boolean }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return <>
-    <button type="button" aria-label={`Ampliar: ${alt}`} aria-haspopup="dialog" onClick={() => setOpen(true)} className="min-w-0 shrink-0 cursor-zoom-in rounded-lg">
+    <button type="button" aria-label={`Ampliar: ${alt}`} aria-haspopup="dialog" onClick={() => setOpen(true)} className={`min-w-0 shrink-0 cursor-zoom-in rounded-lg ${zoom ? 'w-full bg-surface-2' : ''}`}>
       <img src={src} alt={alt} className={className} />
+      {zoom && <span className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium"><ZoomIn size={18} aria-hidden /> Ampliar etiqueta</span>}
     </button>
     {open && createPortal(<Modal title={alt} onClose={close} wide footer={<Button type="button" onClick={close}>Voltar à conferência</Button>}>
-      <img src={src} alt={alt} className="block w-full max-h-[70dvh] object-contain" />
+      {zoom ? <LabelZoom src={src} alt={alt} /> : <img src={src} alt={alt} className="block w-full max-h-[70dvh] object-contain" />}
     </Modal>, document.body)}
   </>;
+}
+
+function LabelZoom({ src, alt }: { src: string; alt: string }) {
+  const [scale, setScale] = useState(1);
+  const [ratio, setRatio] = useState(1);
+  const [failed, setFailed] = useState(false);
+  if (failed) return <Alert tone="warning">Não foi possível abrir a foto. Volte à conferência e reabra a pendência para tentar novamente.</Alert>;
+  return <div className="space-y-3">
+    <div role="group" aria-label="Controles de zoom" className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="secondary" aria-label="Diminuir zoom" disabled={scale === 1} onClick={() => setScale(s => Math.max(1, s - 1))}><ZoomOut size={20} aria-hidden /></Button>
+      <span aria-live="polite" className="min-w-12 text-center tabular-nums">{scale}×</span>
+      <Button type="button" variant="secondary" aria-label="Aumentar zoom" disabled={scale === 4} onClick={() => setScale(s => Math.min(4, s + 1))}><ZoomIn size={20} aria-hidden /></Button>
+      <Button type="button" variant="ghost" disabled={scale === 1} onClick={() => setScale(1)}>Ajustar à tela</Button>
+    </div>
+    <p className="text-sm text-muted">Use o zoom e deslize pela foto para ler os detalhes da etiqueta.</p>
+    <div role="region" aria-label="Área de zoom da etiqueta" tabIndex={0} className="max-h-[50dvh] overflow-auto overscroll-contain rounded-xl bg-surface-2">
+      <img src={src} alt={alt} draggable={false} onLoad={e => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} onError={() => setFailed(true)}
+        style={{ width: `min(${scale * 100}%, ${50 * ratio * scale}dvh)` }} className="mx-auto block h-auto max-w-none select-none" />
+    </div>
+  </div>;
 }
 
 export const MAX_PHOTOS = 8;

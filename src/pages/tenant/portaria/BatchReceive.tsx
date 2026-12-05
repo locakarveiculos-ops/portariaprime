@@ -13,7 +13,7 @@ import { listPackages, matchUnits, type StorageLoc, type UnitRow } from '../../.
 import { canonical, recall, remember, suggestions } from '../../../lib/recent';
 import { Alert, Badge, Button, Chips, Field, Input, Modal, Spinner } from '../../../components/ui';
 import { CameraCapture } from '../../../components/CameraCapture';
-import { preparePhoto, type GalleryPhoto } from '../../../components/PhotoGallery';
+import { ExpandablePhoto, preparePhoto, type GalleryPhoto } from '../../../components/PhotoGallery';
 
 /**
  * Recebimento em lote. O porteiro só FOTOGRAFA: cada foto é enviada para o servidor na hora (sem OCR na tela).
@@ -320,7 +320,8 @@ function Thumb({ path, big }: { path: string; big?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { let live = true; signedUrl(path, 300).then((u) => live && setUrl(u)).catch(() => {}); return () => { live = false; }; }, [path]);
   const cls = big ? 'w-full max-h-72 object-contain rounded-xl bg-surface-2' : 'h-16 w-16 rounded-lg object-cover shrink-0 bg-surface-2';
-  return url ? <img src={url} alt="Etiqueta" className={cls} /> : <div className={cls} aria-hidden />;
+  if (!url) return <div className={cls} aria-hidden />;
+  return big ? <ExpandablePhoto src={url} alt="Foto da etiqueta do lote" className={cls} zoom /> : <img src={url} alt="Etiqueta" className={cls} />;
 }
 
 /** Pendência: escolher a unidade (e o destinatário) e registrar. Mesmas regras do recebimento normal. */
