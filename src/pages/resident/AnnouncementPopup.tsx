@@ -33,7 +33,8 @@ export function AnnouncementPopup({ userId, onRead }: { userId: string; onRead: 
   const version = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const load = useCallback(async () => {
-    if (later) return;
+    // QR de retirada aberto: o comunicado espera para não cobrir nem escurecer o código na leitura da portaria.
+    if (later || document.querySelector('[data-qr]')) return;
     const v = ++version.current;
     try { const n = await rpc<Notice | null>('resident_pending_announcement', { p_tenant: tenant }); if (v === version.current) setNotice(n); }
     catch { /* Conserva o aviso atual. A reconexão e a consulta periódica recuperam eventos perdidos. */ }

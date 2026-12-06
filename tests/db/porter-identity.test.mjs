@@ -223,6 +223,21 @@ test('porter-identity: link, biometria opt-in, turno 12h, legados intactos, audi
   assert.equal(reenrollCheck.ok, true);
   assert.equal(reenrollCheck.result, 'ok');
 
+  // Exceção local: mesmo login validado, validade fixa de sete dias e sem acesso após saída.
+  const end = new Date(Date.parse(clockIso) + 20 * 86400000);
+  await db.sql('insert into app.porter_shift_windows values ($1,$2,$3)', [A, clockIso, end]);
+  await assert.rejects(db.as(porteiro, 'update app.porter_shift_windows set ends_at=now()'));
+  const ext = (await db.service('select public.porter_shift_open($1,$2) r', [reenrollCheck.attempt_id,'sess-porteiro-ext']))[0].r;
+  assert.equal(Date.parse(ext.expires_at)-Date.parse(ext.started_at), 7*86400000);
+  setClock(new Date(Date.parse(ext.started_at)+86400000));
+  assert.equal((await asUser(porteiro,'sess-porteiro-ext','select app.is_staff($1) ok',[A]))[0].ok,true);
+  await asUser(porteiro,'sess-porteiro-ext','select public.porter_shift_end()',[]);
+  assert.equal((await asUser(porteiro,'sess-porteiro-ext','select app.is_staff($1) ok',[A]))[0].ok,false);
+  for (const [start,hours] of [[+end-3600000,1],[+end,12]]) {
+    const [row] = await db.sql('insert into public.porter_shifts(tenant_id,user_id,session_id,method,started_at) values($1,$2,$3,$4,$5) returning expires_at', [A,porteiro,crypto.randomUUID(),'face',new Date(start)]);
+    assert.equal(+new Date(row.expires_at)-start,hours*3600000);
+  }
+
   // A nova referência é gravada no banco
   const [novaFace] = await db.sql('select descriptor from porter_faces where user_id=$1', [porteiro]);
   assert.equal(novaFace.descriptor[0], 0.2);
