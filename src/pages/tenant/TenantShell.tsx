@@ -1,3 +1,4 @@
+import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LifeBuoy, BarChart3, Building2, ChevronsLeft, ChevronsRight, CircleUser, HelpCircle, LayoutDashboard, LogOut, Megaphone, Menu, MessagesSquare, Package, Radar, Contact, Settings, Shield, Smartphone, Truck, UserCheck, Users, X } from 'lucide-react';
 import { useSession } from '../../lib/session';
@@ -185,6 +186,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
           <AccountMenu base={base} />
         </header>
         <main className="w-full max-w-6xl mx-auto px-4 py-6 space-y-4 flex-1">
+          {(area === 'painel' || area === 'portaria') && <PushPermissionNotice />}
           {/* Só bloqueio real aparece aqui; o prazo do teste fica em Plano e assinatura e no sino. */}
           {t.isStaff && state === 'restricted' && (
             <Alert tone="danger">Assinatura inativa: novos recebimentos estão bloqueados. Consulta, exportação e retirada de encomendas já guardadas continuam liberadas.{t.can('billing') && <> <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Regularizar</a></>}</Alert>

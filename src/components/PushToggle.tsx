@@ -28,11 +28,14 @@ export function usePushDevice() {
   const [perm, setPerm] = useState(() => (supported ? Notification.permission : 'default'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const recheck = useCallback(() => setRevision(v => v + 1), []);
 
   useEffect(() => {
     let active = true;
     setSub(undefined); setError('');
     if (!supported || !userId) { setSub(null); return; }
+    setPerm(Notification.permission);
     (async () => {
       try {
         const registration = await navigator.serviceWorker.getRegistration();
@@ -43,10 +46,10 @@ export function usePushDevice() {
         if (active) { setError(e.message); setSub(null); }
       }
     })();
-    const onFocus = () => setPerm(Notification.permission);
+    const onFocus = () => { setPerm(Notification.permission); recheck(); };
     if (supported) addEventListener('focus', onFocus);
     return () => { active = false; if (supported) removeEventListener('focus', onFocus); };
-  }, [supported, userId, t.tenant.id]);
+  }, [supported, userId, t.tenant.id, revision, recheck]);
 
   const enable = useCallback(async () => {
     setBusy(true); setError('');
@@ -84,8 +87,8 @@ export function usePushDevice() {
   }, [sub, userId, t.tenant.id]);
 
   const state: PushState = !supported ? 'unsupported' : !VAPID ? 'unconfigured' : sub === undefined ? 'checking'
-    : sub ? 'on' : perm === 'denied' ? 'denied' : 'off';
-  return { state, busy, error, enable, disable, permission: perm };
+    : perm === 'denied' ? 'denied' : perm === 'granted' && sub ? 'on' : 'off';
+  return { state, busy, error, enable, disable, recheck, permission: perm };
 }
 
 /** Botão compacto (área da equipe). */
@@ -101,4 +104,22 @@ export function PushToggle() {
       <Button variant="secondary" onClick={enable} loading={busy}><Bell className="w-4 h-4" /> Ativar avisos deste condomínio neste dispositivo</Button>
     )}
   </div>;
+}
+
+/** A autorização só é solicitada por toque. Uma negativa exige alteração no navegador. */
+export function PushPermissionNotice() {
+  const { state, busy, error, enable, recheck } = usePushDevice();
+  const [help, setHelp] = useState(false);
+  if (state === 'on' || state === 'checking' || state === 'unconfigured') return null;
+  const needsHelp = state === 'denied' || state === 'unsupported';
+  return <section aria-label="Notificações neste aparelho" className="mb-4 space-y-2 rounded-xl border border-line bg-surface p-3">
+    <p className="font-semibold">{state === 'denied' ? 'Notificações bloqueadas neste aparelho' : 'Receba os comunicados neste aparelho'}</p>
+    <p className="text-sm text-muted">Sem notificações push, os comunicados continuam disponíveis na central do app.</p>
+    {error && <Alert tone="warning">{error}</Alert>}
+    {needsHelp ? <>
+      <Button type="button" variant="secondary" aria-expanded={help} onClick={() => setHelp(v => !v)}>Como ativar notificações</Button>
+      {help && <div className="space-y-2 text-sm"><p>{state === 'denied' ? 'Nas permissões do site ou nos ajustes do aplicativo, permita as notificações. Depois volte aqui e verifique novamente.' : 'Abra em um navegador com suporte a notificações. No iPhone, adicione o app à Tela de Início e abra por lá (iOS 16.4 ou superior).'}</p>
+        <Button type="button" variant="ghost" onClick={recheck}>Verificar novamente</Button></div>}
+    </> : <Button type="button" variant="secondary" loading={busy} onClick={enable}><Bell aria-hidden className="w-4 h-4" /> Ativar notificações</Button>}
+  </section>;
 }

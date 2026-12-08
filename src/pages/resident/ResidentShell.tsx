@@ -1,3 +1,4 @@
+import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Bell, Building2, ChevronsLeft, ChevronsRight, CircleUser, Contact, HelpCircle, History, Home } from 'lucide-react';
 import { rpc } from '../../lib/api';
@@ -108,6 +109,7 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
 
         {session?.user.id && <AnnouncementPopup key={`${t.tenant.id}:${session.user.id}`} userId={session.user.id} onRead={refreshUnread} />}
       <main className="w-full max-w-3xl mx-auto px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 flex-1">
+        {area === 'inicio' && <PushPermissionNotice />}
           {error ? <div className="space-y-3"><Alert tone="danger">Não foi possível carregar seus dados agora. {error}</Alert><Button onClick={reloadProfile}>Tentar novamente</Button></div>
             : !profile ? <Spinner />
             : <Ctx.Provider value={{ base, name: profile.full_name, email: profile.email, units, unit: current, setUnit, unread, refreshUnread, reloadProfile }}>{children}</Ctx.Provider>}
