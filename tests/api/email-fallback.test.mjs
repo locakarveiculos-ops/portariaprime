@@ -1,4 +1,4 @@
-// E-mail: Brevo principal (300/dia), Resend reserva só quando o Brevo recusa antes de aceitar (cota/5xx/sem config).
+// Sem rede: a reserva só deve enviar quando o principal comprovadamente não aceitou.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sendEmail } from '../../api/_lib/channels.ts';
@@ -12,55 +12,46 @@ async function run(env, handler, fn) {
 }
 const BOTH = { RESEND_API_KEY: 'rk', RESEND_FROM_EMAIL: 'Portaria Prime <avisos@portariaprime.com.br>', BREVO_API_KEY: 'bk' };
 const send = () => sendEmail('m@x.y', 'Assunto', '<p>x</p>', { filename: 'a.pdf', content: new Uint8Array([37, 80]) }, 'Cond A', { text: 't', idempotencyKey: 'job-1' });
-const BREVO = 'https://api.brevo.com/v3/smtp/email';
+const BREVO = 'https://api.brevo.com/v3/smtp/email', RESEND = 'https://api.resend.com/emails';
 
-test('Brevo aceita primeiro, com remetente do condomínio, anexo e texto; Resend nem é chamado', () => run(BOTH,
-  () => Response.json({ messageId: '<b1@brevo>' }, { status: 201 }), async (calls) => {
-    assert.deepEqual(await send(), { status: 'accepted', ref: 'brevo:<b1@brevo>' });
-    assert.equal(calls.length, 1);
-    const b = calls[0];
-    assert.equal(b.u, BREVO);
-    assert.equal(b.headers['api-key'], 'bk');
-    assert.deepEqual(b.body.sender, { email: 'avisos@portariaprime.com.br', name: 'Cond A via Portaria Prime' });
-    assert.deepEqual(b.body.to, [{ email: 'm@x.y' }]);
-    assert.deepEqual(b.body.attachment, [{ name: 'a.pdf', content: 'JVA=' }]);
-    assert.equal(b.body.textContent, 't');
-  }));
+test('aceite do Resend encerra o envio sem chamar a Brevo', () => run(BOTH, () => Response.json({ id: 're1' }), async calls => {
+  assert.deepEqual(await send(), { status: 'accepted', ref: 're1' });
+  assert.deepEqual(calls.map(c => c.u), [RESEND]);
+  assert.equal(calls[0].headers['Idempotency-Key'], 'job-1');
+  assert.equal(calls[0].body.from, '"Cond A via Portaria Prime" <avisos@portariaprime.com.br>');
+  assert.equal(calls[0].body.text, 't');
+  assert.deepEqual(calls[0].body.attachments, [{ filename: 'a.pdf', content: 'JVA=' }]);
+}));
 
-test('cota do Brevo esgotada (402) ou limite (429): sai pelo Resend com Idempotency-Key', async () => {
-  for (const status of [402, 429, 503]) {
-    await run(BOTH, (u) => u === BREVO ? Response.json({ code: 'not_enough_credits' }, { status }) : Response.json({ id: 're1' }), async (calls) => {
-      assert.deepEqual(await send(), { status: 'accepted', ref: 're1' }, `Brevo ${status}`);
-      assert.equal(calls[1].u, 'https://api.resend.com/emails');
-      assert.equal(calls[1].headers['Idempotency-Key'], 'job-1');
-      assert.equal(calls[1].body.from, '"Cond A via Portaria Prime" <avisos@portariaprime.com.br>');
-    });
-  }
-});
-
-test('destinatário inválido no Brevo não vai para o Resend; erro de rede (ambíguo) também não', async () => {
-  await run(BOTH, () => Response.json({ code: 'invalid_parameter', message: 'email is not valid in to' }, { status: 400 }), async (calls) => {
-    assert.equal((await send()).permanent, true); assert.equal(calls.length, 1);
-  });
-  await run(BOTH, () => { throw new Error('timeout'); }, async (calls) => {
-    assert.equal((await send()).status, 'failed'); assert.equal(calls.length, 1, 'pode ter saído: não duplica pela reserva');
+test('recusa por credencial, cota ou limite do Resend aciona a Brevo uma vez', async () => {
+  for (const status of [401, 402, 403, 429]) await run(BOTH, u => u === RESEND ? Response.json({}, { status }) : Response.json({ messageId: 'b1' }), async calls => {
+    assert.deepEqual(await send(), { status: 'accepted', ref: 'brevo:b1' });
+    assert.deepEqual(calls.map(c => c.u), [RESEND, BREVO]);
+    assert.equal(calls[1].body.textContent, 't');
+    assert.deepEqual(calls[1].body.attachment, [{ name: 'a.pdf', content: 'JVA=' }]);
   });
 });
 
-test('sem Brevo configurado: usa só o Resend; sem Resend: mantém o erro do Brevo', async () => {
-  const { BREVO_API_KEY, ...onlyResend } = BOTH;
-  await run(onlyResend, () => Response.json({ id: 're2' }), async (calls) => {
-    assert.deepEqual(await send(), { status: 'accepted', ref: 're2' }); assert.equal(calls[0].u, 'https://api.resend.com/emails');
+test('validação inválida ou aceite incerto: não duplica pela reserva', async () => {
+  for (const status of [400, 408, 409, 422, 503, 'timeout']) await run(BOTH, () => {
+    if (status === 'timeout') throw Error('rede');
+    return Response.json({}, { status });
+  }, async calls => {
+    const r = await send(); assert.equal(r.status, 'failed'); assert.equal(r.permanent, true);
+    assert.deepEqual(calls.map(c => c.u), [RESEND]);
   });
-  await run({ BREVO_API_KEY: 'bk', BREVO_FROM_EMAIL: 'avisos@portariaprime.com.br' }, () => Response.json({}, { status: 402 }),
-    async () => assert.match((await send()).error, /Brevo HTTP 402/));
 });
 
-test('os dois falham: erro com os dois motivos; reserva sem resposta vira "ambiguous" (fila não repete)', async () => {
-  await run(BOTH, (u) => Response.json({}, { status: u === BREVO ? 402 : 429 }), async () => {
-    const r = await send(); assert.equal(r.status, 'failed'); assert.match(r.error, /Brevo HTTP 402.*Resend HTTP 429/);
+test('sem Resend usa Brevo; sem ambos mantém canal desabilitado', async () => {
+  await run({ BREVO_API_KEY: 'bk', BREVO_FROM_EMAIL: 'avisos@x.y' }, () => Response.json({ messageId: 'b2' }), async calls => {
+    assert.equal((await send()).ref, 'brevo:b2'); assert.deepEqual(calls.map(c => c.u), [BREVO]);
   });
-  await run(BOTH, (u) => { if (u === BREVO) return Response.json({}, { status: 503 }); throw new Error('rede'); }, async () => {
-    assert.match((await send()).error, /^ambiguous/);
+  await run({}, () => assert.fail(), async calls => { assert.equal((await send()).status, 'disabled'); assert.equal(calls.length, 0); });
+});
+
+test('preserva erro do principal sem reserva; falha ambígua na reserva não é repetida', async () => {
+  await run({ RESEND_API_KEY: 'rk', RESEND_FROM_EMAIL: 'avisos@x.y' }, () => Response.json({}, { status: 429 }), async () => assert.match((await send()).error, /Resend HTTP 429/));
+  await run(BOTH, u => { if (u === RESEND) return Response.json({}, { status: 429 }); throw Error('rede'); }, async () => {
+    const r = await send(); assert.match(r.error, /^ambiguous:.*Brevo/); assert.equal(r.permanent, true);
   });
 });
