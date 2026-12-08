@@ -34,7 +34,7 @@ try {
   await page.getByLabel('Buscar unidade').fill('A 101');
   await page.getByRole('listbox', { name: 'Unidades encontradas' }).getByRole('option').first().click();
   await page.getByRole('button', { name: 'Enviar comunicado' }).click();
-  await page.getByText(/Comunicado enviado para \d+ morador/).waitFor({ timeout: 15000 });
+  await page.getByText(/Comunicado enviado para \d+ pessoa/).waitFor({ timeout: 15000 });
 
   const sent = page.locator('section[aria-label="Comunicados enviados"]');
   const list = sent.getByRole('list', { name: 'Anexos do comunicado' }).first();

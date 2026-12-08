@@ -25,7 +25,7 @@ try {
   await page.getByRole('radio', { name: 'Blocos' }).click();
   await page.getByRole('group', { name: 'Blocos' }).getByRole('button', { name: 'A', exact: true }).click();
   await page.getByRole('button', { name: 'Enviar comunicado' }).click();
-  await page.getByText(/Comunicado enviado para \d+ morador/).waitFor({ timeout: 10000 });
+  await page.getByText(/Comunicado enviado para \d+ pessoa/).waitFor({ timeout: 10000 });
   const sent = page.getByRole('region', { name: 'Comunicados enviados' }).or(page.locator('section[aria-label="Comunicados enviados"]')).first();
   assert.match(await sent.innerText(), /Manutenção do elevador[\s\S]*Blocos: A/);
 
