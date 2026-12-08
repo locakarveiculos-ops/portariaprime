@@ -146,7 +146,7 @@ async function run(request: Request) {
 
   report.receipts = await processReceipts(svc, base);
 
-  const { data: jobs, error: je } = await svc.rpc('claim_notification_jobs', { p_limit: 50 });
+  const { data: jobs, error: je } = await svc.rpc('claim_notification_jobs_paced', { p_limit: 50 });
   const pdfCache = new Map<string, Attachment | null>();
   if (je) throw new Error(je.message);
   const counts: Record<string, number> = {};
@@ -220,8 +220,28 @@ async function run(request: Request) {
       if (job.channel === 'email') {
         // Avisos do condomínio saem com o nome dele; cobrança, suporte e contrato são da Portaria Prime.
         const own = !/^(trial_reminder|billing_order|billing_paid|support_reply|quote_sent|contract_copy|contract_signed)$/.test(job.event);
-        res = await sendEmail(job.recipient, m.subject, emailHtml(ctx, m), pdf || undefined, own ? ctx?.tenant_name : null,
+        const started = performance.now();
+        const pacedEmail = PACED.has(job.event);
+        let token: string | null = null;
+        if (pacedEmail) {
+          const slot = await svc.rpc('package_email_begin', { p_job: job.id, p_attempt: job.attempts })
+            .then(r => r, () => ({ error: true, data: null }));
+          // Sem resposta inequívoca da reserva: não enviar nem sobrescrever o estado do job.
+          if (slot.error || !slot.data) { counts['email:aguardando'] = (counts['email:aguardando'] || 0) + 1; continue; }
+          token = slot.data;
+        }
+        try {
+          if (token && performance.now() - started >= 15_000) throw new Error('Reserva atrasada, envio não iniciado.');
+          res = await sendEmail(job.recipient, m.subject, emailHtml(ctx, m), pdf || undefined, own ? ctx?.tenant_name : null,
           { text: emailText(ctx, m), idempotencyKey: `job-${job.id}` });
+        } catch (e: any) { res = { status: 'failed', error: String(e?.message || e) }; }
+        if (token) {
+          const saved = await svc.rpc('package_email_finish', { p_job: job.id, p_token: token, p_status: res.status, p_ref: res.ref || null, p_error: res.error || null, p_final: !!res.permanent })
+            .then(r => !r.error, () => false);
+          const key = saved ? `email:${res.status}` : 'email:confirmacao_pendente';
+          counts[key] = (counts[key] || 0) + 1;
+          continue;
+        }
       } else if (job.channel === 'whatsapp' && (job.event === 'portal_welcome'
         || ((job.event === 'access_received' || job.event === 'access_decision' || job.event === 'resident_invite' || job.event === 'resident_training') && !(ctx.whatsapp?.enabled && ctx.whatsapp.instance)))) {
         // Sem WhatsApp do condomínio (recém-criado ou não conectado): canal central da plataforma, se configurado.

@@ -21,7 +21,7 @@ async function run(evoState, event = 'package_received', { paceFree = 99 } = {})
     const m = /\/rpc\/([a-z_]+)$/.exec(u);
     if (m) {
       log.rpc.push([m[1], body]);
-      if (m[1] === 'claim_notification_jobs') return Response.json([job('J1', event), job('J2', event)]);
+      if (m[1] === 'claim_notification_jobs_paced') return Response.json([job('J1', event), job('J2', event)]);
       if (m[1] === 'notification_is_authorized') return Response.json(true);
       if (m[1] === 'notification_context') return Response.json(structuredClone(ctx));
       if (m[1] === 'consume_whatsapp') return Response.json(true);
