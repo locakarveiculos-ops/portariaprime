@@ -130,8 +130,9 @@ test('todo evento que o banco enfileira tem template (sem "Evento sem template")
 });
 
 test('comunicado do síndico: só push, com título do condomínio e link para as notificações do app', () => {
-  const m = render('announcement', { ...A, announcement: { title: 'Falta de água', body: 'Amanhã das 8h às 12h.' } }, {}, APP);
-  assert.equal(m.push.url, `${APP}/c/aurora/notificacoes`);
+  const m = render('announcement', { ...A, announcement: { title: 'Falta de água', body: 'Amanhã das 8h às 12h.' } }, { announcement_id: '12345678-1234-4123-8123-123456789012' }, APP);
+  assert.equal(m.push.tag, 'announcement:12345678-1234-4123-8123-123456789012');
+  assert.equal(m.push.url, `${APP}/c/aurora/avisos`);
   assert.match(m.push.title, /Falta de água/);
   assert.equal(m.push.body, 'Amanhã das 8h às 12h.');
   assert.equal(m.whatsapp, undefined, 'nunca por WhatsApp');

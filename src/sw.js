@@ -13,7 +13,7 @@ self.addEventListener('push', event => {
   // Texto discreto na tela bloqueada: sem nome, unidade, rastreio ou loja.
   event.waitUntil(self.registration.showNotification(String(data?.title || 'Portaria Prime').slice(0, 60), {
     body: 'Há uma atualização da portaria. Toque para abrir.',
-    tag: data?.url || 'portaria-prime',
+    tag: typeof data?.tag === 'string' && /^announcement:[0-9a-f-]{36}$/i.test(data.tag) ? data.tag : data?.url || 'portaria-prime',
     icon: '/pwa-192x192.png', badge: '/pwa-64x64.png',
     data: { url: target.origin === self.location.origin ? target.pathname : '/app' },
   }));

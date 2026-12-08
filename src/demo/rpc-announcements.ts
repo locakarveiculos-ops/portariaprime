@@ -17,7 +17,7 @@ function send(a: Record<string, any>, attachments: File[]) {
   const blocks = a.p_scope === 'blocks' ? (a.p_blocks || []).map(norm).filter(Boolean) : null;
   const units = store.s.units.filter((u) => u.active && (a.p_scope === 'all' || (a.p_scope === 'blocks' && blocks!.includes(norm(u.block)))
     || (a.p_scope === 'units' && (a.p_units || []).includes(u.id))));
-  const people = [...new Set(units.flatMap((u) => store.residents(u.id).map((m) => m.user_id)))];
+  const people = [...new Set(a.p_scope === 'all' ? store.s.memberships.filter(m => m.status === 'active').map(m => m.user_id) : units.flatMap((u) => store.residents(u.id).map((m) => m.user_id)))];
   if (!people.length) fail('Nenhum morador ativo nesse destino.');
   const ann: Ann = { id: crypto.randomUUID(), title: a.p_title.trim(), body: a.p_body.trim(), scope: a.p_scope, blocks,
     unit_ids: a.p_scope === 'units' ? a.p_units : null, image_path: a.p_image_path || null, attachments, recipients: people, created_at: new Date().toISOString() };

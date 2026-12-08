@@ -27,11 +27,16 @@ test('comunicados: destino, central, push, imagem e permissões', async () => {
   const inbox = async (who, t = A) => (await db.rpc(who, 'my_notifications', { p_tenant: t, p_unread: false, p_before: null, p_limit: 20 })).items;
   const pushes = async (id) => (await db.sql(`select recipient from notification_jobs where event='announcement' and ref_id=$1 order by recipient`, [id])).map((r) => r.recipient);
 
-  // Todos: só os moradores ativos de A.
+  // Todos: moradores e equipe ativa de A, inclusive o autor; nunca outro condomínio.
   const all = await db.rpc(sind, 'announcement_send', { p_tenant: A, p_title: 'Falta de água', p_body: 'Amanhã das 8h às 12h.',
     p_scope: 'all', p_blocks: null, p_units: null, p_image_path: null });
-  assert.equal(all.recipients, 3);
-  assert.deepEqual(await pushes(all.id), [ana, bia, caio].sort());
+  assert.equal(all.recipients, 5);
+  assert.deepEqual(await pushes(all.id), [ana, bia, caio, sind, por].sort());
+  assert.ok((await inbox(por)).some(n => n.announcement_id === all.id));
+  const [staffJob] = await db.sql("select id from notification_jobs where event='announcement' and ref_id=$1 and recipient=$2", [all.id, por]);
+  assert.equal((await db.service('select notification_is_authorized($1) ok', [staffJob.id]))[0].ok, true);
+  await db.sql("update tenant_memberships set status='revoked' where tenant_id=$1 and user_id=$2", [A, por]);
+  assert.equal((await db.service('select notification_is_authorized($1) ok', [staffJob.id]))[0].ok, false);
   const n = (await inbox(ana))[0];
   assert.deepEqual([n.kind, n.title, n.body], ['announcement', 'Falta de água', 'Amanhã das 8h às 12h.']);
   assert.equal(n.announcement_id, all.id);

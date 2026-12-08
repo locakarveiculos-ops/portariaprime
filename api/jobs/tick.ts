@@ -275,8 +275,9 @@ async function run(request: Request) {
           }
         }
       } else {
-        const { data: subs } = await svc.from('push_subscriptions').select('id, endpoint, p256dh, auth')
+        const { data: subs, error: subscriptionError } = await svc.from('push_subscriptions').select('id, endpoint, p256dh, auth')
           .eq('tenant_id', job.tenant_id).eq('user_id', job.recipient);
+        if (subscriptionError) throw new Error('Não foi possível consultar os dispositivos inscritos.');
         if (!subs?.length) res = { status: 'disabled', error: 'Sem dispositivo inscrito' };
         else {
           const results = await Promise.all(subs.map(async (s) => {

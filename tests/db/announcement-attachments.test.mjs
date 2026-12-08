@@ -66,7 +66,7 @@ test('comunicado com anexos: tipos, limite, isolamento e leitura', async () => {
   const img = `${A}/announcements/${hex()}.jpg`;
   await db.service(`insert into storage.objects (bucket_id,name,owner,metadata) values ('tenant-private',$1,$2,'{"mimetype":"image/jpeg","size":2000}')`, [img, sind]);
   const old = await db.rpc(sind, 'announcement_send', { p_tenant: A, p_title: 'Foto', p_body: 'Imagem.', p_scope: 'all', p_blocks: null, p_units: null, p_image_path: img });
-  assert.equal(old.recipients, 2);
+  assert.equal(old.recipients, 3);
   const hist = await db.rpc(sind, 'announcement_list', { p_tenant: A });
   assert.equal(hist.find((h) => h.id === r.id).attachments.length, 3);
 

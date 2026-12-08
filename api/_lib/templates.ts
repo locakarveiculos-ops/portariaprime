@@ -53,10 +53,10 @@ export function render(event: string, ctx: MessageCtx, payload: any, appUrl: str
     case 'announcement': {
       // Só push (o texto completo e a imagem ficam no app). Nunca vai por WhatsApp ou e-mail.
       const a = ctx.announcement || {};
-      const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/notificacoes`;
+      const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/avisos`;
       const title = String(a.title || 'Comunicado do condomínio').slice(0, 80);
       return { subject: title, intro: String(a.body || 'Há um novo comunicado do condomínio no app.'), lines: [], cta: ['Abrir no app', url],
-        push: { title: `${ctx.tenant_name}: ${title}`.slice(0, 100), body: String(a.body || 'Toque para ler o comunicado.').slice(0, 140), url } };
+        push: { tag: payload?.announcement_id ? `announcement:${payload.announcement_id}` : undefined, title: `${ctx.tenant_name}: ${title}`.slice(0, 100), body: String(a.body || 'Toque para ler o comunicado.').slice(0, 140), url } };
     }
     case 'package_rejected': {
       const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/portaria?aba=buscar`;

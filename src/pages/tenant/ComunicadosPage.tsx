@@ -66,7 +66,7 @@ export function ComunicadosPage() {
   };
   const removeFile = (key: string) => setFiles((x) => { freeAll(x.filter((f) => f.key === key)); return x.filter((f) => f.key !== key); });
 
-  const recipientsText = scope === 'all' ? 'todos os moradores' : scope === 'blocks' ? `bloco(s) ${blocks.join(', ')}`
+  const recipientsText = scope === 'all' ? 'todos os moradores e a equipe deste condomínio' : scope === 'blocks' ? `bloco(s) ${blocks.join(', ')}`
     : `${picked.length} unidade(s)`;
 
   const send = async () => {
@@ -91,7 +91,7 @@ export function ComunicadosPage() {
       setProgress('Enviando comunicado…');
       const r = await rpc<{ recipients: number }>('announcement_send_v2', { p_tenant: t.tenant.id, p_title: title.trim(), p_body: body.trim(),
         p_scope: scope, p_blocks: scope === 'blocks' ? blocks : null, p_units: scope === 'units' ? picked.map((u) => u.id) : null, p_files: uploaded });
-      toast.success(`Comunicado enviado para ${r.recipients} morador(es).`);
+      toast.success(`Comunicado enviado para ${r.recipients} pessoa(s).`);
       freeAll(files);
       setTitle(''); setBody(''); setFiles([]); setPicked([]); setBlocks([]); setScope('all');
       await load();
@@ -104,7 +104,7 @@ export function ComunicadosPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold flex items-center gap-2"><Megaphone className="w-6 h-6" aria-hidden /> Comunicados</h1>
-      <Alert>Os moradores recebem no app (sino e Notificações) e uma notificação no celular de quem ativou os avisos. Não vai por WhatsApp nem e-mail.</Alert>
+      <Alert>“Todos” inclui moradores e equipe deste condomínio. O comunicado fica na central do app; o push chega aos aparelhos com notificações ativadas, se o canal estiver habilitado no condomínio. Não vai por WhatsApp nem e-mail.</Alert>
       <Card className="space-y-3">
         <Field label="Título"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Ex.: Manutenção do elevador" /></Field>
         <Field label="Mensagem" hint={`${body.length}/2000`}>
@@ -179,7 +179,7 @@ export function ComunicadosPage() {
                 <p className="text-sm whitespace-pre-wrap break-words">{a.body}</p>
                 {a.image_path && <AnnouncementImage path={a.image_path} />}
                 {a.attachments && a.attachments.length > 0 && <AnnouncementAttachments files={a.attachments} />}
-                <p className="text-xs text-muted">{dateTime(a.created_at, t.tenant.timezone)} · {a.scope === 'all' ? 'Todos os moradores'
+                <p className="text-xs text-muted">{dateTime(a.created_at, t.tenant.timezone)} · {a.scope === 'all' ? 'Todo o condomínio'
                   : a.scope === 'blocks' ? `Blocos: ${(a.blocks || []).join(', ')}` : `Unidades: ${(a.units || []).join(', ')}`}{a.author ? ` · ${a.author}` : ''}</p>
               </Card></li>
             ))}
