@@ -10,6 +10,7 @@ import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
 import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
 import { PickupModal, type PickupStart } from './PickupFlow';
+import { PackageTrackingModal } from '../PackageTrackingModal';
 import { ReceiptModal } from '../Receipt';
 
 /**
@@ -31,6 +32,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [receipt, setReceipt] = useState<string | null>(null);
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
   const [actions, setActions] = useState<PackageRow | null>(null);
+  const [tracking, setTracking] = useState<PackageRow | null>(null);
   const [move, setMove] = useState<PackageRow | null>(null);
   const [resolve, setResolve] = useState<PackageRow | null>(null);
   const [search, setSearch] = useState('');
@@ -142,13 +144,15 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
       {confirmPre && units && <ReceiveForm units={units} storage={storage} preregistered={confirmPre} onDone={refresh} onClose={() => setConfirmPre(null)} />}
       {pickup && <PickupModal start={pickup} waiting={waiting.filter((p) => !flags[p.id]?.rejected_at)} onClose={() => setPickup(null)} onDone={refresh} onReceipt={setReceipt} />}
       {receipt && <ReceiptModal packageId={receipt} onClose={() => setReceipt(null)} />}
-      {actions && (
+      {tracking && <PackageTrackingModal key={tracking.id} tenantId={t.tenant.id} item={tracking} onClose={() => setTracking(null)} onSaved={() => { setTracking(null); toast.success('Rastreio atualizado.'); void refresh(); }} />}
+    {actions && (
         <Modal title={`${unitName(actions.unit_block, actions.unit_label, t.unitLabels)} · ${actions.carrier}`} onClose={() => setActions(null)}>
           <div className="space-y-3">
             <p className="text-sm text-muted">
               {actions.received_by_name && <>Recebido por {actions.received_by_name}. </>}{actions.courier_name && <>Entregador: {actions.courier_name}. </>}{actions.notified_at ? 'Moradores avisados.' : 'Aviso ainda não enviado.'}
             </p>
-            {storage.length > 0 && <Button variant="secondary" className="w-full" onClick={() => { setMove(actions); setActions(null); }}><ArrowRightLeft className="w-4 h-4" /> Mover de local</Button>}
+            {!totem && t.link.role === 'admin' && <Button variant="secondary" className="w-full" onClick={() => { setTracking(actions); setActions(null); }}>Foto e rastreio</Button>}
+          {storage.length > 0 && <Button variant="secondary" className="w-full" onClick={() => { setMove(actions); setActions(null); }}><ArrowRightLeft className="w-4 h-4" /> Mover de local</Button>}
             <Button variant="secondary" className="w-full" onClick={() => { setResolve(actions); setActions(null); }}>Registrar exceção (devolução, extravio…)</Button>
           </div>
         </Modal>

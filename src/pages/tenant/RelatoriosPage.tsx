@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PackageTrackingModal, type TrackingItem } from './PackageTrackingModal';
 import { Download, FileSpreadsheet, FileText, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
@@ -54,6 +55,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
   const t = useTenant();
   const labels = useUnitLabels();
   const tz = t.tenant.timezone;
+  const [editing, setEditing] = useState<TrackingItem | null>(null);
   const oldOnly = query('antigas') === '1';
   const [f, setF] = useState<PkgFilters>(() => ({
     received_from: oldOnly ? '' : ymd(tz, -29), received_to: oldOnly ? ymd(tz, -3) : ymd(tz), status: query('status') || (oldOnly ? 'PENDENTES' : ''),
@@ -157,6 +159,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
 
   return (
     <div className="space-y-4">
+      {editing && <PackageTrackingModal key={editing.id} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }} />}
       {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há mais de 72 h. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
       <Card className="space-y-2">
         <form onSubmit={runAsk} className="flex flex-wrap gap-2 items-end">
@@ -223,7 +226,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
                   <tr key={p.id} className="align-top">
                     <td className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{unitName(p.unit_block, p.unit_label, labels)}</td>
                     <td className="pr-3">{p.carrier}</td>
-                    <td className="pr-3 text-xs"><span className="font-mono">{p.tracking_code || '—'}</span>{p.protocol && <span className="block text-muted">{p.protocol}</span>}</td>
+                    <td className="pr-3 text-xs"><span className="font-mono">{p.tracking_code || '—'}</span>{t.link.role === 'admin' && <button type="button" className="block min-h-11 text-secondary underline" onClick={() => setEditing(p)}>Foto e rastreio</button>}{p.protocol && <span className="block text-muted">{p.protocol}</span>}</td>
                     <td className="pr-3 whitespace-nowrap">{dateTime(p.received_at, tz)}</td>
                     <td className="pr-3">{STATUS_LABEL[p.status] || p.status}</td>
                     <td className="pr-3">{p.picked_up_by_name ? <>{p.picked_up_by_name}<span className="block text-xs text-muted">{dateTime(p.picked_up_at, tz)}</span></> : '—'}</td>

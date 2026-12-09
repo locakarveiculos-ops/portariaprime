@@ -72,6 +72,20 @@ test('galeria: limite de 8, posição, dono, prefixo, retry e leitura por unidad
     assert.equal((await db.as(outro, "select id from package_attachments where package_id=$1", [pkg.id])).length, 0);
     assert.equal((await db.as(adminB, "select id from package_attachments where package_id=$1", [pkg.id])).length, 0);
 
+    // Edição do rastreio usa a mesma encomenda; nunca concede acesso a outro condomínio.
+    const edit = (uid, t, id, expected, value) => db.rpc(uid, 'package_edit_tracking', { p_tenant:t, p_package:id, p_expected:expected, p_tracking:value });
+    assert.equal((await db.as(admin, 'select id from package_attachments where package_id=$1',[pkg.id])).length,8);
+    for (const u of [mor,port,adminB]) await assert.rejects(edit(u,A,pkg.id,null,'XX'), /administração/);
+    await assert.rejects(edit(adminB,B,pkg.id,null,'XX'), /não encontrada/);
+    await assert.rejects(edit(null,A,pkg.id,null,'XX'), /permission denied/);
+    assert.equal(await edit(admin,A,pkg.id,null,' BR123 '),'BR123');
+    await assert.rejects(edit(admin,A,pkg2.id,null,'br123'), /já usa/);
+    await assert.rejects(edit(admin,A,pkg.id,null,'BR124'), /rastreio mudou/);
+    await assert.rejects(edit(admin,A,pkg.id,'BR123','x'.repeat(81)), /80 caracteres/);
+    assert.equal(await edit(admin,A,pkg.id,'BR123','BR124'),'BR124');
+    assert.equal(await edit(admin,A,pkg.id,'BR124','  '),null);
+    const audits = await db.sql("select actor_id,data from audit_logs where tenant_id=$1 and target_id=$2 and action='package.tracking_edited' order by id",[A,pkg.id]);
+    assert.equal(audits.length,3);assert.deepEqual(audits[1],{actor_id:admin,data:{before:'BR123',after:'BR124'}});
     // Foto da entrega segue separada (handover) e não conta na galeria.
     const sig = `${A}/packages/${pkg.id}/signature-sig00001.png`, hand = `${A}/packages/${pkg.id}/handover-han00001.jpg`;
     await store(sig, port); await store(hand, port);

@@ -130,24 +130,26 @@ export function PhotoGallery({ photos, onChange, locked, onRetry, label = 'Fotog
 }
 
 /** Fotos do recebimento já registradas (somente leitura). A RLS decide quem vê: equipe ou morador da unidade. */
-export function PackagePhotos({ packageId, title = 'Fotos do recebimento' }: { packageId: string; title?: string }) {
+export function PackagePhotos({ packageId, title = 'Fotos do recebimento', detailed = false }: { packageId: string; title?: string; detailed?: boolean }) {
   const [urls, setUrls] = useState<string[]>([]);
+  const [message, setMessage] = useState('Carregando fotos…');
   useEffect(() => {
     let live = true;
     (async () => {
-      const { data } = await supabase.from('package_attachments').select('object_path, position, created_at')
+      const { data, error } = await supabase.from('package_attachments').select('object_path, position, created_at')
         .eq('package_id', packageId).eq('kind', 'label_photo').order('position', { ascending: true, nullsFirst: false }).order('created_at');
+      if (error) throw error;
       const out = await Promise.all((data || []).map((a) => signedUrl(a.object_path).catch(() => null)));
-      if (live) setUrls(out.filter(Boolean) as string[]);
-    })().catch(() => { /* sem fotos ou sem acesso */ });
+      if (live) { setUrls(out.filter(Boolean) as string[]); setMessage(out.some(u => !u) ? 'Não foi possível carregar todas as fotos.' : 'Nenhuma foto de recebimento cadastrada.'); }
+    })().catch(() => { if (live) { setUrls([]); setMessage('Não foi possível carregar as fotos.'); } });
     return () => { live = false; };
   }, [packageId]);
-  if (!urls.length) return null;
+  if (!urls.length) return detailed ? <p role="status" className="text-sm text-muted">{message}</p> : null;
   return (
     <figure className="space-y-1">
       <figcaption className="text-[11px] text-muted">{title} ({urls.length})</figcaption>
       <div className="grid grid-cols-4 gap-2">
-        {urls.map((u, i) => <ExpandablePhoto key={u} src={u} alt={`Foto ${i + 1} do recebimento`} className="h-20 w-full object-cover rounded" />)}
+        {urls.map((u, i) => <ExpandablePhoto key={u} src={u} zoom={detailed} alt={`Foto ${i + 1} do recebimento`} className="h-20 w-full object-cover rounded" />)}
       </div>
     </figure>
   );
