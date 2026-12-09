@@ -4,7 +4,7 @@ import {createDb} from './harness.mjs';
 
 // Avisos de encomenda: 1 por minuto contado do INÍCIO do envio anterior (não 60 s após a resposta),
 // nunca menos de 10 s após a resposta; passada leve só dispara com aviso vencido e vaga livre.
-test('fila rápida: WhatsApp e e-mail de encomenda a cada 60 s do início do envio', async () => {
+test('fila rápida: WhatsApp a cada 60 s do início do envio; e-mail sem espera', async () => {
   const db = await createDb();
   try {
     await db.sql('update plans set published=true');
@@ -56,26 +56,12 @@ test('fila rápida: WhatsApp e e-mail de encomenda a cada 60 s do início do env
     assert.equal(await due(), true, 'WhatsApp de encomenda vencido');
     await db.sql("update notification_jobs set status='accepted' where tenant_id=$1 and channel='whatsapp'",[t]);
 
-    // ---------------- E-mail
+    // ---------------- E-mail: sem vaga por condomínio (regra de 09/12); a passada leve dispara com e-mail vencido.
     db.setNow(new Date(Date.now()+7200000).toISOString());
-    const [mail] = await db.service("select id,attempts from claim_notification_jobs_paced(200) where channel='email' and event='package_received'");
-    assert.ok(mail);
-    const et = (await one('select package_email_begin($1,$2) t',[mail.id,mail.attempts])).t; assert.ok(et);
-    // Durante o envio, outro e-mail do condomínio não é motivo para chamar o worker.
     await db.sql("update notification_jobs set next_attempt_at=now() where tenant_id=$1 and channel='email' and status='queued'",[t]);
-    assert.equal(await due(), false, 'vaga do condomínio ocupada');
-    await db.service("select package_email_finish($1,$2,'accepted','ref',null,false)",[mail.id,et]);
-    const left = await age('select extract(epoch from available_at-clock_timestamp()) s from app.package_email_slots where tenant_id=$1',[t]);
-    assert.ok(left > 55 && left <= 60, `próximo e-mail 60 s após o início (${left})`);
-    await db.sql("update app.package_email_slots set started_at=clock_timestamp()-interval '200 seconds' where tenant_id=$1",[t]);
-    await db.sql("update app.package_email_slots set token=$2 where tenant_id=$1",[t,et]);
-    await db.sql("insert into app.package_email_dispatch values($1,$2,99) on conflict do nothing",[mail.id,et]);
-    await db.service("select package_email_finish($1,$2,'accepted','ref',null,false)",[mail.id,et]);
-    const slowMail = await age('select extract(epoch from available_at-clock_timestamp()) s from app.package_email_slots where tenant_id=$1',[t]);
-    assert.ok(slowMail > 9 && slowMail <= 10, `envio lento: 10 s após a resposta (${slowMail})`);
-    await db.sql("update app.package_email_slots set available_at=clock_timestamp()-interval '1 second' where tenant_id=$1",[t]);
-    await db.sql("update notification_jobs set next_attempt_at=now() where tenant_id=$1 and channel='email' and status='queued'",[t]);
-    assert.equal(await due(), true, 'vaga livre e e-mail vencido');
+    assert.equal(await due(), true, 'e-mail vencido dispara a passada leve');
+    const mails = await db.service("select id,attempts from claim_notification_jobs_paced(200) where channel='email' and event='package_received'");
+    assert.equal(mails.length, 2, 'todos os e-mails vencidos de uma vez');
 
     for (const f of ['public.package_whatsapp_requeue(uuid,text)','app.package_queue_due()','app.trigger_queue_tick()']) {
       const [p] = await db.sql("select has_function_privilege('authenticated',$1,'execute') a, has_function_privilege('anon',$1,'execute') n",[f]);
