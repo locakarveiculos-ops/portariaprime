@@ -88,3 +88,35 @@ export function sender(key: IncomingKey): { phone: string; replyTo: string } | {
   if (!/^\d{12,13}$/.test(phone)) return { ignore: 'sem número', lidOnly: /@lid$/.test(remote) };
   return { phone, replyTo: remote };
 }
+
+// ------------------------------------------------------------------------- avisos do condomínio
+/** Resultado no mesmo formato dos outros canais (SendResult de channels.ts). `closed`: sessão caiu durante a rodada. */
+export type NotifyResult = { status: 'accepted' | 'failed'; ref?: string; error?: string; permanent?: boolean; closed?: boolean };
+
+/** Sessão do número do condomínio aberta agora? Instância ausente no motor conta como desconectada. */
+export async function whaileysOpen(ch: Channel): Promise<boolean> {
+  try { return (await whaileysStatus(ch)).state === 'open'; } catch { return false; }
+}
+
+/**
+ * Aviso de texto pelo número do condomínio (o motor não envia anexos: comprovante e vídeo seguem como link no texto).
+ * Tempo esgotado = resultado desconhecido: falha final, nunca repete sozinho para não duplicar.
+ */
+export async function whaileysNotify(ch: Channel, phone: string, text: string): Promise<NotifyResult> {
+  const digits = phone.replace(/\D/g, '');
+  const to = digits.startsWith('55') ? digits : `55${digits}`;
+  if (!/^55\d{10,11}$/.test(to)) return { status: 'failed', error: 'Whaileys: número inválido', permanent: true };
+  try {
+    const r = await whaileysSend(to, { text }, ch);
+    return { status: 'accepted', ref: r.messageId };
+  } catch (e: any) {
+    if (e instanceof WhaileysError) {
+      if (e.status === 409) return { status: 'failed', error: 'WhatsApp do condomínio desconectado', closed: true };
+      if (e.status === 400) return { status: 'failed', error: 'Whaileys HTTP 400: número inválido', permanent: true };
+      const why = e.status === 401 || e.status === 403 ? 'credencial recusada' : e.status === 404 ? 'instância não encontrada' : 'erro do motor';
+      return { status: 'failed', error: `Whaileys HTTP ${e.status}: ${why}` };
+    }
+    if (e?.name === 'TimeoutError') return { status: 'failed', error: 'ambiguous: tempo esgotado após envio ao Whaileys', permanent: true };
+    return { status: 'failed', error: `rede: ${e?.message || 'indisponível'}` };
+  }
+}
