@@ -1,6 +1,7 @@
 // Testes Asaas + coexistência InfinitePay com fetch simulado (zero chamadas externas).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { crc32 } from 'node:zlib';
 
 const TOKEN = 't'.repeat(40);
 Object.assign(process.env, {
@@ -50,6 +51,24 @@ globalThis.fetch = async (url, init = {}) => {
 const { POST: billingPost, GET: billingGet } = await import('../../api/billing/[action].ts');
 const { POST: webhookPost } = await import('../../api/webhooks/infinitepay.ts');
 const { asaasEnabled } = await import('../../api/_lib/asaas.ts');
+
+test('Profissional anual: nome de até 30 caracteres, descrição completa e PNG íntegro no checkout', async () => {
+  const { createAsaasCheckout } = await import('../../api/_lib/asaas.ts');
+  const description = 'Portaria Prime — Profissional (annual)';
+  calls.length = 0;
+  await createAsaasCheckout({ orderNsu: 'pp-annual', amountCents: 12345, description, redirectUrl: 'https://app.example/checkout/retorno' });
+  const [item] = calls.find(c => c.u.endsWith('/v3/checkouts')).body.items;
+  assert.ok(item.name.length > 0 && item.name.length <= 30, `Nome enviado: ${item.name.length} caracteres`);
+  assert.equal(item.description, description);
+  assert.equal(item.value, 123.45);
+  const png = Buffer.from(item.imageBase64, 'base64');
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  for (let pos = 8; pos < png.length;) {
+    const end = pos + 8 + png.readUInt32BE(pos);
+    assert.equal(crc32(png.subarray(pos + 4, end)), png.readUInt32BE(end));
+    pos = end + 4;
+  }
+});
 
 test('providers lista Asaas como padrão e mantém InfinitePay disponível', async () => {
   const r = await billingGet(new Request('http://x/api/billing/providers'));

@@ -24,7 +24,7 @@ async function call(path: string, body?: object) {
 export async function createAsaasCheckout(i: { orderNsu: string; amountCents: number; description: string; redirectUrl: string }) {
   if (!Number.isSafeInteger(i.amountCents) || i.amountCents <= 0) throw new ProviderError('Valor do pedido inválido.');
   const d = await call('/checkouts', { billingTypes: ['PIX','CREDIT_CARD'], chargeTypes: ['DETACHED'], minutesToExpire: 1440, externalReference: i.orderNsu,
-    callback: { successUrl: i.redirectUrl, cancelUrl: i.redirectUrl, expiredUrl: i.redirectUrl }, items: [{ name: i.description.slice(0,100), quantity: 1, value: i.amountCents / 100, imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOZkAAAAASUVORK5CYII=' }] });
+    callback: { successUrl: i.redirectUrl, cancelUrl: i.redirectUrl, expiredUrl: i.redirectUrl }, items: [{ name: 'Assinatura Portaria Prime', description: i.description.slice(0, 150), quantity: 1, value: i.amountCents / 100, imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=' }] });
   const id = d?.id; let url: URL; try { url = new URL(d.link); } catch { throw new ProviderError('Link Asaas inválido.', true); }
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || ![config()!.site,...(process.env.ASAAS_ENV === 'production' ? ['https://asaas.com'] : [])].includes(url.origin) || url.username || url.password || url.pathname !== `/checkoutSession/show/${id}`) throw new ProviderError('Checkout Asaas não confirmado.', true);
   return { id, url: url.href };
