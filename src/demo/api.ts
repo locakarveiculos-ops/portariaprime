@@ -17,7 +17,7 @@ export async function demoApi<T = any>(path: string, body: any = {}): Promise<T>
   const role = store.user.role;
   switch (path) {
     case '/api/billing/providers':
-      return { providers: ['asaas', 'infinitepay'], defaultProvider: 'asaas' } as T;
+      return { providers: ['asaas'], defaultProvider: 'asaas' } as T;
     case '/api/ocr/analyze-label':
       if (role === 'morador') fail('Sem permissão.');
       // CNH fictícia; a foto (opt-in) não sai do navegador na demonstração.

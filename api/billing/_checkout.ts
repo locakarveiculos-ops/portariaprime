@@ -4,8 +4,8 @@
  * do pedido aberto. Preço, plano e período vêm do banco — nada do navegador.
  * Durante o mês grátis a RPC recusa (não há cobrança antecipada).
  *
- * Asaas e InfinitePay convivem: quando ASAAS_* está configurado, Asaas é o padrão
- * de novos checkouts, mas InfinitePay permanece selecionável e todos os pedidos
+ * Quais meios recebem e qual é o padrão: decisão da administração global (tabela
+ * billing_provider_settings), limitada ao que está configurado no servidor. Pedidos
  * existentes preservam seu provedor original.
  */
 import { handler, json, readJson, isUuid, HttpError } from '../_lib/http.js';
@@ -23,36 +23,32 @@ const BUSY: Record<string, string> = {
   provider_locked: 'Este pedido já possui tentativa de pagamento em outro provedor. Conclua ou aguarde a conferência.',
 };
 
-function pickProvider(requested?: unknown): PaymentProvider {
-  const asaas = asaasEnabled();
-  const infinite = Boolean(process.env.INFINITEPAY_HANDLE);
-  if (requested === 'asaas') {
-    if (!asaas) throw new HttpError(400, 'Pagamento por Asaas não está habilitado neste ambiente.');
-    return 'asaas';
-  }
-  if (requested === 'infinitepay') {
-    if (!infinite) throw new HttpError(400, 'Pagamento por InfinitePay não está habilitado neste ambiente.');
-    return 'infinitepay';
-  }
-  if (requested !== undefined) throw new HttpError(400, 'Provedor de pagamento inválido.');
-  const def = process.env.BILLING_DEFAULT_PROVIDER;
-  if (def === 'infinitepay' && infinite) return 'infinitepay';
-  if (asaas) return 'asaas';
-  return 'infinitepay';
+/** Meios que podem receber agora: ligados pela administração E configurados no servidor. */
+export async function billingProviders(svc = serviceClient()) {
+  const configured: Record<PaymentProvider, boolean> = { asaas: asaasEnabled(), infinitepay: Boolean(process.env.INFINITEPAY_HANDLE) };
+  const { data, error } = await svc.rpc('billing_provider_config');
+  if (error || !data) throw new HttpError(503, 'Não foi possível consultar os meios de pagamento. Tente novamente.');
+  const providers = ((data.enabled || []) as PaymentProvider[]).filter((p) => configured[p])
+    .sort((a, b) => (a === 'asaas' ? -1 : b === 'asaas' ? 1 : 0));
+  const defaultProvider = providers.includes(data.default) ? data.default as PaymentProvider : providers[0] ?? null;
+  return { providers, defaultProvider };
 }
 
-export function billingProviders() {
-  const asaas = asaasEnabled();
-  const infinitepay = Boolean(process.env.INFINITEPAY_HANDLE);
-  const defaultProvider: PaymentProvider = process.env.BILLING_DEFAULT_PROVIDER === 'infinitepay' && infinitepay
-    ? 'infinitepay' : asaas ? 'asaas' : 'infinitepay';
-  return { providers: [...(asaas ? ['asaas'] : []), ...(infinitepay ? ['infinitepay'] : [])], defaultProvider };
+async function pickProvider(requested?: unknown): Promise<PaymentProvider> {
+  const { providers, defaultProvider } = await billingProviders();
+  if (requested === undefined) {
+    if (!defaultProvider) throw new HttpError(503, 'Pagamento indisponível no momento. Fale com o suporte.');
+    return defaultProvider;
+  }
+  if (requested !== 'asaas' && requested !== 'infinitepay') throw new HttpError(400, 'Provedor de pagamento inválido.');
+  if (!providers.includes(requested)) throw new HttpError(400, `Pagamento por ${requested === 'asaas' ? 'Asaas' : 'InfinitePay'} não está habilitado.`);
+  return requested;
 }
 
 export const POST = handler(async (request) => {
   const { tenantId, provider: requested } = await readJson(request, 2048);
   if (!isUuid(tenantId)) throw new HttpError(400, 'Condomínio inválido.');
-  const provider = pickProvider(requested);
+  const provider = await pickProvider(requested);
   const { client, user } = await requireUser(request);
 
   const { data: order, error } = await client.rpc('prepare_proposal_billing', { p_tenant: tenantId });
@@ -61,10 +57,8 @@ export const POST = handler(async (request) => {
   const base = appUrl();
   const svc = serviceClient();
   const attempt = crypto.randomUUID();
-  const useProviderRpc = provider === 'asaas' || requested !== undefined;
-  const { data: claim, error: claimError } = useProviderRpc
-    ? await svc.rpc('claim_checkout_provider', { p_order: order.order_id, p_attempt: attempt, p_provider: provider })
-    : await svc.rpc('claim_checkout_link', { p_order: order.order_id, p_attempt: attempt });
+  // Reserva o pedido para UM provedor: pedido aberto com tentativa em outro provedor não troca às cegas.
+  const { data: claim, error: claimError } = await svc.rpc('claim_checkout_provider', { p_order: order.order_id, p_attempt: attempt, p_provider: provider });
   if (claimError) throw new Error(claimError.message);
   if (!claim.claimed) {
     if (claim.reason === 'ready' && claim.checkout_url) {
@@ -74,9 +68,7 @@ export const POST = handler(async (request) => {
   }
 
   const finish = async (state: 'ready' | 'failed' | 'ambiguous', url: string | null = null, asaasId: string | null = null) => {
-    const { data: ok, error: e } = useProviderRpc
-      ? await svc.rpc('finish_checkout_provider', { p_order: order.order_id, p_attempt: attempt, p_url: url, p_state: state, p_asaas_checkout: asaasId })
-      : await svc.rpc('finish_checkout_link', { p_order: order.order_id, p_attempt: attempt, p_url: url, p_state: state });
+    const { data: ok, error: e } = await svc.rpc('finish_checkout_provider', { p_order: order.order_id, p_attempt: attempt, p_url: url, p_state: state, p_asaas_checkout: asaasId });
     if (e || ok !== true) throw new Error(`Falha ao registrar link (${state}): ${e?.message || 'tentativa substituída'}`);
   };
 

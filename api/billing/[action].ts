@@ -22,6 +22,6 @@ export const POST = handler(async (request) => {
 export const GET = handler(async (request) => {
   const a = action(request);
   if (a === 'order') return order(request);
-  if (a === 'providers') return json(billingProviders());
+  if (a === 'providers') return json(await billingProviders());
   throw new HttpError(404, 'Ação desconhecida.');
 });

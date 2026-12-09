@@ -13,6 +13,9 @@ test('backup criptografado restaura em banco isolado com contagens e objetos id�
   await source.sql("insert into app.config values ('allow_demo_seed','on')");
   await source.raw.exec(readFileSync('supabase/seed/demo.sql', 'utf8'));
   const [t] = await source.sql("select id from public.tenants where slug = 'demo-aurora'");
+  // O backup deve restaurar a escolha do administrador, não os valores da migration.
+  await source.sql("update billing_provider_settings set is_default=false where provider='asaas'");
+  await source.sql("update billing_provider_settings set enabled=true,is_default=true where provider='infinitepay'");
   const bytes = Buffer.from('foto-sintetica');
   await source.sql("insert into storage.objects (bucket_id, name) values ('tenant-private', $1)", [`${t.id}/packages/x/label_photo-abcdefgh.jpg`]);
 
@@ -37,10 +40,21 @@ test('backup criptografado restaura em banco isolado com contagens e objetos id�
   const target = await createDb();
   const mismatches = await restoreInto(target, decryptBackup(text, pass));
   assert.deepEqual(mismatches, []);
+  const [cfg] = await target.sql('select public.billing_provider_config() as c');
+  assert.deepEqual(cfg.c, { enabled: ['asaas','infinitepay'], default: 'infinitepay' });
   const [{ n }] = await target.sql("select count(*)::int n from public.packages p join public.tenants t on t.id = p.tenant_id where t.slug = 'demo-jardim'");
   assert.equal(n, 7, 'encomendas em todos os estados restauradas');
   // Dados restaurados continuam isolados pela RLS (restore não abre brecha).
   const [u] = await target.sql("select id from auth.users where email like 'morador.aurora%'");
   const seen = await target.as(u.id, 'select tenant_id from public.packages');
   assert.ok(seen.length > 0 && seen.every((p) => p.tenant_id === t.id));
+});
+
+test('backup anterior à configuração mantém o padrão só Asaas no destino', async () => {
+  const db=await createDb();
+  try {
+    assert.deepEqual(await restoreInto(db,{tables:{},counts:{},objects:[],authInventory:[]}),[]);
+    const [r]=await db.sql('select billing_provider_config() c');
+    assert.deepEqual(r.c,{enabled:['asaas'],default:'asaas'});
+  } finally {await db.raw.close();}
 });

@@ -5,6 +5,7 @@ import { createDb } from './harness.mjs';
 async function setup() {
   const db = await createDb();
   await db.sql('update plans set published=true');
+  await db.sql("update billing_provider_settings set enabled=true where provider='infinitepay'"); // Cenários de coexistência.
   db.setNow('2026-01-01T12:00:00Z');
   const admin = await db.createUser('owner@asaas.invalid');
   const tenant = (await db.rpc(admin, 'provision_tenant', {

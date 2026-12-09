@@ -17,6 +17,8 @@ Object.assign(process.env, {
 const calls = [];
 let asaasPaymentStatus = 'RECEIVED';
 let asaasPaymentValue = 169;
+// Configuração da administração global (tabela billing_provider_settings).
+let providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'asaas' };
 const CHK_ID = '131ca662-56c8-4479-b5b3-fd61a413fce7';
 
 globalThis.fetch = async (url, init = {}) => {
@@ -27,6 +29,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.endsWith('/rpc/prepare_proposal_billing')) {
     return Response.json({ order_id: 'o1', order_nsu: 'pp-asaas-1', amount_cents: 16900, description: 'Portaria Prime — Profissional (monthly)' });
   }
+  if (u.endsWith('/rpc/billing_provider_config')) return Response.json(providerConfig);
   if (u.endsWith('/rpc/claim_checkout_provider')) return Response.json({ claimed: true, provider: body.p_provider });
   if (u.endsWith('/rpc/finish_checkout_provider')) return Response.json(true);
   if (u === 'https://api-sandbox.asaas.com/v3/checkouts') {
@@ -134,4 +137,44 @@ test('trava de ambiente bloqueia chave sandbox quando VERCEL_ENV=production', ()
   } finally {
     delete process.env.VERCEL_ENV;
   }
+});
+
+const checkout = (body) => billingPost(new Request('http://x/api/billing/checkout', {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer jwt' },
+  body: JSON.stringify({ tenantId: '11111111-2222-4333-8444-555555555555', ...body }),
+}));
+
+test('administração liga só o Asaas: InfinitePay some da lista e é recusada mesmo se pedida', async () => {
+  providerConfig = { enabled: ['asaas'], default: 'asaas' };
+  try {
+    const r = await billingGet(new Request('http://x/api/billing/providers'));
+    assert.deepEqual(await r.json(), { providers: ['asaas'], defaultProvider: 'asaas' });
+    calls.length = 0;
+    const blocked = await checkout({ provider: 'infinitepay' });
+    assert.equal(blocked.status, 400);
+    assert.match((await blocked.json()).error, /InfinitePay não está habilitado/);
+    assert.equal(calls.some((c) => c.u.includes('infinitepay.io')), false, 'nenhum link InfinitePay criado');
+    assert.equal(calls.some((c) => c.u.endsWith('/rpc/claim_checkout_provider')), false, 'nada reservado');
+    const ok = await checkout({});
+    assert.equal((await ok.json()).provider, 'asaas');
+  } finally { providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'asaas' }; }
+});
+
+test('meio ligado na administração mas sem chave no servidor não aparece', async () => {
+  providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'infinitepay' };
+  const saved = process.env.INFINITEPAY_HANDLE; delete process.env.INFINITEPAY_HANDLE;
+  try {
+    const r = await billingGet(new Request('http://x/api/billing/providers'));
+    assert.deepEqual(await r.json(), { providers: ['asaas'], defaultProvider: 'asaas' });
+  } finally { process.env.INFINITEPAY_HANDLE = saved; providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'asaas' }; }
+});
+
+test('nenhum meio disponível: checkout recusa sem criar link', async () => {
+  providerConfig = { enabled: [], default: null };
+  try {
+    calls.length = 0;
+    const r = await checkout({});
+    assert.equal(r.status, 503);
+    assert.equal(calls.some((c) => c.u.includes('/v3/checkouts') || c.u.includes('infinitepay.io')), false);
+  } finally { providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'asaas' }; }
 });

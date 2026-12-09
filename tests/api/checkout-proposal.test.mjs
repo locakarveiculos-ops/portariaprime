@@ -12,8 +12,9 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({ u, body });
   if (u.endsWith('/auth/v1/user')) return Response.json({ id: 'u1', email: 'g@x.invalid' });
   if (u.endsWith('/rpc/prepare_proposal_billing')) return Response.json({ order_id: 'o1', order_nsu: 'pp-1', amount_cents: 13000, description: 'Portaria Prime — Profissional (monthly)' });
-  if (u.endsWith('/rpc/claim_checkout_link')) return Response.json({ claimed: true });
-  if (u.endsWith('/rpc/finish_checkout_link')) return Response.json(true);
+  if (u.endsWith('/rpc/billing_provider_config')) return Response.json({ enabled: ['infinitepay'], default: 'infinitepay' });
+  if (u.endsWith('/rpc/claim_checkout_provider') && body.p_provider === 'infinitepay') return Response.json({ claimed: true });
+  if (u.endsWith('/rpc/finish_checkout_provider')) return Response.json(true);
   if (u.includes('infinitepay')) return Response.json({ url: 'https://checkout.infinitepay.io/loja-teste/abc' });
   throw new Error(`inesperado ${u}`);
 };
