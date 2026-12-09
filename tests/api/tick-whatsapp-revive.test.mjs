@@ -11,7 +11,7 @@ const job = (id, event = 'package_received') => ({ id, tenant_id: 'T1', event, c
 const ctx = { tenant: { name: 'Cond A', timezone: 'America/Sao_Paulo' }, unit: { label: '101' }, package: { carrier: 'Shopee', ref: 'A1B2C3' },
   whatsapp: { instance: 'pp-11111111-aaaa', enabled: false } };
 
-async function run(evoState, event = 'package_received', { paceFree = 99 } = {}) {
+async function run(evoState, event = 'package_received', { paceFree = 99, query = '' } = {}) {
   const saved = { ...process.env }; Object.assign(process.env, ENV);
   const fetch0 = globalThis.fetch; const log = { rpc: [], sent: [], states: 0 };
   globalThis.fetch = async (url, init = {}) => {
@@ -34,7 +34,7 @@ async function run(evoState, event = 'package_received', { paceFree = 99 } = {})
     return Response.json([]);
   };
   try {
-    const r = await tick(new Request('https://portariaprime.com.br/api/jobs/tick', { headers: { authorization: `Bearer ${'c'.repeat(40)}` } }));
+    const r = await tick(new Request('https://portariaprime.com.br/api/jobs/tick' + query, { headers: { authorization: `Bearer ${'c'.repeat(40)}` } }));
     return { status: r.status, ...log };
   } finally { globalThis.fetch = fetch0; process.env = saved; }
 }
@@ -70,7 +70,7 @@ test('ritmo: com 1 vaga no minuto, só 1 aviso de encomenda sai; o outro volta p
   const r = await run('open', 'package_received', { paceFree: 1 });
   assert.equal(r.sent.length, 1, 'um envio por minuto neste número');
   assert.equal(calls(r, 'consume_whatsapp').length, 1, 'franquia só do que saiu');
-  assert.equal(calls(r, 'pace_notification_job').length, 1, 'o outro é reagendado');
+  assert.deepEqual(calls(r, 'package_whatsapp_requeue'), [{ p_job: 'J2', p_instance: 'pp-11111111-aaaa' }], 'o outro volta quando a vaga do número abre');
   assert.deepEqual(calls(r, 'complete_notification_job').map((c) => c.p_status), ['accepted'], 'reagendado não vira falha');
 });
 
@@ -78,4 +78,18 @@ test('ritmo: avisos que não são de encomenda (cadastro) não esperam vaga', as
   const r = await run('open', 'access_received', { paceFree: 0 });
   assert.ok(r.sent.length >= 1);
   assert.equal(calls(r, 'package_whatsapp_slot_begin').length, 0);
+});
+
+test('passada leve (?fila=1): só a fila de avisos, sem manutenção, cobrança nem OCR', async () => {
+  const r = await run('open', 'package_received', { paceFree: 1, query: '?fila=1' });
+  assert.equal(r.sent.length, 1);
+  for (const fn of ['billing_tick', 'claim_payment_events', 'enqueue_package_reminders', 'batch_claim_items', 'mdm_retention', 'whatsapp_chat_expired', 'claim_receipt_pdfs'])
+    assert.equal(calls(r, fn).length, 0, fn);
+  assert.deepEqual(calls(r, 'record_worker_run').map((c) => c.p_name), ['tick-fila'], 'não sobrescreve o batimento do worker completo');
+});
+
+test('passada completa continua fazendo a manutenção', async () => {
+  const r = await run('open');
+  for (const fn of ['billing_tick', 'enqueue_package_reminders', 'claim_receipt_pdfs']) assert.equal(calls(r, fn).length, 1, fn);
+  assert.deepEqual(calls(r, 'record_worker_run').map((c) => c.p_name), ['tick']);
 });

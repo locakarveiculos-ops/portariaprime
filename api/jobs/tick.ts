@@ -75,6 +75,9 @@ async function run(request: Request) {
   const svc = serviceClient();
   const base = appUrl();
   const report: any = {};
+  // Passada leve do agendador (a cada 10 s, só com aviso de encomenda vencido): apenas a fila, sem manutenção.
+  const queueOnly = new URL(request.url).searchParams.get('fila') === '1';
+  if (!queueOnly) {
 
   const { data: billing, error: be } = await svc.rpc('billing_tick');
   if (be) throw new Error(be.message);
@@ -145,6 +148,7 @@ async function run(request: Request) {
   report.chat_messages_deleted = cre ? { error: cre.message } : chatGone;
 
   report.receipts = await processReceipts(svc, base);
+  }
 
   const { data: jobs, error: je } = await svc.rpc('claim_notification_jobs_paced', { p_limit: 50 });
   const pdfCache = new Map<string, Attachment | null>();
@@ -274,7 +278,7 @@ async function run(request: Request) {
             const started = performance.now();
             const token = paced ? await pace(wa.instance) : null;
             if (paced && !token) {
-              const { error } = await svc.rpc('pace_notification_job', { p_job: job.id });
+              const { error } = await svc.rpc('package_whatsapp_requeue', { p_job: job.id, p_instance: wa.instance });
               if (error) throw new Error('Falha ao reagendar aviso.');
               counts[`${job.channel}:paced`] = (counts[`${job.channel}:paced`] || 0) + 1;
               continue;
@@ -315,7 +319,7 @@ async function run(request: Request) {
     counts[`${job.channel}:${res.status}`] = (counts[`${job.channel}:${res.status}`] || 0) + 1;
   }
   report.notifications = counts;
-  await svc.rpc('record_worker_run', { p_name: 'tick', p_result: report });
+  await svc.rpc('record_worker_run', { p_name: queueOnly ? 'tick-fila' : 'tick', p_result: report });
   return json(report);
 }
 
