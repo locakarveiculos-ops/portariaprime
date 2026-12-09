@@ -25,8 +25,16 @@ export async function createAsaasCheckout(i: { orderNsu: string; amountCents: nu
   if (!Number.isSafeInteger(i.amountCents) || i.amountCents <= 0) throw new ProviderError('Valor do pedido inválido.');
   const d = await call('/checkouts', { billingTypes: ['PIX','CREDIT_CARD'], chargeTypes: ['DETACHED'], minutesToExpire: 1440, externalReference: i.orderNsu,
     callback: { successUrl: i.redirectUrl, cancelUrl: i.redirectUrl, expiredUrl: i.redirectUrl }, items: [{ name: 'Assinatura Portaria Prime', description: i.description.slice(0, 150), quantity: 1, value: i.amountCents / 100, imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=' }] });
-  const id = d?.id; let url: URL; try { url = new URL(d.link); } catch { throw new ProviderError('Link Asaas inválido.', true); }
-  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || ![config()!.site,...(process.env.ASAAS_ENV === 'production' ? ['https://asaas.com'] : [])].includes(url.origin) || url.username || url.password || url.pathname !== `/checkoutSession/show/${id}`) throw new ProviderError('Checkout Asaas não confirmado.', true);
+  const id = d?.id;
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new ProviderError('Checkout Asaas sem ID válido.', true);
+  const origin = config()!.site;
+  const canonical = new URL('/checkoutSession/show', origin === 'https://www.asaas.com' ? 'https://asaas.com' : origin);
+  canonical.searchParams.set('id', id);
+  if (d.link == null) return { id, url: canonical.href };
+  let url: URL; try { url = new URL(d.link); } catch { throw new ProviderError('Link Asaas inválido.', true); }
+  const queryForm = url.pathname === '/checkoutSession/show' && url.search === `?id=${id}`;
+  const pathForm = url.pathname === `/checkoutSession/show/${id}` && !url.search;
+  if (![origin, canonical.origin].includes(url.origin) || url.username || url.password || url.hash || !(queryForm || pathForm)) throw new ProviderError('Checkout Asaas não confirmado.', true);
   return { id, url: url.href };
 }
 export async function getAsaasPayment(id: string) {

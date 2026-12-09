@@ -16,6 +16,7 @@ Object.assign(process.env, {
 });
 
 const calls = [];
+let checkoutResponse;
 let asaasPaymentStatus = 'RECEIVED';
 let asaasPaymentValue = 169;
 // Configuração da administração global (tabela billing_provider_settings).
@@ -34,7 +35,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.endsWith('/rpc/claim_checkout_provider')) return Response.json({ claimed: true, provider: body.p_provider });
   if (u.endsWith('/rpc/finish_checkout_provider')) return Response.json(true);
   if (u === 'https://api-sandbox.asaas.com/v3/checkouts') {
-    return Response.json({ id: CHK_ID, link: `https://sandbox.asaas.com/checkoutSession/show/${CHK_ID}` });
+    return Response.json(checkoutResponse ?? { id: CHK_ID, link: `https://sandbox.asaas.com/checkoutSession/show/${CHK_ID}` });
   }
   if (u === 'https://api.checkout.infinitepay.io/links') {
     return Response.json({ url: 'https://checkout.infinitepay.io/loja-teste/abc' });
@@ -196,4 +197,20 @@ test('nenhum meio disponível: checkout recusa sem criar link', async () => {
     assert.equal(r.status, 503);
     assert.equal(calls.some((c) => c.u.includes('/v3/checkouts') || c.u.includes('infinitepay.io')), false);
   } finally { providerConfig = { enabled: ['asaas', 'infinitepay'], default: 'asaas' }; }
+});
+
+test('checkout: resposta só com UUID ou com link por parâmetro produz URL oficial; inconsistências não liberam retry', async () => {
+  const { createAsaasCheckout } = await import('../../api/_lib/asaas.ts');
+  const create = () => createAsaasCheckout({ orderNsu:'pedido-ficticio', amountCents:12345, description:'Plano anual', redirectUrl:'https://app.example/retorno' });
+  const url = 'https://sandbox.asaas.com/checkoutSession/show?id=' + CHK_ID;
+  try {
+    for (const response of [{id:CHK_ID},{id:CHK_ID,link:url}]) {
+      checkoutResponse = response;
+      assert.deepEqual(await create(), {id:CHK_ID,url});
+    }
+    for (const response of [{id:'-'.repeat(36)},{id:CHK_ID,link:'https://example.invalid/'},{id:CHK_ID,link:url.replace(CHK_ID,crypto.randomUUID())}]) {
+      checkoutResponse = response;
+      await assert.rejects(create(), e => e.ambiguous === true);
+    }
+  } finally { checkoutResponse = undefined; }
 });
