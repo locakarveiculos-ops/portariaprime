@@ -44,8 +44,9 @@ export async function processItem(svc: SupabaseClient, deps: BatchDeps, it: Clai
     const match = await rpc<any>(svc, 'batch_match', { p_item: it.id, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
     if (match?.status !== 'matched' || !match.unit_id) return await review(String(match?.status || 'not_found'), ocr, match?.unit_id || null);
     try {
-      await rpc(svc, 'batch_receive', { p_item: it.id, p_unit: match.unit_id, p_recipient: label.recipientName,
+      const result = await rpc(svc, 'batch_receive', { p_item: it.id, p_unit: match.unit_id, p_recipient: label.recipientName,
         p_carrier: it.carrier || label.carrier || 'Outra', p_tracking: label.trackingCode });
+      if (result?.review) return 'review'; // O banco já guardou a suspeita e a leitura na mesma transação.
     } catch (e: any) {
       return await review(String(e?.message || 'Falha ao registrar').slice(0, 300), ocr, match.unit_id, 'error');
     }

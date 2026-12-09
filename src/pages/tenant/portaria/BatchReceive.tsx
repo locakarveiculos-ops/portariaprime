@@ -26,7 +26,7 @@ type Step = 'capture' | 'report';
 interface Shot { key: string; photo: GalleryPhoto; state: UploadState; error?: string }
 export interface BatchItem {
   id: string; position: number; status: 'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded'; reason: string | null;
-  ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null } | null;
+  ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null; duplicateOf?: string; duplicateTracking?: string; duplicateReceivedAt?: string } | null;
   unit_id: string | null; package_id: string | null; photo_path: string; unit: string | null; storage: string | null; recipient: string | null; carrier: string | null;
 }
 export interface BatchStatus {
@@ -36,6 +36,7 @@ export interface BatchStatus {
 }
 const MAX = 40;
 const REASON: Record<string, string> = {
+  possible_duplicate: 'Possível duplicata: confira o volume antes de registrar.',
   unit_only: 'Unidade lida, mas o nome não confere com os moradores', conflict: 'Nome de morador de outra unidade',
   ambiguous: 'Mais de uma unidade possível', name_only: 'Unidade não lida (sugerida pelo nome)', not_found: 'Morador não cadastrado ou unidade não identificada',
   ocr_failed: 'Não foi possível ler a etiqueta', ocr_unavailable: 'Leitura automática indisponível (plano ou franquia)',
@@ -246,7 +247,9 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
       ) : !status ? <Spinner /> : <BatchReport status={status} onFix={setFix} />}
     </Modal>
     {fix && <FixItem item={fix} units={units} onClose={() => setFix(null)} onSave={async (unitId, recipient) => {
-      await rpc('batch_resolve_item', { p_item: fix.id, p_unit: unitId, p_recipient: recipient, p_storage_location: null });
+      const candidate = fix.reason === 'possible_duplicate' && fix.ocr?.duplicateOf;
+      const r = await rpc<{ review?: boolean }>(candidate ? 'batch_resolve_checked' : 'batch_resolve_item', { p_item: fix.id, p_unit: unitId, p_recipient: recipient, p_storage_location: null, ...(candidate ? { p_candidate: candidate } : {}) });
+      if (r?.review) { setFix(null); if (batchId) await load(batchId); return; }
       setFix(null); if (batchId) await load(batchId); onDone();
     }} onDiscard={async () => {
       await rpc('batch_discard_item', { p_item: fix.id });
@@ -345,10 +348,11 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
     <Modal title="Resolver pendência" onClose={onClose} footer={<>
       {error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
       <Button type="button" variant="secondary" className="min-h-12" disabled={busy} onClick={() => run(onDiscard)}>Tirar do lote</Button>
-      <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(() => onSave(unitId, recipient.trim() || null)) : setError('Escolha a unidade.'))}>Registrar</Button></>}>
+      <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(() => onSave(unitId, recipient.trim() || null)) : setError('Escolha a unidade.'))}>{item.reason === 'possible_duplicate' ? 'Conferi: é outro volume' : 'Registrar'}</Button></>}>
       <div className="space-y-3">
         <Thumb path={item.photo_path} big />
         <p className="text-sm"><Badge tone="warning">{reasonText(item.reason)}</Badge></p>
+        {item.reason === 'possible_duplicate' && <p className="text-sm text-muted">Registro anterior: {item.ocr?.duplicateReceivedAt ? new Date(item.ocr.duplicateReceivedAt).toLocaleString('pt-BR') : '—'}. Rastreio: {item.ocr?.duplicateTracking || 'não informado'}. Se for o mesmo volume, escolha “Tirar do lote”.</p>}
         <Field label="Unidade" hint={unit ? `Selecionada: ${unitName(unit.block, unit.label, t.unitLabels)}` : 'Digite bloco e número, ex.: “A 101”.'}>
           <Input value={q} onChange={(e) => { setQ(e.target.value); setUnitId(null); }} placeholder="Buscar unidade" autoComplete="off" />
         </Field>

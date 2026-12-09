@@ -26,6 +26,19 @@ function status(b: Batch) {
 }
 const finish = (b: Batch) => { if (b.status === 'processing' && !b.items.some((i) => ['queued', 'reading'].includes(i.status))) { b.status = 'done'; b.finished_at = new Date().toISOString(); } };
 
+const normCode = (s?: string | null) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || null;
+const normName = (s?: string | null) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').trim().replace(/ +/g, ' ') || null;
+function findCandidate(unitId: string, recipient: string | null, tracking: string | null, sha: string) {
+  const code = normCode(tracking), name = normName(recipient), now = Date.now();
+  return store.s.packages.filter((p) => p.unit_id === unitId && ['RECEBIDA', 'ARMAZENADA', 'RETIRADA'].includes(p.status)
+    && now - Date.parse(p.received_at) <= 30 * 86_400_000).find((p: any) => {
+    const c = normCode(p.tracking_code);
+    if ((code && c === code) || (p.label_sha256 && p.label_sha256 === sha)) return true;
+    return now - Date.parse(p.received_at) <= 86_400_000 && name && normName(p.recipient_name) === name
+      && (!code || !c || (Math.min(c.length, code.length) >= 8 && Math.abs(c.length - code.length) <= 2 && (c.startsWith(code) || code.startsWith(c))));
+  }) || null;
+}
+
 /** "Servidor" da demo: lê um item a cada 700 ms, como se fosse o worker. */
 async function work(b: Batch) {
   const H = HANDLERS;
@@ -36,10 +49,16 @@ async function work(b: Batch) {
     const ocr: any = await demoApi('/api/ocr/analyze-label', { tenantId: TENANT, imageBase64: 'data:image/jpeg;base64,AA==', demoVariant: it.position - 1 });
     it.ocr = { recipientName: ocr.recipientName, block: ocr.block, unit: ocr.unit, carrier: ocr.carrier, trackingCode: ocr.trackingCode };
     if (ocr.match?.status === 'matched' && ocr.match.unit_id) {
-      const r: any = H.receive_and_store({ p_tenant: TENANT, p_idempotency_key: it.idem, p_unit: ocr.match.unit_id, p_tracking: ocr.trackingCode,
-        p_carrier: b.carrier || ocr.carrier, p_recipient: ocr.recipientName, p_notes: 'Recebida no lote.', p_storage_location: null,
-        p_courier: b.courier, p_received_by_name: b.received_by_name });
-      Object.assign(it, { status: 'done', package_id: r.id, unit_id: ocr.match.unit_id });
+      const dup = findCandidate(ocr.match.unit_id, ocr.recipientName, ocr.trackingCode, it.sha);
+      if (dup) {
+        it.ocr = { ...it.ocr, duplicateOf: dup.id, duplicateTracking: dup.tracking_code, duplicateReceivedAt: dup.received_at };
+        Object.assign(it, { status: 'review', reason: 'possible_duplicate', unit_id: ocr.match.unit_id });
+      } else {
+        const r: any = H.receive_and_store({ p_tenant: TENANT, p_idempotency_key: it.idem, p_unit: ocr.match.unit_id, p_tracking: ocr.trackingCode,
+          p_carrier: b.carrier || ocr.carrier, p_recipient: ocr.recipientName, p_notes: 'Recebida no lote.', p_storage_location: null,
+          p_courier: b.courier, p_received_by_name: b.received_by_name });
+        Object.assign(it, { status: 'done', package_id: r.id, unit_id: ocr.match.unit_id });
+      }
     } else Object.assign(it, { status: 'review', reason: ocr.match?.status || 'not_found', unit_id: ocr.match?.unit_id || null });
     finish(b); store.changed('packages');
   }
@@ -75,10 +94,17 @@ export const BATCH_HANDLERS: Record<string, Handler> = {
   batch_list: () => batches.filter((b) => b.status !== 'open').map((b) => { const s = status(b);
     return { id: b.id, status: b.status, courier: b.courier, created_at: b.created_at, total: s.total, done: s.counts.done,
       pending: s.counts.review + s.counts.error, processing: s.counts.queued + s.counts.reading }; }),
-  batch_resolve_item: (a) => {
+  batch_resolve_item: (a) => BATCH_HANDLERS.batch_resolve_checked({ ...a, p_candidate: null }),
+  batch_resolve_checked: (a) => {
     const b = batches.find((x) => x.items.some((i) => i.id === a.p_item)) || fail('Item não encontrado.');
     const it = b!.items.find((i) => i.id === a.p_item)!;
     if (it.status === 'done') return { package_id: it.package_id, replayed: true };
+    const dup = findCandidate(a.p_unit, a.p_recipient, it.ocr?.trackingCode || null, it.sha);
+    if (dup && !(it.reason === 'possible_duplicate' && it.ocr?.duplicateOf === dup.id && a.p_candidate === dup.id)) {
+      it.ocr = { ...it.ocr, duplicateOf: dup.id, duplicateTracking: dup.tracking_code, duplicateReceivedAt: dup.received_at };
+      Object.assign(it, { status: 'review', reason: 'possible_duplicate', unit_id: a.p_unit });
+      return { review: true, reason: 'possible_duplicate' };
+    }
     {
       const r: any = HANDLERS.receive_and_store({ p_tenant: TENANT, p_idempotency_key: it.idem, p_unit: a.p_unit, p_tracking: it.ocr?.trackingCode || null,
         p_carrier: b!.carrier || it.ocr?.carrier || 'Outra', p_recipient: a.p_recipient, p_notes: 'Recebida no lote.', p_storage_location: null,

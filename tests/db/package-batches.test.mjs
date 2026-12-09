@@ -95,7 +95,7 @@ test('lote: worker processa como o porteiro, registra só "matched", pendência 
   assert.equal(photos, 1, 'foto do lote vira a foto da etiqueta da encomenda');
   assert.equal((await svc('batch_photo_pending', { p_limit: 10 })).length, 0);
 
-  await svc('batch_item_result', { p_item: two.id, p_status: 'review', p_reason: 'not_found', p_ocr: { recipientName: 'Fulano', unit: '999' }, p_unit: null });
+  await svc('batch_item_result', { p_item: two.id, p_status: 'review', p_reason: 'not_found', p_ocr: { recipientName: 'Fulano', unit: '999', trackingCode: 'BR2' }, p_unit: null });
   await svc('batch_item_result', { p_item: three.id, p_status: 'review', p_reason: 'ocr_failed', p_ocr: null, p_unit: null });
   const st = await db.rpc(por, 'batch_status', { p_batch: b.id });
   assert.equal(st.status, 'done', 'todos os itens tratados = lote concluído');
