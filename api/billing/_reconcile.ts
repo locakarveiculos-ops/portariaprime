@@ -22,7 +22,11 @@ export const POST = handler(async (request) => {
   if (order.status === 'paid') return json({ status: 'paid', periodEnd: order.period_end });
 
   const svc = serviceClient();
-  const { data: ids } = await svc.rpc('order_for_reconcile', { p_order: body.orderId });
+  const { data: ids, error: idsError } = await svc.rpc('order_for_reconcile', { p_order: body.orderId });
+  if (idsError || !ids) throw new HttpError(503, 'Não foi possível conferir o provedor do pedido.');
+  if (ids?.provider === 'asaas') {
+    return json({ status: 'pending', provider: 'asaas', message: 'Aguardando confirmação do pagamento pelo Asaas.' });
+  }
   const transactionNsu = ids?.transaction_nsu || (idOk(body.transactionNsu) ? body.transactionNsu : null);
   const slug = ids?.slug || (idOk(body.slug) ? body.slug : null);
   if (!transactionNsu || !slug) {

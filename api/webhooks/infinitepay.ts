@@ -14,6 +14,7 @@ import { verifyAndApply } from '../_lib/payments.js';
 import { autentiqueWebhook } from './_autentique.js';
 import { whaileysWebhook } from './_whaileys.js';
 import { evolutionChatWebhook } from '../_lib/whatsapp-chat.js';
+import { asaasWebhook } from './_asaas.js';
 
 export const POST = handler(async (request) => {
   // /api/webhooks/autentique e /whaileys chegam aqui pelo rewrite do vercel.json (limite de funções da Vercel).
@@ -21,6 +22,7 @@ export const POST = handler(async (request) => {
   if (u.searchParams.get('a') === 'autentique' || u.pathname.endsWith('/autentique')) return autentiqueWebhook(request);
   if (u.searchParams.get('a') === 'whaileys' || u.pathname.endsWith('/whaileys')) return whaileysWebhook(request);
   if (u.searchParams.get('a') === 'evolution-chat' || u.pathname.endsWith('/evolution-chat')) return evolutionChatWebhook(request);
+  if (u.searchParams.get('a') === 'asaas' || u.pathname.endsWith('/asaas')) return asaasWebhook(request);
   const raw = await readJson(request, 16 * 1024).catch(() => null);
   const evt = parseWebhook(raw);
   if (!evt) return json({ ok: false }, 400);

@@ -3,8 +3,8 @@
  * URLs inalteradas: /api/billing/checkout (POST), /api/billing/order (GET), /api/billing/reconcile (POST).
  * Arquivos com "_" não viram rota na Vercel.
  */
-import { handler, HttpError } from '../_lib/http.js';
-import { POST as checkout } from './_checkout.js';
+import { handler, json, HttpError } from '../_lib/http.js';
+import { POST as checkout, billingProviders } from './_checkout.js';
 import { GET as order } from './_order.js';
 import { POST as reconcile } from './_reconcile.js';
 import { contractAction } from './_contract.js';
@@ -20,6 +20,8 @@ export const POST = handler(async (request) => {
   throw new HttpError(404, 'Ação desconhecida.');
 });
 export const GET = handler(async (request) => {
-  if (action(request) === 'order') return order(request);
+  const a = action(request);
+  if (a === 'order') return order(request);
+  if (a === 'providers') return json(billingProviders());
   throw new HttpError(404, 'Ação desconhecida.');
 });

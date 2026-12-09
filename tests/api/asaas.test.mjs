@@ -1,0 +1,137 @@
+// Testes Asaas + coexistência InfinitePay com fetch simulado (zero chamadas externas).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const TOKEN = 't'.repeat(40);
+Object.assign(process.env, {
+  SUPABASE_URL: 'http://127.0.0.1:9',
+  SUPABASE_ANON_KEY: 'anon',
+  SUPABASE_SERVICE_ROLE_KEY: 'svc',
+  APP_URL: 'https://app.example',
+  INFINITEPAY_HANDLE: 'loja-teste',
+  ASAAS_ENV: 'sandbox',
+  ASAAS_API_KEY: '$aact_hmlg_chave_ficticia',
+  ASAAS_WEBHOOK_TOKEN: TOKEN,
+});
+
+const calls = [];
+let asaasPaymentStatus = 'RECEIVED';
+let asaasPaymentValue = 169;
+const CHK_ID = '131ca662-56c8-4479-b5b3-fd61a413fce7';
+
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+  calls.push({ u, method: init.method || 'GET', headers: init.headers, body });
+  if (u.endsWith('/auth/v1/user')) return Response.json({ id: 'u1', email: 'gestor@cond.invalid' });
+  if (u.endsWith('/rpc/prepare_proposal_billing')) {
+    return Response.json({ order_id: 'o1', order_nsu: 'pp-asaas-1', amount_cents: 16900, description: 'Portaria Prime — Profissional (monthly)' });
+  }
+  if (u.endsWith('/rpc/claim_checkout_provider')) return Response.json({ claimed: true, provider: body.p_provider });
+  if (u.endsWith('/rpc/finish_checkout_provider')) return Response.json(true);
+  if (u === 'https://api-sandbox.asaas.com/v3/checkouts') {
+    return Response.json({ id: CHK_ID, link: `https://sandbox.asaas.com/checkoutSession/show/${CHK_ID}` });
+  }
+  if (u === 'https://api.checkout.infinitepay.io/links') {
+    return Response.json({ url: 'https://checkout.infinitepay.io/loja-teste/abc' });
+  }
+  if (u.includes('/rest/v1/payment_events')) return Response.json([{ id: 'ev-1' }]);
+  if (u === 'https://api-sandbox.asaas.com/v3/payments/pay_ok_1') {
+    return Response.json({ id: 'pay_ok_1', status: asaasPaymentStatus, value: asaasPaymentValue, checkoutSession: CHK_ID, externalReference: 'pp-asaas-1', billingType: 'PIX' });
+  }
+  if (u.endsWith('/rpc/apply_verified_asaas_payment')) return Response.json({ result: 'activated' });
+  if (u.endsWith('/rpc/finish_payment_event')) return Response.json(null);
+  throw new Error(`fetch inesperado: ${u}`);
+};
+
+const { POST: billingPost, GET: billingGet } = await import('../../api/billing/[action].ts');
+const { POST: webhookPost } = await import('../../api/webhooks/infinitepay.ts');
+const { asaasEnabled } = await import('../../api/_lib/asaas.ts');
+
+test('providers lista Asaas como padrão e mantém InfinitePay disponível', async () => {
+  const r = await billingGet(new Request('http://x/api/billing/providers'));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { providers: ['asaas', 'infinitepay'], defaultProvider: 'asaas' });
+});
+
+test('checkout padrão usa Asaas com valor do servidor; provider=infinitepay continua funcionando', async () => {
+  calls.length = 0;
+  const r1 = await billingPost(new Request('http://x/api/billing/checkout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer jwt' },
+    body: JSON.stringify({ tenantId: '11111111-2222-4333-8444-555555555555', amount_cents: 1 }),
+  }));
+  assert.equal(r1.status, 200, await r1.clone().text());
+  const d1 = await r1.json();
+  assert.equal(d1.provider, 'asaas');
+  assert.equal(d1.checkoutUrl, `https://sandbox.asaas.com/checkoutSession/show/${CHK_ID}`);
+  const chkCall = calls.find((c) => c.u.endsWith('/v3/checkouts'));
+  assert.equal(chkCall.body.items[0].value, 169);
+  assert.equal(chkCall.body.externalReference, 'pp-asaas-1');
+
+  calls.length = 0;
+  const r2 = await billingPost(new Request('http://x/api/billing/checkout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer jwt' },
+    body: JSON.stringify({ tenantId: '11111111-2222-4333-8444-555555555555', provider: 'infinitepay' }),
+  }));
+  assert.equal(r2.status, 200, await r2.clone().text());
+  const d2 = await r2.json();
+  assert.equal(d2.provider, 'infinitepay');
+  assert.match(d2.checkoutUrl, /infinitepay\.io/);
+});
+
+test('webhook Asaas exige token, reconsulta /payments/{id} e ignora valor falsificado no payload', async () => {
+  const bad = await webhookPost(new Request('http://x/api/webhooks/asaas', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'asaas-access-token': 'errado' },
+    body: JSON.stringify({ id: 'evt_1', event: 'PAYMENT_RECEIVED', payment: { id: 'pay_ok_1', value: 1 } }),
+  }));
+  assert.equal(bad.status, 401);
+
+  calls.length = 0;
+  asaasPaymentStatus = 'RECEIVED';
+  asaasPaymentValue = 169;
+  const ok = await webhookPost(new Request('http://x/api/webhooks/asaas', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'asaas-access-token': TOKEN },
+    body: JSON.stringify({ id: 'evt_1', event: 'PAYMENT_RECEIVED', payment: { id: 'pay_ok_1', value: 0.01 } }),
+  }));
+  assert.equal(ok.status, 200);
+  const queued = calls.find((c) => c.u.includes('/rest/v1/payment_events')).body;
+  assert.deepEqual(queued.payload, { provider: 'asaas', event: 'PAYMENT_RECEIVED', event_id: 'evt_1', payment_id: 'pay_ok_1' });
+  assert.equal(calls.some((c) => c.u.includes('/v3/payments/')), false, 'webhook responde após persistir; worker consulta o provedor');
+  const fetchMock = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/rpc/claim_payment_events')) return Response.json([{ id: 'ev-1', ...queued }]);
+    if (u.endsWith('/rpc/billing_tick')) return Response.json({});
+    if (u.endsWith('/rpc/finish_payment_event') || u.includes('/v3/payments/') || u.endsWith('/rpc/apply_verified_asaas_payment')) return fetchMock(url, init);
+    if (u.includes('/rest/v1/')) return Response.json([]);
+    throw Error('URL inesperada no worker');
+  };
+  const savedSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'c'.repeat(40);
+  try {
+    const { GET } = await import('../../api/jobs/tick.ts');
+    const response = await GET(new Request('http://x/api/jobs/tick', { headers: {authorization: `Bearer ${process.env.CRON_SECRET}`} }));
+    assert.equal(response.status, 200, await response.clone().text());
+  } finally {
+    globalThis.fetch = fetchMock;
+    if (savedSecret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = savedSecret;
+  }
+  const completed = calls.find((c) => c.u.endsWith('/rpc/finish_payment_event'));
+  assert.equal(completed?.body.p_status, 'processed');
+  const apply = calls.find((c) => c.u.endsWith('/rpc/apply_verified_asaas_payment'));
+  assert.equal(apply.body.p_amount_cents, 16900, 'usa o valor retornado por GET /payments/{id}, nunca o do webhook');
+  assert.equal(apply.body.p_checkout_id, CHK_ID);
+});
+
+test('trava de ambiente bloqueia chave sandbox quando VERCEL_ENV=production', () => {
+  process.env.VERCEL_ENV = 'production';
+  try {
+    assert.equal(asaasEnabled(), false);
+  } finally {
+    delete process.env.VERCEL_ENV;
+  }
+});

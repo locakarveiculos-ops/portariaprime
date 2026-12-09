@@ -22,10 +22,17 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
   const [plan, setPlan] = useState(ov?.plan?.code);
   const [cycle, setCycle] = useState(ov?.cycle);
   const [payError, setPayError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<('asaas' | 'infinitepay')[]>(['infinitepay']);
+  const [provider, setProvider] = useState<'asaas' | 'infinitepay'>('infinitepay');
   const { busy, run } = useAction();
 
   useEffect(() => {
     loadCatalog().then(setPlans);
+    api<{ providers: ('asaas' | 'infinitepay')[]; defaultProvider: 'asaas' | 'infinitepay' }>('/api/billing/providers', undefined, 'GET')
+      .then((r) => {
+        if (r?.providers?.length) setProviders(r.providers);
+        if (r?.defaultProvider) setProvider(r.defaultProvider);
+      }).catch(() => {});
     supabase.from('billing_orders').select('id, status, amount_cents, cycle, created_at, paid_at, period_end, snapshot').eq('tenant_id', t.tenant.id)
       .order('created_at', { ascending: false }).limit(20).then(({ data }) => setOrders(data || []));
   }, [t.tenant.id]);
@@ -40,7 +47,7 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
   const pay = () => run(async () => {
     setPayError(null);
     try {
-      const r = await api('/api/billing/checkout', { tenantId: t.tenant.id });
+      const r = await api('/api/billing/checkout', providers.length > 1 ? { tenantId: t.tenant.id, provider } : { tenantId: t.tenant.id });
       location.href = r.checkoutUrl; // domínio do provedor (link criado pelo servidor)
     } catch (e: any) {
       setPayError(e.message);
@@ -72,8 +79,18 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
         </div>
         {!trialActive && ov.status !== 'canceled' && (
           <div className="space-y-2">
+            {providers.length > 1 && (
+              <div className="max-w-xs">
+                <Field label="Provedor de pagamento">
+                  <Select value={provider} onChange={(e) => setProvider(e.target.value as 'asaas' | 'infinitepay')}>
+                    {providers.includes('asaas') && <option value="asaas">Asaas (Pix ou cartão)</option>}
+                    {providers.includes('infinitepay') && <option value="infinitepay">InfinitePay (Pix ou cartão)</option>}
+                  </Select>
+                </Field>
+              </div>
+            )}
             <Button onClick={pay} loading={busy}>{ov.status === 'active' ? 'Renovar agora' : 'Pagar assinatura'}</Button>
-            <p className="text-xs text-muted">Você será levado ao checkout seguro da InfinitePay. A assinatura é ativada só após a confirmação do pagamento pela InfinitePay.</p>
+            <p className="text-xs text-muted">Você será levado ao checkout seguro {provider === 'asaas' ? 'do Asaas' : 'da InfinitePay'}. A assinatura é ativada só após a confirmação do pagamento.</p>
             {payError && <Alert tone="warning">{payError}</Alert>}
           </div>
         )}
@@ -155,7 +172,7 @@ export function CheckoutReturnPage() {
       <Card className="max-w-md w-full space-y-3 text-center">
         {state === 'checking' && <Spinner label="Verificando pagamento…" />}
         {state === 'paid' && <Alert tone="success">Pagamento confirmado. Sua assinatura está ativa.</Alert>}
-        {state === 'pending' && <Alert tone="info">Pagamento ainda não confirmado pela InfinitePay. Esta página verifica de novo automaticamente.{msg ? ` ${msg}` : ''}</Alert>}
+        {state === 'pending' && <Alert tone="info">Pagamento ainda não confirmado pelo provedor. Esta página verifica de novo automaticamente.{msg ? ` ${msg}` : ''}</Alert>}
         {state === 'review' && <Alert tone="warning">{msg}</Alert>}
         {state === 'error' && <Alert tone="danger">Não foi possível verificar agora. {msg} Você pode voltar à área de assinatura e tentar de novo.</Alert>}
         <a href="/app" className="text-secondary underline text-sm">Voltar ao sistema</a>

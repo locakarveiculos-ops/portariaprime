@@ -9,7 +9,7 @@
 import { handler, json, safeEqual, HttpError } from '../_lib/http.js';
 import { env, appUrl, optionalEnv } from '../_lib/env.js';
 import { serviceClient } from '../_lib/supabase.js';
-import { verifyAndApply } from '../_lib/payments.js';
+import { verifyAndApply, verifyAndApplyAsaas } from '../_lib/payments.js';
 import { render, emailHtml, emailText } from '../_lib/templates.js';
 import { sendEmail, sendWhatsApp, sendWhatsAppDocument, sendWhatsAppVideo, sendPush, whatsAppState, SendResult, Attachment } from '../_lib/channels.js';
 import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.js';
@@ -89,8 +89,11 @@ async function run(request: Request) {
   for (const ev of events || []) {
     const p = ev.payload || {};
     try {
-      const r = await verifyAndApply(svc, { orderNsu: p.order_nsu, transactionNsu: p.transaction_nsu, slug: p.invoice_slug, receiptUrl: p.receipt_url });
-      const st = r.result === 'activated' || r.result === 'duplicate_ignored' ? 'processed' : r.result === 'review' ? 'review' : 'error';
+      const r = p.provider === 'asaas'
+        ? await verifyAndApplyAsaas(svc, String(p.payment_id || ''))
+        : await verifyAndApply(svc, { orderNsu: p.order_nsu, transactionNsu: p.transaction_nsu, slug: p.invoice_slug, receiptUrl: p.receipt_url });
+      const st = r.result === 'activated' || r.result === 'duplicate_ignored' ? 'processed'
+        : r.result === 'review' ? 'review' : r.result === 'ignored' ? 'ignored' : 'error';
       await svc.rpc('finish_payment_event', { p_event: ev.id, p_status: st, p_error: st === 'error' ? r.result : null });
       report.payments++;
     } catch (e: any) {

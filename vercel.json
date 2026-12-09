@@ -11,6 +11,7 @@
     { "source": "/api/webhooks/autentique", "destination": "/api/webhooks/infinitepay?a=autentique" },
     { "source": "/api/webhooks/whaileys", "destination": "/api/webhooks/infinitepay?a=whaileys" },
     { "source": "/api/webhooks/evolution-chat", "destination": "/api/webhooks/infinitepay?a=evolution-chat" },
+    { "source": "/api/webhooks/asaas", "destination": "/api/webhooks/infinitepay?a=asaas" },
     { "source": "/api/contact", "destination": "/api/public/contact?a=contact" },
     { "source": "/api/funnel", "destination": "/api/public/funnel?a=funnel" },
     { "source": "/api/quote", "destination": "/api/public/quote?a=quote" },
