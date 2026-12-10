@@ -93,6 +93,23 @@ async function sendBrevo(to: string, subject: string, html: string, attachment?:
   }
 }
 
+/**
+ * Número de WhatsApp do condomínio é só de avisos (decisão de 10/12/2026): toda mensagem enviada leva este rodapé,
+ * e quem escrever para o número recebe a resposta automática abaixo. Não há atendimento humano por aqui.
+ */
+export const WHATSAPP_NOTICE = 'Este WhatsApp é apenas para avisos e alertas, sem atendimento humano. Não responda esta mensagem.';
+export const WHATSAPP_AUTO_REPLY = 'Olá! Este número é usado apenas para avisos e alertas automáticos e não tem atendimento humano. '
+  + 'Para falar com o condomínio, procure a portaria ou a administração.';
+/** Acrescenta o rodapé uma única vez (idempotente) e respeita o limite de texto do WhatsApp. */
+export function withNotice(text: string): string {
+  const t = String(text || '').trimEnd();
+  if (t.includes(WHATSAPP_NOTICE)) return t;
+  const footer = `
+
+_${WHATSAPP_NOTICE}_`;
+  return (t.length + footer.length > 4000 ? t.slice(0, 4000 - footer.length) : t) + footer;
+}
+
 /** Evolution API: URL fixa do servidor (env), nunca informada pelo cliente (sem SSRF). */
 export async function sendWhatsApp(instance: string, phone: string, text: string): Promise<SendResult> {
   const base = optionalEnv('EVOLUTION_API_URL');
@@ -104,7 +121,7 @@ export async function sendWhatsApp(instance: string, phone: string, text: string
     const r = await fetch(`${base.replace(/\/$/, '')}/message/sendText/${encodeURIComponent(instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key },
-      body: JSON.stringify({ number, text, options: { delay: 800, linkPreview: false } }),
+      body: JSON.stringify({ number, text: withNotice(text), options: { delay: 800, linkPreview: false } }),
       signal: AbortSignal.timeout(15000),
     });
     const d: any = await r.json().catch(() => ({}));
@@ -134,7 +151,7 @@ export async function sendWhatsAppVideo(instance: string, phone: string, url: st
     const r = await fetch(`${base.replace(/\/$/, '')}/message/sendMedia/${encodeURIComponent(instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key },
-      body: JSON.stringify({ number, mediatype: 'video', mimetype: 'video/mp4', media: url, fileName, caption }),
+      body: JSON.stringify({ number, mediatype: 'video', mimetype: 'video/mp4', media: url, fileName, caption: withNotice(caption) }),
       signal: AbortSignal.timeout(45000),
     });
     const d: any = await r.json().catch(() => ({}));
@@ -157,7 +174,7 @@ export async function sendWhatsAppDocument(instance: string, phone: string, capt
     const r = await fetch(`${base.replace(/\/$/, '')}/message/sendMedia/${encodeURIComponent(instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key },
-      body: JSON.stringify({ number, mediatype: 'document', mimetype: 'application/pdf', fileName: doc.filename, caption,
+      body: JSON.stringify({ number, mediatype: 'document', mimetype: 'application/pdf', fileName: doc.filename, caption: withNotice(caption),
         media: Buffer.from(doc.content).toString('base64') }),
       signal: AbortSignal.timeout(30000),
     });

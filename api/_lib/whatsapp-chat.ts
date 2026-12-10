@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { appUrl, env } from './env.js';
 import { HttpError, json, safeEqual } from './http.js';
 import { rpcError, serviceClient } from './supabase.js';
-import { whatsAppState } from './channels.js';
+import { whatsAppState, WHATSAPP_AUTO_REPLY, withNotice } from './channels.js';
 
 const OPS = ['list', 'messages', 'send', 'media'];
 const JID = /^[\w.-]{5,40}@(s\.whatsapp\.net|lid)$/;
@@ -121,12 +121,20 @@ export async function evolutionChatWebhook(request: Request): Promise<Response> 
   if (!CHAT_EVENTS.includes(ev)) return json({ ok: true, ignored: 'event' });
   const list = Array.isArray(body?.data) ? body.data : [body?.data];
   const rows = list.map((r: any) => chatRow(hook.tenant_id, r)).filter(Boolean);
-  if (rows.length) {
-    const { error } = await svc.from('whatsapp_chat_messages').upsert(rows, { onConflict: 'tenant_id,id', ignoreDuplicates: true });
-    // Falha de gravação: 500 faz a Evolution tentar de novo.
-    if (error) { console.error('[evolution-chat] gravar', error.code || 'db'); return json({ error: 'store' }, 500); }
+  if (!rows.length) return json({ ok: true, stored: 0, replied: 0 });
+  const { data: inserted, error } = await svc.from('whatsapp_chat_messages')
+    .upsert(rows, { onConflict: 'tenant_id,id', ignoreDuplicates: true }).select('id');
+  if (error) return json({ error: 'store' }, 500);
+  const fresh = new Set((inserted || []).map(row => row.id));
+  let replied = 0;
+  if (ev === 'MESSAGES_UPSERT') for (const input of list) {
+    if (input?.key?.fromMe !== false) continue;
+    const row = chatRow(hook.tenant_id, input);
+    if (!row || !fresh.delete(row.id)) continue;
+    await evo('/message/sendText/' + encodeURIComponent(inst), { number: row.jid, text: WHATSAPP_AUTO_REPLY, options: { delay: 1200, linkPreview: false } }, 15000)
+      .then(() => { replied++; }, () => console.error('[evolution-chat] resposta automática sem confirmação'));
   }
-  return json({ ok: true, stored: rows.length });
+  return json({ ok: true, stored: rows.length, replied });
 }
 
 export async function whatsappChat(client: SupabaseClient, tenantId: string, op: string, body: any): Promise<Response> {
@@ -244,7 +252,7 @@ export async function whatsappChat(client: SupabaseClient, tenantId: string, op:
 
   // send
   const number = jid;
-  const text = String(body.text || '').trim().slice(0, 4000);
+  const text = withNotice(String(body.text || ''));
   // Guarda o que o painel enviou na hora (não espera o webhook): aparece na conversa imediatamente.
   const keep = async (d: any, media: string | null, fileName: string | null) => {
     const row = chatRow(tenantId, { key: { remoteJid: jid, fromMe: true, id: d?.key?.id }, messageTimestamp: d?.messageTimestamp || Math.floor(Date.now() / 1000),

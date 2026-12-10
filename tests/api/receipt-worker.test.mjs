@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { processReceipts } from '../../api/jobs/tick.ts';
-import { sendEmail, sendWhatsAppDocument } from '../../api/_lib/channels.ts';
+import { sendEmail, sendWhatsAppDocument, withNotice } from '../../api/_lib/channels.ts';
 
 test('worker gera PDF uma vez e conclui; falha de storage marca erro sem concluir', async () => {
   const uploads = [], completes = [];
@@ -46,7 +46,7 @@ test('e-mail leva o PDF anexado; WhatsApp envia documento base64 pela Evolution'
     const r = await sendWhatsAppDocument('pp-x', '(11) 99999-0000', 'legenda', pdf);
     assert.deepEqual([r.status, r.ref], ['accepted', 'wa1']);
     assert.equal(calls[1].url, 'https://evo.example/message/sendMedia/pp-x');
-    assert.deepEqual({ ...calls[1].body, media: '…' }, { number: '5511999990000', mediatype: 'document', mimetype: 'application/pdf', fileName: pdf.filename, caption: 'legenda', media: '…' });
+    assert.deepEqual({ ...calls[1].body, media: '…' }, { number: '5511999990000', mediatype: 'document', mimetype: 'application/pdf', fileName: pdf.filename, caption: withNotice('legenda'), media: '…' });
     assert.equal(calls[1].body.media, 'JVBERi0=');
   } finally {
     globalThis.fetch = fetch0;

@@ -1,3 +1,4 @@
+import { withNotice } from '../../api/_lib/channels.ts';
 // Conversas do WhatsApp no painel (/api/whatsapp/chat-*): gate no banco antes da Evolution; envio só para conversa que
 // já existe na instância do condomínio, franquia consumida só depois disso; anexo só da pasta out/ do próprio condomínio.
 import { test } from 'node:test';
@@ -85,7 +86,7 @@ test('anexo: só da pasta out/ do condomínio, tipo permitido, removido depois',
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.log.gates, ['read', 'image']);
   const sent = ok.log.evo.at(-1);
-  assert.deepEqual([sent.p.startsWith('/message/sendMedia/'), sent.b.mediatype, sent.b.caption], [true, 'image', 'foto']);
+  assert.deepEqual([sent.p.startsWith('/message/sendMedia/'), sent.b.mediatype, sent.b.caption], [true, 'image', withNotice('foto')]);
   assert.equal(ok.log.removed.length, 1);
   for (const file of [`${OTHER}/out/a.jpg`, `${T}/in/a.jpg`, `${T}/out/../../x.jpg`]) {
     assert.equal((await run('chat-send', { jid: JID, file, mime: 'image/jpeg' })).status, 400, file);
@@ -138,7 +139,7 @@ test('envio guarda a mensagem na hora (aparece sem esperar o webhook)', async ()
   assert.equal(r.status, 200);
   assert.equal(r.log.kept.length, 1);
   assert.deepEqual([r.log.kept[0].id, r.log.kept[0].jid, r.log.kept[0].from_me, r.log.kept[0].text, r.log.kept[0].tenant_id],
-    ['3EB0NEW1AA', JID, true, 'Olá, sua encomenda chegou', T]);
+    ['3EB0NEW1AA', JID, true, withNotice('Olá, sua encomenda chegou'), T]);
 });
 
 test('mensagens: guardadas + antigas da Evolution, sem duplicar e mais recentes primeiro', async () => {
