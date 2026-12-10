@@ -35,6 +35,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [tracking, setTracking] = useState<PackageRow | null>(null);
   const [move, setMove] = useState<PackageRow | null>(null);
   const [resolve, setResolve] = useState<PackageRow | null>(null);
+  const [rejected, setRejected] = useState<PackageRow | null>(null);
   const [search, setSearch] = useState('');
   const [flags, setFlags] = useState<Record<string, PackageFlag>>({});
 
@@ -125,7 +126,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
                     <p className="text-xs text-muted break-words">{[p.recipient_name, p.tracking_code || 'sem rastreio', dateTime(p.received_at, t.tenant.timezone), p.storage_code].filter(Boolean).join(' · ')}</p>
                   </div></div>
                   <div className="flex shrink-0 gap-1">
-                    {f?.rejected_at ? <Button variant="danger" onClick={() => setResolve(p)}><Undo2 className="w-4 h-4" /> Devolver</Button>
+                    {f?.rejected_at ? <Button variant="danger" onClick={() => setRejected(p)}><Undo2 className="w-4 h-4" /> Resolver recusa</Button>
                       : <Button variant="secondary" onClick={() => setPickup({ pkg: p })}>Entregar</Button>}
                     <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unitName(p.unit_block, p.unit_label, t.unitLabels)}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" /></Button>
                   </div>
@@ -158,6 +159,8 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </Modal>
       )}
       {move && <MoveModal pkg={move} storage={storage} onClose={() => setMove(null)} onDone={() => { setMove(null); refresh(); }} />}
+      {rejected && units && <RejectedModal pkg={rejected} flag={flags[rejected.id]} units={units} onClose={() => setRejected(null)}
+        onReturn={() => { setResolve(rejected); setRejected(null); }} onDone={() => { setRejected(null); refresh(); }} />}
       {resolve && <ResolveModal pkg={resolve} initialReason={flags[resolve.id]?.rejected_at ? `Recusada pelo morador: ${REJECTION_TEXT[flags[resolve.id].rejection_reason || 'other']}${flags[resolve.id].rejection_note ? ` — ${flags[resolve.id].rejection_note}` : ''}`.slice(0, 300) : ''}
         onClose={() => setResolve(null)} onDone={() => { setResolve(null); refresh(); }} />}
     </div>
@@ -280,6 +283,51 @@ function ResolveModal({ pkg, initialReason = '', onClose, onDone }: { pkg: Packa
         </Field>
         <Field label="Motivo" hint="Mínimo de 10 caracteres. Fica no histórico."><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></Field>
         <Button loading={busy} onClick={go} disabled={reason.trim().length < 10} className="w-full">Registrar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Encomenda recusada pelo morador: trocar para a unidade certa, manter na mesma (recusa por engano) ou devolver. */
+function RejectedModal({ pkg, flag, units, onClose, onReturn, onDone }: { pkg: PackageRow; flag?: PackageFlag; units: UnitRow[]; onClose: () => void; onReturn: () => void; onDone: () => void }) {
+  const t = useTenant();
+  const [mode, setMode] = useState<'redirect' | 'undo'>(flag?.rejection_reason === 'wrong_unit' ? 'redirect' : 'undo');
+  const [unit, setUnit] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const others = units.filter((u) => u.id !== pkg.unit_id);
+  const target = mode === 'undo' ? pkg.unit_id : unit;
+  const go = async () => {
+    if (!target) { toast.error('Escolha a unidade correta.'); return; }
+    setBusy(true);
+    try {
+      const r = await rpc<{ redirected: boolean; unit: string | null }>('package_redirect_rejected', { p_tenant: t.tenant.id, p_package: pkg.id, p_unit: target, p_reason: reason });
+      toast.success(r.redirected ? `Encomenda enviada para ${r.unit || 'a unidade escolhida'}. Os moradores foram avisados.` : 'Recusa desfeita. A encomenda voltou a aguardar retirada.');
+      onDone();
+    } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Resolver recusa do morador" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm">{unitName(pkg.unit_block, pkg.unit_label, t.unitLabels)} · {pkg.carrier}{pkg.tracking_code ? ` · ${pkg.tracking_code}` : ''}</p>
+        {flag?.rejected_at && <Alert tone="warning">Recusada: {REJECTION_TEXT[flag.rejection_reason || 'other']}{flag.rejection_note ? ` — ${flag.rejection_note}` : ''}.</Alert>}
+        <Field label="O que fazer">
+          <Select value={mode} onChange={(e) => setMode(e.target.value as 'redirect' | 'undo')}>
+            <option value="redirect">Trocar para a unidade certa</option>
+            <option value="undo">Manter nesta unidade (recusa por engano)</option>
+          </Select>
+        </Field>
+        {mode === 'redirect' && <Field label="Unidade correta" hint="Os moradores da nova unidade recebem o aviso de chegada.">
+          <Select value={unit} onChange={(e) => setUnit(e.target.value)}>
+            <option value="">Escolha a unidade</option>
+            {others.map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}
+          </Select>
+        </Field>}
+        <Field label="Motivo" hint="Mínimo de 10 caracteres. Fica no histórico."><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></Field>
+        <Button loading={busy} onClick={go} disabled={reason.trim().length < 10 || (mode === 'redirect' && !unit)} className="w-full">
+          {mode === 'redirect' ? 'Enviar para a unidade certa' : 'Desfazer recusa'}
+        </Button>
+        <Button variant="secondary" className="w-full" disabled={busy} onClick={onReturn}><Undo2 className="w-4 h-4" /> Devolver ao remetente</Button>
       </div>
     </Modal>
   );

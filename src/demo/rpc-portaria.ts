@@ -1,5 +1,5 @@
 import { nowIso, store, type Keyword } from './store';
-import { admin, fail, myUnits, pkgRow, staff, tenant, WAITING, type Handler } from './rpc';
+import { admin, fail, myUnits, pkgRow, staff, tenant, WAITING, type Handler, unitText } from './rpc';
 
 /** Portaria: morador não identificado, recusa pelo morador e palavra-chave de entrega (mesmos nomes da migration 20261109000100). */
 const userName = (id: string) => store.s.users.find((u) => u.id === id)?.full_name ?? null;
@@ -82,6 +82,19 @@ export const PORTARIA_HANDLERS: Record<string, Handler> = {
       body: `${p!.carrier} #${p!.ref}: devolver ao remetente.`, package_id: p!.id, read_at: null, created_at: nowIso() });
     store.changed('packages'); store.changed('notifications');
     return pkgRow(p!);
+  },
+  package_redirect_rejected: (a) => {
+    tenant(a); staff();
+    const p = store.pkg(a.p_package) || fail('Encomenda não encontrada.');
+    if (!p!.rejected_at) fail('Esta encomenda não foi recusada pelo morador.');
+    if (!WAITING.includes(p!.status)) fail('Encomenda já finalizada.');
+    const reason = String(a.p_reason ?? '').trim();
+    if (reason.length < 10 || reason.length > 300) fail('Descreva o motivo (10 a 300 caracteres).');
+    if (!store.unit(a.p_unit)) fail('Escolha uma unidade ativa deste condomínio.');
+    const redirected = a.p_unit !== p!.unit_id;
+    Object.assign(p!, { unit_id: a.p_unit, rejected_at: null, rejection_reason: null, rejection_note: null, ...(redirected ? { unidentified_reason: null } : {}) });
+    store.changed('packages');
+    return { ...pkgRow(p!), redirected, unit: redirected ? unitText(a.p_unit) : null };
   },
   staff_package_flags: (a) => {
     tenant(a); staff();
