@@ -4,14 +4,12 @@
  *   POST /api/whatsapp/status   { tenantId } -> conectado ou não
  * O nome da instância é derivado no servidor (pp-<tenant>); o cliente nunca
  * informa URL, instância ou destinatário. Exige permissão "settings" e plano com WhatsApp.
- * /api/whatsapp/ia-* = WhatsApp do Portaria Prime IA (motor Whaileys): ver api/_lib/assistant-channel.ts.
  * /api/whatsapp/chat-* = conversas do WhatsApp dos avisos no painel do síndico: ver api/_lib/whatsapp-chat.ts.
  */
 import { handler, json, readJson, isUuid, HttpError } from '../_lib/http.js';
 import { requireUser, serviceClient, rpcError } from '../_lib/supabase.js';
 import { env } from '../_lib/env.js';
 import { sendWhatsApp } from '../_lib/channels.js';
-import { assistantChannel } from '../_lib/assistant-channel.js';
 import { whatsappChat } from '../_lib/whatsapp-chat.js';
 
 function findQr(obj: any, depth = 0): string | null {
@@ -36,7 +34,8 @@ export const POST = handler(async (request) => {
   const { tenantId, phone } = body;
   if (!isUuid(tenantId)) throw new HttpError(400, 'Condomínio inválido.');
   const { client } = await requireUser(request);
-  if (action?.startsWith('ia-')) return assistantChannel(client, tenantId, action.slice(3), phone);
+  // Assistente pelo Whaileys desligado: o WhatsApp do condomínio é só pela Evolution (decisão de 10/12).
+  if (action?.startsWith('ia-')) throw new HttpError(410, 'O WhatsApp do condomínio agora é conectado só em Configurações › WhatsApp.');
   if (action?.startsWith('chat-')) return whatsappChat(client, tenantId, action.slice(5), body);
 
   // Teste dirigido a um número informado pelo administrador, com texto fixo do servidor.

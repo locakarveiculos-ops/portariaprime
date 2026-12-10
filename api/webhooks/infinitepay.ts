@@ -12,7 +12,6 @@ import { serviceClient } from '../_lib/supabase.js';
 import { parseWebhook } from '../_lib/infinitepay.js';
 import { verifyAndApply } from '../_lib/payments.js';
 import { autentiqueWebhook } from './_autentique.js';
-import { whaileysWebhook } from './_whaileys.js';
 import { evolutionChatWebhook } from '../_lib/whatsapp-chat.js';
 import { asaasWebhook } from './_asaas.js';
 
@@ -20,7 +19,8 @@ export const POST = handler(async (request) => {
   // /api/webhooks/autentique e /whaileys chegam aqui pelo rewrite do vercel.json (limite de funções da Vercel).
   const u = new URL(request.url);
   if (u.searchParams.get('a') === 'autentique' || u.pathname.endsWith('/autentique')) return autentiqueWebhook(request);
-  if (u.searchParams.get('a') === 'whaileys' || u.pathname.endsWith('/whaileys')) return whaileysWebhook(request);
+  // WhatsApp do Portaria Prime é 100% Evolution (decisão de 10/12): o motor Whaileys não recebe mais nada.
+  if (u.searchParams.get('a') === 'whaileys' || u.pathname.endsWith('/whaileys')) return json({ error: 'WhatsApp disponível apenas pela Evolution.' }, 410);
   if (u.searchParams.get('a') === 'evolution-chat' || u.pathname.endsWith('/evolution-chat')) return evolutionChatWebhook(request);
   if (u.searchParams.get('a') === 'asaas' || u.pathname.endsWith('/asaas')) return asaasWebhook(request);
   const raw = await readJson(request, 16 * 1024).catch(() => null);

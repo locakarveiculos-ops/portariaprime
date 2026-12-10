@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { parseIncoming, sender, verifyWhaileysSignature, numberedCard } from '../../api/_lib/whaileys.ts';
 import { respond, runIntent } from '../../api/_lib/assistant.ts';
-import { POST as webhook } from '../../api/webhooks/infinitepay.ts';
 
 const SECRET = 'a'.repeat(64);
 const ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc',
@@ -112,56 +111,3 @@ test('IA: só ferramentas da lista; resposta fora da lista ou erro cai no menu',
   assert.match(down.card.text, /Portaria Prime IA/);
 });
 
-test('relatório: período validado; porteiro não acessa', async () => {
-  const svc = fakeSvc({ assistant_read: () => ({ data: { from: '2026-05-17', to: '2026-11-13', received: 120, delivered: 110, pending_now: 10, overdue_now: 2, avg_pickup_h: 18.4,
-    occupancy: { used: 10, capacity: 40 }, carriers: [{ carrier: 'Shopee', n: 50 }], porters: [{ name: 'José', n: 80 }], rejected: 1, unidentified: 2, couriers: 14 } }) });
-  const r = await respond(svc, link('basic'), { kind: 'action', id: 'rp:6m' });
-  assert.match(r.card.text, /Últimos 6 meses/); assert.match(r.card.text, /Recebidas: 120/); assert.match(r.card.text, /25%/); assert.match(r.card.text, /1\. Shopee: 50/);
-  const por = await respond(svc, link('basic', { is_admin: false, role: 'porteiro', can_approve: false }), { kind: 'action', id: 'rp:year' });
-  assert.match(por.card.text, /síndico/);
-});
-
-// ---------------------------------------------------------------- webhook ponta a ponta (fetch simulado)
-async function runWebhook(body, { headers, known = true } = {}) {
-  const saved = { ...process.env }; Object.assign(process.env, ENV);
-  const fetch0 = globalThis.fetch; const sent = []; const inserted = new Set();
-  globalThis.fetch = async (url, init = {}) => {
-    const u = String(url);
-    if (u.startsWith('https://wh.test/sessions/portaria-prime/send')) { sent.push(JSON.parse(init.body)); return Response.json({ messageId: 'm1' }); }
-    if (u.includes('/rest/v1/assistant_messages')) {
-      const id = JSON.parse(init.body).provider_id ?? JSON.parse(init.body)[0]?.provider_id;
-      if (inserted.has(id)) return Response.json({ code: '23505', message: 'duplicate' }, { status: 409 });
-      inserted.add(id); return new Response(null, { status: 201 });
-    }
-    if (u.includes('/rpc/assistant_resolve')) return Response.json(known ? [{ link_id: 'L1', tenant_id: 'T1', tenant_name: 'Cond A', level: 'basic', role: 'admin', can_approve: true, is_admin: true, full_name: 'Maria', feature_ocr: true }] : []);
-    if (u.includes('/rest/v1/assistant_sessions')) return init.method === 'GET' || !init.method ? Response.json(null) : new Response(null, { status: 201 });
-    if (u.includes('/rpc/assistant_read')) return Response.json({ waiting: 2, overdue_7d: 0, oldest: [] });
-    return Response.json({});
-  };
-  try {
-    const raw = JSON.stringify(body);
-    const { ts, sig } = sign(raw);
-    const res = await webhook(new Request('https://portariaprime.com.br/api/webhooks/infinitepay?a=whaileys', { method: 'POST', body: raw,
-      headers: { 'x-whaileys-timestamp': ts, 'x-whaileys-signature': sig, ...headers } }));
-    return { status: res.status, json: await res.json(), sent, again: async () => (await webhook(new Request('https://portariaprime.com.br/api/webhooks/infinitepay?a=whaileys',
-      { method: 'POST', body: raw, headers: { 'x-whaileys-timestamp': ts, 'x-whaileys-signature': sig } }))).json() };
-  } finally { globalThis.fetch = fetch0; process.env = saved; }
-}
-const msg = (text, id = 'MSG00001') => ({ instanceKey: 'portaria-prime', key: { id, remoteJid: '5511999990001@s.whatsapp.net', fromMe: false }, message: { conversation: text } });
-
-test('webhook: assinatura inválida 401; número desconhecido recebe recusa sem dados; conhecido recebe menu', async () => {
-  const bad = await runWebhook(msg('oi'), { headers: { 'x-whaileys-signature': '0'.repeat(64) } });
-  assert.equal(bad.status, 401); assert.equal(bad.sent.length, 0);
-  const unknown = await runWebhook(msg('oi', 'MSG00002'), { known: false });
-  assert.equal(unknown.sent.length, 1); assert.match(unknown.sent[0].text, /não está autorizado/); assert.doesNotMatch(unknown.sent[0].text, /Cond A/);
-  const ok = await runWebhook(msg('oi', 'MSG00003'));
-  assert.equal(ok.status, 200); assert.match(ok.sent[0].text, /Portaria Prime IA · Cond A/);
-  assert.ok(ok.sent[0].sections?.length || ok.sent[0].buttons?.length, 'menu com botões/lista');
-  // Reentrega da mesma mensagem (o motor tenta de novo após 5xx): processada uma vez só.
-  const twice = await runWebhook(msg('oi', 'MSG00005'));
-  assert.equal(twice.sent.length, 1);
-  const saved = { ...process.env }; Object.assign(process.env, ENV);
-  try { assert.deepEqual(await twice.again(), { duplicate: true }); } finally { process.env = saved; }
-  const other = await runWebhook({ ...msg('oi', 'MSG00004'), instanceKey: 'outra-instancia' });
-  assert.deepEqual(other.json, { ignored: true }); assert.equal(other.sent.length, 0);
-});

@@ -17,7 +17,7 @@ import { AddressingCard } from './config/AddressingCard';
 import { DevicesCard } from './config/DevicesCard';
 import { PrivacyTermCard } from './config/PrivacyTermCard';
 import { DivulgacaoCard } from './config/DivulgacaoCard';
-import { AssistantCard } from './config/AssistantCard';
+
 import { ConciergeSettingsCard } from './portaria/ConciergeParts';
 
 type T = ReturnType<typeof useTenant>;
@@ -40,9 +40,6 @@ export const MODULES: Mod[] = [
     allowed: settings, render: () => <StorageCard /> },
   { id: 'equipe', title: 'Equipe e permissões', desc: 'Porteiros, administradores, convites e revogações.', keys: 'equipe porteiro administrador sindico convite permissao revogar acesso',
     allowed: (t) => t.can('team') || settings(t), render: (t) => <>{t.can('team') && <TeamCard />}<OrgLinkCard /></> },
-  { id: 'assistente', title: 'Assistente no WhatsApp', desc: 'Portaria Prime IA: conectar o WhatsApp da IA, números autorizados e nível de acesso (básico, intermediário, avançado).',
-    keys: 'assistente ia inteligencia artificial whatsapp bot robo numero autorizado zelador nivel consulta relatorio audio foto conectar qr whaileys',
-    allowed: (t) => t.can('team'), render: () => <AssistantCard /> },
   { id: 'visitantes', title: 'Visitantes e portaria', desc: 'Validade dos convites, entradas por convite, documento e avisos ao morador.',
     keys: 'visitante visita convite qr prestador portaria validade documento entrada',
     allowed: (t) => settings(t) && t.hasModule('visitors'), render: () => <ConciergeSettingsCard /> },

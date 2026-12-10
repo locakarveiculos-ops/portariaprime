@@ -16,7 +16,6 @@ import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.
 import { createHash } from 'node:crypto';
 import { runBatches } from '../_lib/batch-worker.js';
 import { labelReader } from '../ocr/analyze-label.js';
-import { whaileysNotify, whaileysOpen, type Channel } from '../_lib/whaileys.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
 const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
@@ -163,17 +162,6 @@ async function run(request: Request) {
   // ficar "open" (QR lido, celular reconectado) seguia marcada como desligada e os avisos esperavam até vencer.
   // Antes de adiar, confere na Evolution (uma vez por instância por rodada) e religa a integração se estiver conectada.
   const waRevived = new Map<string, boolean>();
-  // Número do condomínio no motor Whaileys (o mesmo do assistente). Com ele, todos os avisos de WhatsApp saem por lá.
-  const whChannels = new Map<string, Channel | null>();
-  const whOpen = new Map<string, boolean>();
-  const whChannel = async (tenantId: string) => {
-    if (!whChannels.has(tenantId)) {
-      const { data, error } = await svc.from('assistant_channels').select('instance, token').eq('tenant_id', tenantId).maybeSingle();
-      if (error) throw new Error('Não foi possível consultar o WhatsApp do condomínio.');
-      whChannels.set(tenantId, data?.instance && data?.token ? { instance: data.instance, token: data.token } : null);
-    }
-    return whChannels.get(tenantId)!;
-  };
   // Vaga de envio por número (no banco: vale entre rodadas e workers em paralelo). Erro na consulta = não envia agora.
   const pace = async (instance: string) => {
     const { data, error } = await svc.rpc('package_whatsapp_slot_begin', { p_instance: instance });
@@ -213,14 +201,13 @@ async function run(request: Request) {
       // Identidade visual sempre do tenant do job (resolvida no banco); logo vira URL pública absoluta aqui.
       const ctx = { ...rawCtx, logo_url: rawCtx?.logo_path ? publicLogo(rawCtx.logo_path) : null };
       const m: any = render(job.event, ctx, job.payload, base);
-      const wh = job.channel === 'whatsapp' && job.event !== 'portal_welcome' ? await whChannel(job.tenant_id) : null;
       // Job independente das boas-vindas: timeout/falha do vídeo não reenvia o texto já aceito.
       const sendMessage = (instance: string) => job.event === 'resident_training'
         ? sendWhatsAppVideo(instance, job.recipient, `${base}/video/treinamento-moradores.mp4`, m.whatsapp, 'treinamento-moradores-portaria-prime.mp4')
         : sendWhatsApp(instance, job.recipient, m.whatsapp);
       // Retirada: canais com anexo exigem o PDF pronto (o job só sai de "hold" depois dele).
       let pdf: Attachment | null = null;
-      if (job.event === 'package_picked_up' && job.channel !== 'push' && !wh) {
+      if (job.event === 'package_picked_up' && job.channel !== 'push') {
         const path: string = ctx.package?.pdf_path || '';
         if (!pdfCache.has(path)) {
           const content = await download(svc, 'tenant-receipts', path);
@@ -262,56 +249,9 @@ async function run(request: Request) {
           counts[key] = (counts[key] || 0) + 1;
           continue;
         }
-      } else if (wh) {
-        // Whaileys: só texto. Comprovante e vídeo seguem como link (a mensagem já traz o link do comprovante).
-        const text = job.event === 'resident_training' && m.whatsapp ? `${m.whatsapp}\n\nVídeo: ${base}/video/treinamento-moradores.mp4` : m.whatsapp;
-        if (!text) res = { status: 'disabled', error: 'Evento sem mensagem de WhatsApp' };
-        else {
-          if (!whOpen.has(wh.instance)) whOpen.set(wh.instance, await whaileysOpen(wh));
-          if (!whOpen.get(wh.instance)) {
-            if (await waitWhatsApp(job)) continue;
-            res = { status: 'failed', error: 'WhatsApp do condomínio desconectado' };
-          } else {
-            const paced = PACED.has(job.event);
-            const started = performance.now();
-            const token = paced ? await pace(wh.instance) : null;
-            if (paced && !token) {
-              const { error } = await svc.rpc('package_whatsapp_requeue', { p_job: job.id, p_instance: wh.instance });
-              if (error) throw new Error('Falha ao reagendar aviso.');
-              counts['whatsapp:paced'] = (counts['whatsapp:paced'] || 0) + 1;
-              continue;
-            }
-            let closed = false;
-            try {
-              const { data: allowed, error } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
-              if (error) throw new Error('Falha ao consultar franquia.');
-              if (token && performance.now() - started >= 15_000) throw new Error('Janela de despacho encerrada; envio não iniciado.');
-              const r = !allowed ? { status: 'disabled' as const, error: 'Franquia de WhatsApp esgotada' } : await whaileysNotify(wh, job.recipient, text);
-              closed = 'closed' in r && !!r.closed;
-              res = r;
-            } finally {
-              if (token) await svc.rpc('package_whatsapp_slot_finish', { p_instance: wh.instance, p_token: token })
-                .then(({ error }) => { if (error) console.error('[pacing] reserva mantida'); }, () => console.error('[pacing] reserva mantida'));
-            }
-            // Sessão caiu no meio da rodada: o aviso espera a reconexão (sem gastar tentativa) e os próximos também.
-            if (closed) { whOpen.set(wh.instance, false); if (await waitWhatsApp(job)) continue; }
-          }
-        }
-      } else if (job.channel === 'whatsapp' && (job.event === 'portal_welcome'
-        || ((job.event === 'access_received' || job.event === 'access_decision' || job.event === 'resident_invite' || job.event === 'resident_training') && !(ctx.whatsapp?.enabled && ctx.whatsapp.instance)))) {
-        // Sem WhatsApp do condomínio (recém-criado ou não conectado): canal central da plataforma, se configurado.
-        // Nunca simula envio: sem canal, o job fica "disabled" com o motivo.
-        const platform = optionalEnv('PLATFORM_WHATSAPP_INSTANCE');
-        if (!m.whatsapp) res = { status: 'disabled', error: 'Evento sem mensagem de WhatsApp' };
-        else if (platform) res = await sendMessage(platform);
-        // Condomínio tem WhatsApp, só está desconectado agora: espera a reconexão em vez de descartar.
-        else if (ctx.whatsapp?.instance && !ctx.whatsapp.enabled && !(await revived(job.tenant_id, ctx.whatsapp.instance)) && await waitWhatsApp(job)) continue;
-        else if (ctx.whatsapp?.instance && waRevived.get(ctx.whatsapp.instance) && m.whatsapp) {
-          // Reconectado agora: envia pelo WhatsApp do próprio condomínio.
-          const { data: allowed } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
-          res = !allowed ? { status: 'disabled', error: 'Franquia de WhatsApp esgotada' } : await sendMessage(ctx.whatsapp.instance);
-        }
-        else res = { status: 'disabled', error: 'WhatsApp não conectado neste condomínio e canal da plataforma não configurado' };
+      } else if (job.channel === 'whatsapp' && !(ctx.whatsapp?.instance)) {
+        // Cada condomínio envia só pelo próprio número na Evolution. Sem número conectado, não há canal central.
+        res = { status: 'disabled', error: 'WhatsApp do condomínio não conectado' };
       } else if (job.channel === 'whatsapp') {
         const wa = ctx.whatsapp;
         if (wa?.instance && !wa.enabled && !(await revived(job.tenant_id, wa.instance)) && await waitWhatsApp(job)) continue;

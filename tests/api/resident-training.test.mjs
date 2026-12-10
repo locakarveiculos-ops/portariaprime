@@ -57,9 +57,10 @@ test('treinamento aguarda reconexão; não gasta franquia desconectado', async (
   assert.ok(r.calls.some(([f]) => f === 'defer_notification_job'));
   assert.ok(!r.calls.some(([f]) => f === 'consume_whatsapp'));
 });
-test('canal central também envia treinamento como vídeo', async () => {
-  const r = await run({ platform: true }); assert.equal(r.media.length, 1);
-  assert.equal(r.media[0].url, 'https://evo.test/message/sendMedia/central');
+test('sem número próprio do condomínio, não envia por nenhum canal central', async () => {
+  const r = await run({ platform: true });
+  assert.equal(r.media.length, 0); assert.equal(r.texts.length, 0);
+  assert.deepEqual([complete(r).p_status, complete(r).p_error], ['disabled', 'WhatsApp do condomínio não conectado']);
 });
 test('falha ou timeout do vídeo afeta só o job do treinamento', async () => {
   for (const opts of [{ mediaStatus: 502 }, { timeout: true }]) {
