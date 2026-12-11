@@ -8,6 +8,8 @@ import { COURIER_HANDLERS } from './rpc-couriers';
 const MARK = 'DEMONSTRAÇÃO · DADOS FICTÍCIOS';
 type DemoMsg = { id: string; fromMe: boolean; at: number; text: string; media: string | null; fileName: string | null };
 const DEMO_CHATS: { jid: string; name: string; unit: string; phone: string; msgs: DemoMsg[] }[] = [];
+const DEMO_WA = { connected: false, phone: '5511999990000' as string | null };
+const DEMO_QR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const fail = (m = 'Indisponível na demonstração.'): never => { throw new Error(m); };
 const bytes = async (path: unknown) => { const b = typeof path === 'string' ? store.files.get(path) : undefined; return b ? new Uint8Array(await b.arrayBuffer()) : undefined; };
 
@@ -111,6 +113,24 @@ export async function demoApi<T = any>(path: string, body: any = {}): Promise<T>
       c!.msgs.push({ id: `D${now}`, fromMe: true, at: now, text: String(body.text || '').slice(0, 4000), media: body.file ? (String(body.mime).startsWith('video') ? 'video' : String(body.mime).startsWith('image') ? 'image' : 'document') : null, fileName: body.fileName || null });
       return { sent: true, id: null } as T;
     }
+    case '/api/whatsapp/status':
+      if (role !== 'admin') fail('Sem permissão.');
+      return { connected: DEMO_WA.connected, state: DEMO_WA.connected ? 'open' : 'close', exists: true, phone: DEMO_WA.phone } as T;
+    case '/api/whatsapp/connect': {
+      if (role !== 'admin') fail('Sem permissão.');
+      const d = String(body.phone || '').replace(/\D/g, '');
+      const full = /^\d{10,11}$/.test(d) ? `55${d}` : d;
+      if (!/^55\d{10,11}$/.test(full)) fail('Informe o WhatsApp do condomínio com DDD (ex.: 11 99999-0000).');
+      DEMO_WA.phone = full;
+      return { qrCodeBase64: DEMO_QR, pairingCode: 'PP26-1211', phone: full } as T;
+    }
+    case '/api/whatsapp/logout':
+      if (role !== 'admin') fail('Sem permissão.');
+      DEMO_WA.connected = false;
+      return { connected: false, state: 'close', exists: true, phone: DEMO_WA.phone } as T;
+    case '/api/whatsapp/test':
+      if (role !== 'admin') fail('Sem permissão.');
+      return { accepted: true, providerRef: 'DEMO…' } as T;
     default:
       return fail();
   }

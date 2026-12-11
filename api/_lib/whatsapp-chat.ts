@@ -17,6 +17,9 @@ import { appUrl, env } from './env.js';
 import { HttpError, json, safeEqual } from './http.js';
 import { rpcError, serviceClient } from './supabase.js';
 import { whatsAppState, WHATSAPP_AUTO_REPLY, withNotice } from './channels.js';
+import { sendEvolutionCard } from './evolution-bot.js';
+import { evolutionResidentBot } from './resident-bot-webhook.js';
+import { numberedCard } from './whatsapp-card.js';
 
 const OPS = ['list', 'messages', 'send', 'media'];
 const JID = /^[\w.-]{5,40}@(s\.whatsapp\.net|lid)$/;
@@ -48,15 +51,19 @@ async function evo(path: string, body: unknown, timeout = 20000, method = 'POST'
 
 /** Texto curto e tipo de qualquer mensagem da Evolution (o painel não interpreta o objeto cru). */
 export function summarize(r: any) {
-  const m = r?.message || {};
+  const raw = r?.message || {};
+  const m = raw.ephemeralMessage?.message || raw.viewOnceMessage?.message || raw.viewOnceMessageV2?.message || raw;
   const t = r?.messageType || Object.keys(m)[0] || '';
   const inter = m.interactiveMessage;
   const media = t === 'imageMessage' ? 'image' : t === 'videoMessage' ? 'video' : t === 'audioMessage' ? 'audio'
     : t === 'documentMessage' || t === 'documentWithCaptionMessage' ? 'document' : t === 'stickerMessage' ? 'image' : null;
   const doc = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage;
   const text = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || doc?.caption
-    || inter?.body?.text || m.buttonsResponseMessage?.selectedDisplayText || m.listResponseMessage?.title
-    || m.templateButtonReplyMessage?.selectedDisplayText || m.buttonsMessage?.contentText || m.listMessage?.description || '';
+    || inter?.body?.text || m.interactiveResponseMessage?.body?.text || m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson
+    || m.buttonsResponseMessage?.selectedDisplayText || m.buttonsResponseMessage?.selectedButtonId
+    || m.listResponseMessage?.title || m.listResponseMessage?.singleSelectReply?.selectedRowId
+    || m.templateButtonReplyMessage?.selectedDisplayText || m.templateButtonReplyMessage?.selectedId
+    || m.buttonsMessage?.contentText || m.listMessage?.description || '';
   return {
     id: String(r?.key?.id || ''), fromMe: !!r?.key?.fromMe, at: Number(r?.messageTimestamp || 0) * 1000,
     text: String(text).slice(0, 4000), media, fileName: doc?.fileName ? String(doc.fileName).slice(0, 120) : null,
@@ -131,8 +138,37 @@ export async function evolutionChatWebhook(request: Request): Promise<Response> 
     if (input?.key?.fromMe !== false) continue;
     const row = chatRow(hook.tenant_id, input);
     if (!row || !fresh.delete(row.id)) continue;
-    await evo('/message/sendText/' + encodeURIComponent(inst), { number: row.jid, text: WHATSAPP_AUTO_REPLY, options: { delay: 1200, linkPreview: false } }, 15000)
-      .then(() => { replied++; }, () => console.error('[evolution-chat] resposta automática sem confirmação'));
+    let altJid = row.alt_jid;
+    if (!altJid && row.jid.endsWith('@lid')) {
+      const { data: prev } = await svc.from('whatsapp_chat_messages').select('alt_jid')
+        .eq('tenant_id', hook.tenant_id).eq('jid', row.jid).not('alt_jid', 'is', null).limit(1);
+      altJid = prev?.[0]?.alt_jid || null;
+    }
+    const bot = await evolutionResidentBot(svc, hook.tenant_id, inst, input.key, input.message, row.id, altJid)
+      .catch((e) => { console.error('[evolution-chat] bot', (e as Error).message); return { handled: false, ignored: 'silent' } as any; });
+    if (bot.handled) {
+      if (!bot.duplicate) replied++;
+      if (bot.sentId && bot.sentText) {
+        const outRow = chatRow(hook.tenant_id, {
+          key: { remoteJid: row.jid, fromMe: true, id: bot.sentId },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: { conversation: bot.sentText },
+          messageType: 'conversation',
+        });
+        if (outRow) await svc.from('whatsapp_chat_messages').upsert(outRow, { onConflict: 'tenant_id,id', ignoreDuplicates: true }).then(() => {}, () => {});
+      }
+      continue;
+    }
+    if (bot.ignored === 'silent') {
+      const { card } = numberedCard(`${WHATSAPP_AUTO_REPLY}\n\nPara consultar encomendas, QR Code e sua conta, use o autoatendimento:`, [
+        { id: 'rb:m', title: 'Menu do morador' },
+      ]);
+      const sent = await sendEvolutionCard(inst, row.jid, card, bot.tenantName || 'Portaria Prime')
+        .then((r) => { replied++; return r; }, () => { console.error('[evolution-chat] resposta automática sem confirmação'); return null; });
+      if (sent && bot.who) {
+        await svc.rpc('resident_bot_save', { p_tenant: hook.tenant_id, p_who: bot.who, p_state: { options: ['rb:m'], until: Date.now() + 30 * 60_000 } }).then(() => {}, () => {});
+      }
+    }
   }
   return json({ ok: true, stored: rows.length, replied });
 }

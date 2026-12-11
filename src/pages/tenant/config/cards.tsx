@@ -202,26 +202,127 @@ export function ChannelsCard() {
 
 export function WhatsAppCard() {
   const t = useTenant();
-  const [st, setSt] = useState<{ connected: boolean } | null>(null);
+  const [st, setSt] = useState<{ connected: boolean; phone?: string | null } | null>(null);
+  const [connectPhone, setConnectPhone] = useState('');
   const [qr, setQr] = useState<string | null>(null);
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const { busy, run } = useAction();
-  const check = () => run(async () => setSt(await api('/api/whatsapp/status', { tenantId: t.tenant.id })));
+
+  const fmtBrPhone = (p?: string | null) => p ? p.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '';
+
+  const fetchStatus = useCallback(async () => {
+    const s = await api<{ connected: boolean; phone?: string | null }>('/api/whatsapp/status', { tenantId: t.tenant.id });
+    setSt(s);
+    if (s.phone) setConnectPhone((cur) => cur || fmtBrPhone(s.phone));
+    if (s.connected) { setQr(null); setPairingCode(null); }
+    return s;
+  }, [t.tenant.id]);
+
+  useEffect(() => {
+    if (!t.can('settings')) return;
+    fetchStatus().catch(() => {});
+  }, [fetchStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const waitingPair = Boolean((qr || pairingCode) && !st?.connected);
+  useEffect(() => {
+    if (!waitingPair) return;
+    let count = 0;
+    const id = setInterval(() => {
+      if (++count > 36) { clearInterval(id); return; }
+      fetchStatus().catch(() => {});
+    }, 5000);
+    return () => clearInterval(id);
+  }, [waitingPair, fetchStatus]);
+
   if (!t.can('settings')) return null;
+
+  const check = () => run(async () => { await fetchStatus(); });
+  const disconnect = () => {
+    if (!confirm('Desconectar o WhatsApp atual deste condomínio? Os avisos e o autoatendimento aguardam até reconectar.')) return;
+    run(async () => {
+      await api('/api/whatsapp/logout', { tenantId: t.tenant.id });
+      setSt({ connected: false, phone: st?.phone });
+      setQr(null);
+      setPairingCode(null);
+    }, 'WhatsApp desconectado.');
+  };
+
   return (
-    <Card className="space-y-3">
-      <p className="font-semibold">WhatsApp do condomínio</p>
-      <p className="text-sm text-muted">Conecte um número do condomínio para enviar avisos de chegada e retirada. A entrega da mensagem depende do WhatsApp e do telefone do morador.
-        O WhatsApp do Portaria Prime IA (equipe) é conectado à parte, em Configurações › Assistente no WhatsApp.</p>
-      {st && <Badge tone={st.connected ? 'success' : 'warning'}>{st.connected ? 'Conectado' : 'Não conectado'}</Badge>}
-      {qr && <img src={qr} alt="QR Code para conectar o WhatsApp" className="w-56 h-56 bg-white p-2 rounded-xl" />}
+    <Card className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">WhatsApp do condomínio (Evolution API)</p>
+        {st && <Badge tone={st.connected ? 'success' : 'warning'}>{st.connected ? 'Conectado' : waitingPair ? 'Aguardando pareamento' : 'Não conectado'}</Badge>}
+      </div>
+      <p className="text-sm text-muted">
+        Conecte o número exclusivo deste condomínio. Por ele saem os avisos automáticos e funciona o autoatendimento do morador com botões
+        (sempre validado por número, e-mail e token enviado por e-mail).
+      </p>
+      {st?.connected && st.phone && (
+        <p className="text-sm">Número vinculado: <strong>{fmtBrPhone(st.phone)}</strong></p>
+      )}
+
+      {!st?.connected && (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            const r = await api<{ alreadyConnected?: boolean; qrCodeBase64?: string | null; pairingCode?: string | null; phone?: string | null }>(
+              '/api/whatsapp/connect',
+              { tenantId: t.tenant.id, phone: connectPhone },
+            );
+            if (r.alreadyConnected) {
+              setSt({ connected: true, phone: r.phone || st?.phone });
+              setQr(null);
+              setPairingCode(null);
+            } else {
+              setQr(r.qrCodeBase64 || null);
+              setPairingCode(r.pairingCode || null);
+              setSt({ connected: false, phone: r.phone || st?.phone });
+            }
+          });
+        }}>
+          <div className="flex-1 min-w-[14rem]">
+            <Field label="Número do WhatsApp do condomínio (com DDD)" hint="Gera sempre o código de 8 dígitos e o QR Code juntos.">
+              <Input inputMode="tel" value={connectPhone} onChange={(e) => setConnectPhone(e.target.value)} placeholder="11 99999-0000" required />
+            </Field>
+          </div>
+          <Button type="submit" loading={busy}>{waitingPair ? 'Atualizar código e QR' : 'Gerar código e QR Code'}</Button>
+        </form>
+      )}
+
+      {(pairingCode || qr) && !st?.connected && (
+        <div className="grid sm:grid-cols-2 gap-4 rounded-xl border border-line bg-surface-2 p-4">
+          {pairingCode && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Opção 1 · Código de pareamento</p>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-2xl font-bold tracking-widest bg-surface px-3 py-2 rounded-lg border border-line select-all">{pairingCode}</span>
+                <Button type="button" variant="secondary" onClick={() => {
+                  navigator.clipboard?.writeText(pairingCode.replace(/[^A-Z0-9]/gi, '')).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }).catch(() => {});
+                }}>{copied ? 'Copiado!' : 'Copiar'}</Button>
+              </div>
+              <p className="text-xs text-muted">No celular do condomínio: <strong>WhatsApp › Aparelhos conectados › Conectar aparelho › Conectar com número de telefone</strong> e digite o código acima.</p>
+            </div>
+          )}
+          {qr && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Opção 2 · QR Code</p>
+              <img src={qr} alt="QR Code para conectar o WhatsApp do condomínio" className="w-48 h-48 bg-white p-2 rounded-xl border border-line" />
+              <p className="text-xs text-muted">Ou aponte a câmera em <strong>WhatsApp › Aparelhos conectados › Conectar aparelho</strong>.</p>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" loading={busy} onClick={check}>Verificar conexão</Button>
-        <Button loading={busy} onClick={() => run(async () => {
-          const r = await api('/api/whatsapp/connect', { tenantId: t.tenant.id });
-          if (r.alreadyConnected) { setSt({ connected: true }); setQr(null); } else setQr(r.qrCodeBase64);
-        })}>Conectar</Button>
+        {st?.connected && <Button variant="ghost" loading={busy} onClick={disconnect}>Desconectar / Trocar número</Button>}
       </div>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+
+      <form className="flex flex-wrap items-end gap-2 pt-2 border-t border-line" onSubmit={(e) => {
         e.preventDefault();
         const phone = String(new FormData(e.currentTarget).get('phone') || '');
         run(async () => { await api('/api/whatsapp/test', { tenantId: t.tenant.id, phone }); }, 'Teste aceito pelo WhatsApp. Confira o celular informado.');

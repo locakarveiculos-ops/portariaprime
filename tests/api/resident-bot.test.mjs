@@ -152,14 +152,19 @@ test('webhook: resposta a aviso fica em silêncio; nada gravado nem enviado', ()
   assert.equal(sent.length, 0); assert.equal(log.inserted.length, 0); assert.equal(log.saved.length, 0);
 }));
 
-test('webhook: "oi" pelo LID abre atendimento pedindo e-mail e grava o passo; duplicada sem efeito', () => withMotor(async (sent) => {
+test('webhook: "oi" pelo LID pede primeiro celular cadastrado; por número visível pede direto e-mail; duplicada sem efeito', () => withMotor(async (sent) => {
   const { svc, log } = hook();
   await residentWebhook(svc, box, { remoteJid: '123456789@lid', id: 'MSG2' }, { conversation: 'oi' }, 'MSG2');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.to, '123456789@lid');
-  assert.match(sent[0].body.text, /e-mail/);
-  assert.equal(log.saved[0].step, 'email');
+  assert.match(sent[0].body.text, /celular cadastrado/i);
+  assert.equal(log.saved[0].step, 'auth_phone');
   assert.deepEqual(log.inserted[0], { provider_id: 'MSG2', phone: 'lid:123456789' });
+
+  const phoneHook = hook();
+  await residentWebhook(phoneHook.svc, box, { remoteJid: '5511988887777@s.whatsapp.net', id: 'MSG3' }, { conversation: 'oi' }, 'MSG3');
+  assert.equal(phoneHook.log.saved[0].step, 'email');
+
   const again = hook({ dup: true });
   const r = await residentWebhook(again.svc, box, { remoteJid: '123456789@lid', id: 'MSG2' }, { conversation: 'oi' }, 'MSG2');
   assert.equal(r.duplicate, true);

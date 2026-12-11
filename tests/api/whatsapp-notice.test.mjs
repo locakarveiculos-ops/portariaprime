@@ -33,20 +33,28 @@ test('rodapé: texto, vídeo e documento levam o aviso uma única vez', async ()
 async function post(data, claim = true, event = 'messages.upsert') {
   return withFetch((u, body) => {
     if (u.includes('/rest/v1/whatsapp_chat_hooks')) return Response.json([{ tenant_id: TENANT, secret: SECRET }]);
-    if (u.includes('/rest/v1/whatsapp_chat_messages')) return Response.json(claim ? body.map(r => ({ id:r.id })) : []);
+    if (u.includes('/rest/v1/whatsapp_chat_messages')) return Response.json(claim ? [].concat(body).map(r => ({ id: r.id })) : []);
+    if (u.endsWith('/rpc/resident_bot_resolve')) return Response.json({ status: 'unknown', active: true, slug: 'azaleia', tenant_name: 'Azaleia', state: {}, links: [] });
+    if (u.endsWith('/rpc/resident_bot_save')) return Response.json(null);
     return evoOk(u) || Response.json(null);
   }, () => webhook(new Request('https://portariaprime.com.br/api/webhooks/infinitepay?a=evolution-chat', {
     method: 'POST', headers: { 'x-pp-secret': SECRET }, body: JSON.stringify({ instance: INST, event, data }) })));
 }
 const msg = (fromMe, jid = '5511988887777@s.whatsapp.net') => ({ key: { remoteJid: jid, fromMe, id: `ID${Math.random().toString(36).slice(2, 12)}` },
   message: { conversation: 'Oi, minha encomenda chegou?' }, messageTimestamp: Math.floor(Date.now() / 1000), pushName: 'Ana' });
-const sends = (calls) => calls.filter((c) => c.u.includes('/message/sendText/'));
+const sends = (calls) => calls.filter((c) => c.u.includes('/message/send'));
 
-test('quem escreve recebe a resposta automática, uma vez, pelo número do condomínio', async () => {
+test('quem escreve fora do bot recebe a resposta automática com botão Menu do morador, pelo número do condomínio', async () => {
   const { out, calls } = await post([msg(false), msg(false)]);
   assert.equal(out.status, 200);
-  assert.deepEqual(sends(calls).map((c) => [c.u, c.body.number, c.body.text]),
-    [[`https://evo.test/message/sendText/${INST}`, '5511988887777@s.whatsapp.net', WHATSAPP_AUTO_REPLY], [`https://evo.test/message/sendText/${INST}`, '5511988887777@s.whatsapp.net', WHATSAPP_AUTO_REPLY]], 'uma resposta por mensagem distinta');
+  const outSends = sends(calls);
+  assert.equal(outSends.length, 2, 'uma resposta por mensagem distinta');
+  for (const c of outSends) {
+    assert.equal(c.u, `https://evo.test/message/sendButtons/${INST}`);
+    assert.equal(c.body.number, '5511988887777@s.whatsapp.net');
+    assert.ok(c.body.description.includes(WHATSAPP_AUTO_REPLY));
+    assert.equal(c.body.buttons[0].id, 'rb:m');
+  }
 });
 
 test('sem resposta: reentrega do mesmo ID, mensagem do próprio número ou evento de envio', async () => {

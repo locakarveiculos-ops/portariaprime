@@ -37,7 +37,7 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
     if (phone) await db.sql(`insert into resident_contacts(tenant_id,unit_id,user_id,name,phone) values($1,$2,$3,'Contato',$4)`, [t, unit, u, phone]);
   };
   await member(A, u101, ana, '+5511988887777');
-  await member(A, u202, ze, null);
+  await member(A, u202, ze, '+5511977776666');
   await member(B, uB, ana, '+5511988887777');
 
   const recv = async (key, unit, tenant = A, by = por) => {
@@ -128,9 +128,15 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
   assert.equal(zeR.verified_user_id, ze);
   assert.deepEqual(zeR.links.map((l) => l.user_id), [ze]);
 
-  // Ana verifica pelo celular e também em B; LID também pode verificar.
-  for (const [t, who] of [[A, '5511988887777'], [B, '5511988887777'], [A, 'lid:999888777666']]) {
-    assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: t, p_who: who, p_email: 'ana@bot.invalid' }), { sent: true });
+  // Validação tripla: outro número de WhatsApp NUNCA recebe nem valida token de morador existente.
+  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: '5511911112222', p_email: 'ana@bot.invalid' }), { sent: false, reason: 'phone_mismatch' });
+  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: 'lid:999888777666', p_email: 'ana@bot.invalid' }), { sent: false, reason: 'phone_required' });
+  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: 'lid:999888777666', p_email: 'ana@bot.invalid', p_phone: '5511911112222' }), { sent: false, reason: 'phone_mismatch' });
+
+  // Ana verifica pelo celular e também em B; LID valida somente informando o próprio celular cadastrado.
+  for (const [t, who, ph] of [[A, '5511988887777', null], [B, '5511988887777', null], [A, 'lid:999888777666', '5511988887777']]) {
+    const args = { p_tenant: t, p_who: who, p_email: 'ana@bot.invalid', ...(ph ? { p_phone: ph } : {}) };
+    assert.deepEqual(await svc('resident_bot_email_start', args), { sent: true });
     const c = await lastCode('ana@bot.invalid', t);
     assert.deepEqual(await svc('resident_bot_email_verify', { p_tenant: t, p_who: who, p_code: c.code }), { ok: true, status: 'linked' });
   }
@@ -195,7 +201,7 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
 
   // --- Pré-cadastro pelo WhatsApp: novo morador via LID, request_access + termo, aprovação e link de senha 7 dias.
   const NEW_WHO = 'lid:555444333222';
-  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: NEW_WHO, p_email: 'novo@bot.invalid' }), { sent: true });
+  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: NEW_WHO, p_email: 'novo@bot.invalid', p_phone: '11966665555' }), { sent: true });
   const cNew = await lastCode('novo@bot.invalid');
   assert.deepEqual(await svc('resident_bot_email_verify', { p_tenant: A, p_who: NEW_WHO, p_code: cNew.code }), { ok: true, status: 'new' });
 
@@ -233,7 +239,7 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
   assert.ok(ack, 'aceite do termo gravado pelo request_access');
 
   // Re-verificar enquanto pendente retorna status = pending.
-  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: NEW_WHO, p_email: 'novo@bot.invalid' }), { sent: true });
+  assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: NEW_WHO, p_email: 'novo@bot.invalid', p_phone: '11966665555' }), { sent: true });
   const cPend = await lastCode('novo@bot.invalid');
   assert.deepEqual(await svc('resident_bot_email_verify', { p_tenant: A, p_who: NEW_WHO, p_code: cPend.code }), { ok: true, status: 'pending' });
 
@@ -290,6 +296,7 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
     assert.deepEqual([p.a, p.n], [false, false], t);
   }
   for (const f of ['resident_bot_resolve(uuid,text)', 'resident_bot_save(uuid,text,jsonb)', 'resident_bot_email_start(uuid,text,text)',
+    'resident_bot_email_start(uuid,text,text,text)', 'resident_bot_logout(uuid,text)', 'set_whatsapp_instance_phone(uuid,text,boolean,text)',
     'resident_bot_email_verify(uuid,text,text)', 'resident_bot_account(uuid,text)', 'resident_bot_account_bind(uuid,text,uuid)',
     'resident_bot_signup_info(uuid)', 'resident_bot_signup(uuid,text,text,text,text,text,text)',
     'resident_bot_call(uuid,text,uuid,text,jsonb)', 'resident_bot_qr_open(text)',
@@ -297,5 +304,97 @@ test('resident_bot: identidade por OTP, ações do app, pré-cadastro, senha 7d,
     const [p] = await db.sql(`select has_function_privilege('authenticated', $1, 'execute') a, has_function_privilege('anon', $1, 'execute') n,
       has_function_privilege('service_role', $1, 'execute') s`, [`public.${f}`]);
     assert.deepEqual([p.a, p.n, p.s], [false, false, true], f);
+  }
+  await db.raw.close();
+});
+
+test('resident_bot paridade total: validação tripla estrita, fotos, PDF, comunicados, conta e telefone da instância', async () => {
+  const db = await createDb();
+  try {
+    await db.sql(`alter table auth.users add column if not exists encrypted_password text,
+      add column if not exists raw_app_meta_data jsonb default '{}'::jsonb, add column if not exists created_at timestamptz default now(), add column if not exists last_sign_in_at timestamptz`);
+    await db.sql('update plans set published = true');
+    const svc = async (fn, args) => {
+      const keys = Object.keys(args);
+      const [row] = await db.service(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map((k) => args[k]));
+      return row.r;
+    };
+    const sind = await db.createUser('sind2@bot.invalid', { name: 'Síndico' });
+    const ana = await db.createUser('ana2@bot.invalid', { name: 'Ana Silva' });
+    const ze = await db.createUser('ze2@bot.invalid', { name: 'Zé Costa' });
+    const { tenant_id: A } = await db.rpc(sind, 'provision_tenant', {
+      p_request_id: crypto.randomUUID(), p_name: 'Cond Paridade', p_slug: 'paridade',
+      p_document: '11444777000161', p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly',
+    });
+    await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]);
+
+    // Telefone da instância Evolution preservado mesmo quando set_whatsapp_instance atualiza só enabled.
+    await svc('set_whatsapp_instance_phone', { p_tenant: A, p_instance: 'pp-paridade', p_enabled: false, p_phone: '11 95555-4444' });
+    await svc('set_whatsapp_instance', { p_tenant: A, p_instance: 'pp-paridade', p_enabled: true });
+    const integ = await db.rpc(sind, 'get_whatsapp_integration', { p_tenant: A });
+    assert.deepEqual(integ, { enabled: true, instance: 'pp-paridade', phone: '5511955554444' });
+    await assert.rejects(db.rpc(ana, 'get_whatsapp_integration', { p_tenant: A }), /configurações|permissão/i);
+
+    const [{ id: uAna }] = await db.sql(`insert into units(tenant_id,block,label) values($1,'A','101') returning id`, [A]);
+    const [{ id: uZe }] = await db.sql(`insert into units(tenant_id,block,label) values($1,'A','102') returning id`, [A]);
+    for (const [u, unit, ph, mail] of [[ana, uAna, '+5511988881111', 'ana2@bot.invalid'], [ze, uZe, '+5511988882222', 'ze2@bot.invalid']]) {
+      await db.sql(`insert into tenant_memberships(tenant_id,user_id,role,status) values($1,$2,'morador','active')`, [A, u]);
+      await db.sql(`insert into unit_memberships(tenant_id,unit_id,user_id,status) values($1,$2,$3,'active')`, [A, unit, u]);
+      await db.sql(`insert into resident_contacts(tenant_id,unit_id,user_id,name,phone,email,notify_whatsapp,notify_email) values($1,$2,$3,'Morador',$4,$5,true,true)`, [A, unit, u, ph, mail]);
+    }
+
+    // Zé nunca consegue pedir código para o e-mail da Ana, e Ana autentica só com o próprio número + e-mail + código.
+    assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: '5511988882222', p_email: 'ana2@bot.invalid' }), { sent: false, reason: 'phone_mismatch' });
+    assert.deepEqual(await svc('resident_bot_email_start', { p_tenant: A, p_who: '5511988881111', p_email: 'ana2@bot.invalid' }), { sent: true });
+    const [job] = await db.sql(`select id from notification_jobs where tenant_id=$1 and event='resident_bot_code' and recipient='ana2@bot.invalid' order by created_at desc limit 1`, [A]);
+    const [{ ctx }] = await db.service('select public.notification_context($1) ctx', [job.id]);
+    assert.deepEqual(await svc('resident_bot_email_verify', { p_tenant: A, p_who: '5511988881111', p_code: ctx.bot_code }), { ok: true, status: 'linked' });
+
+    const call = (action, args = {}) => svc('resident_bot_call', { p_tenant: A, p_who: '5511988881111', p_user: ana, p_action: action, p_args: args });
+
+    // Encomendas da Ana e do Zé + foto privada.
+    const pkgAna = await db.rpc(sind, 'receive_package', { p_tenant: A, p_idempotency_key: 'par-key-0001', p_unit: uAna, p_tracking: 'TR-ANA', p_carrier: 'Correios', p_courier: 'Carlos' });
+    const pkgZe = await db.rpc(sind, 'receive_package', { p_tenant: A, p_idempotency_key: 'par-key-0002', p_unit: uZe, p_tracking: 'TR-ZE', p_carrier: 'Shopee', p_courier: 'Carlos' });
+    const photoAna = `${A}/packages/${pkgAna.id}/label-1-abcdef123456.jpg`;
+    const photoZe = `${A}/packages/${pkgZe.id}/label-1-fedcba654321.jpg`;
+    for (const p of [photoAna, photoZe]) {
+      await db.service(`insert into storage.objects(bucket_id,name,owner,metadata) values('tenant-private',$1,$2,'{"mimetype":"image/jpeg","size":1000}')`, [p, sind]);
+    }
+    await db.rpc(sind, 'attach_label_photo', { p_tenant: A, p_package: pkgAna.id, p_path: photoAna });
+    await db.rpc(sind, 'attach_label_photo', { p_tenant: A, p_package: pkgZe.id, p_path: photoZe });
+
+    assert.deepEqual(await call('photos', { id: pkgAna.id }), [photoAna], 'Ana vê a foto da própria encomenda');
+    await assert.rejects(call('photos', { id: pkgZe.id }), /sem acesso|não encontrada/i, 'Ana nunca vê foto do Zé');
+
+    // Comunicados/notificações: Ana vê e marca só os dela.
+    await db.sql(`insert into notifications(tenant_id,user_id,kind,title,body) values($1,$2,'announcement','Assembleia','Pauta A'),($1,$3,'announcement','Aviso Zé','Secreto')`, [A, ana, ze]);
+    const notifs = await call('notifications', { unread: true });
+    assert.equal(notifs.items.some((n) => n.title === 'Assembleia'), true);
+    assert.equal(notifs.items.some((n) => n.title === 'Aviso Zé'), false, 'isolamento de notificações');
+    await call('notifications_read', {});
+    assert.equal((await call('notifications', { unread: true })).unread, 0);
+    assert.equal((await db.sql(`select count(*)::int n from notifications where user_id=$1 and kind='announcement' and read_at is null`, [ze]))[0].n, 1, 'notificação do Zé intacta');
+
+    // Conta: nome, preferências e contatos adicionais da própria unidade.
+    await call('profile_name', { name: 'Ana Paula Silva' });
+    let prof = await call('profile_notify', { channel: 'email' });
+    assert.equal(prof.full_name, 'Ana Paula Silva');
+    assert.equal(prof.contacts.find((c) => c.mine).notify_email, false);
+    prof = await call('contact_add', { unit: uAna, name: 'Carlos Silva', phone: '11944443333' });
+    const extra = prof.contacts.find((c) => !c.mine && c.name === 'Carlos Silva');
+    assert.ok(extra);
+    await assert.rejects(call('contact_add', { unit: uZe, name: 'Intruso', phone: '11933332222' }), /não autorizada/i);
+    prof = await call('contact_remove', { id: extra.id });
+    assert.equal(prof.contacts.some((c) => c.id === extra.id), false);
+
+    // Se o telefone cadastrado da Ana mudar na administração, a sessão cai na hora; logout também derruba na hora.
+    await db.sql(`update resident_contacts set phone = '+5511900009999' where tenant_id=$1 and user_id=$2`, [A, ana]);
+    assert.equal((await svc('resident_bot_resolve', { p_tenant: A, p_who: '5511988881111' })).status, 'unknown', 'troca de telefone derruba sessão');
+    await db.sql(`update resident_contacts set phone = '+5511988881111' where tenant_id=$1 and user_id=$2`, [A, ana]);
+    assert.equal((await svc('resident_bot_resolve', { p_tenant: A, p_who: '5511988881111' })).status, 'linked');
+    await svc('resident_bot_logout', { p_tenant: A, p_who: '5511988881111' });
+    assert.equal((await svc('resident_bot_resolve', { p_tenant: A, p_who: '5511988881111' })).status, 'unknown', 'logout encerra sessão no banco');
+  } finally {
+    await db.raw.close();
   }
 });
