@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Package, PackageCheck, Tablet, UserCheck } from 'lucide-react';
 import { rpc } from '../../lib/api';
-import { useTenant } from '../../lib/tenant';
+import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate, onLink, query } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
@@ -67,11 +67,30 @@ function Operation() {
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [flags, setFlags] = useState<{ rejected_at: string | null; unidentified_reason: string | null }[]>([]);
-  const load = useCallback(() => Promise.all([
-    rpc('dashboard_operation', { p_tenant: t.tenant.id }),
-    rpc<any[]>('staff_package_flags', { p_tenant: t.tenant.id }).catch(() => []),
-  ]).then(([x, f]) => { setD(x); setFlags(f); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
-  useEffect(() => { void load(); }, [load]);
+  const seq = useRef(0);
+  const hasData = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const load = useCallback(() => {
+    const cur = ++seq.current;
+    return Promise.all([
+      rpc('dashboard_operation', { p_tenant: t.tenant.id }),
+      rpc<any[]>('staff_package_flags', { p_tenant: t.tenant.id }).catch(() => []),
+    ]).then(([x, f]) => {
+      if (seq.current !== cur) return;
+      hasData.current = true; setD(x); setFlags(f); setError(null);
+    }).catch((e) => { if (seq.current === cur && !hasData.current) setError(e.message); });
+  }, [t.tenant.id]);
+  // Agrupa rajadas de eventos (ex.: recebimento em lote) em uma única atualização.
+  const schedule = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { timer.current = null; void load(); }, 400);
+  }, [load]);
+  useEffect(() => {
+    hasData.current = false; void load();
+    return () => { seq.current++; if (timer.current) clearTimeout(timer.current); };
+  }, [load]);
+  useRealtime('packages', t.tenant.id, schedule);
+  useRefreshWhileVisible(load, 60000);
   if (error) return <Alert tone="danger">{error} <button className="underline" onClick={load}>Tentar novamente</button></Alert>;
   if (!d) return <Spinner />;
   const a = d.attention;
