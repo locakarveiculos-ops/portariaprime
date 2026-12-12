@@ -1,0 +1,26 @@
+-- Configuração interna. Ausência de linha mantém Evolution; nunca há ativação por padrão.
+create table app.meta_package_channels(tenant_id uuid primary key references public.tenants on delete cascade, phone_id text unique not null check(phone_id ~ '^[0-9]{5,32}$'), arrival_template text not null check(arrival_template ~ '^[a-z0-9_]{1,128}$'), reminder_template text not null check(reminder_template ~ '^[a-z0-9_]{1,128}$'), activated_at timestamptz not null default now());
+create table app.meta_package_consents(tenant_id uuid not null references public.tenants on delete cascade, phone text not null check(phone ~ '^55[0-9]{10,11}$'), granted_at timestamptz not null, source text not null check(length(trim(source))>0), revoked_at timestamptz, primary key(tenant_id,phone));
+create table app.meta_package_dispatch(job_id uuid primary key references public.notification_jobs on delete cascade,tenant_id uuid not null references public.tenants on delete cascade,phone_id text not null, wamid text unique, receipt text check(receipt in ('sent','failed','delivered','read')),created_at timestamptz not null default now());
+revoke all on app.meta_package_channels, app.meta_package_consents, app.meta_package_dispatch from public,anon,authenticated;
+create function public.meta_package_route(p_job uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare j public.notification_jobs; c app.meta_package_channels;
+begin
+ select * into j from public.notification_jobs where id=p_job;
+ if not found or j.channel<>'whatsapp' or exists(select 1 from app.meta_package_dispatch where job_id=p_job) then return '{"provider":"disabled"}'; end if;
+ select * into c from app.meta_package_channels where tenant_id=j.tenant_id;
+ if not found then return '{"provider":"evolution"}';end if;
+ if j.status<>'sending' or j.locked_until is null or j.locked_until<=now() or j.created_at<c.activated_at or j.event not in ('package_received','package_reminder') or not public.notification_is_authorized(j.id) or not exists(select 1 from public.tenant_settings where tenant_id=j.tenant_id and notify_whatsapp) or not exists(select 1 from app.meta_package_consents where tenant_id=j.tenant_id and phone=ltrim(j.recipient,'+') and revoked_at is null and granted_at<=j.created_at) or not exists(select 1 from public.packages p where p.id::text=j.payload->>'package_id' and p.tenant_id=j.tenant_id and p.received_at<=now()-interval '1 hour' and app.occupies_space(p.status) and p.rejected_at is null) then return '{"provider":"disabled"}'; end if;
+ return jsonb_build_object('provider','meta','phone_id',c.phone_id,'template_name',case j.event when 'package_received' then c.arrival_template else c.reminder_template end);
+end $$;
+create function public.meta_package_begin(p_job uuid) returns jsonb language plpgsql security definer set search_path='' as $$
+declare r jsonb;begin perform id from public.notification_jobs where id=p_job for update; r:=public.meta_package_route(p_job); if r->>'provider'='meta' then insert into app.meta_package_dispatch(job_id,tenant_id,phone_id) select id,tenant_id,r->>'phone_id' from public.notification_jobs where id=p_job on conflict do nothing; if not found then return '{"provider":"disabled"}';end if; end if;return r;end $$;
+create function public.meta_package_accept(p_job uuid,p_wamid text) returns void language plpgsql security definer set search_path='' as $$ begin
+ if p_wamid is null or p_wamid not like 'wamid.%' or length(p_wamid)>512 then raise exception 'Identificador Meta inválido'; end if;
+ update app.meta_package_dispatch set wamid=p_wamid where job_id=p_job and (wamid is null or wamid=p_wamid); if not found then raise exception 'Reserva Meta divergente';end if; end $$;
+create function public.meta_package_receipt(p_phone_id text,p_wamid text,p_status text,p_job uuid) returns void language plpgsql security definer set search_path='' as $$
+declare ranks text[]:=array['sent','failed','delivered','read'];begin if p_wamid is null or p_wamid not like 'wamid.%' or length(p_wamid)>512 or array_position(ranks,p_status) is null then return;end if;
+ update app.meta_package_dispatch set wamid=p_wamid,receipt=p_status where phone_id=p_phone_id and (wamid=p_wamid or (job_id=p_job and wamid is null)) and (p_job is null or job_id=p_job) and coalesce(array_position(ranks,receipt),0)<array_position(ranks,p_status);end $$;
+create function public.meta_package_opt_out(p_phone_id text,p_recipient text) returns void language sql security definer set search_path='' as $$ update app.meta_package_consents s set revoked_at=now() from app.meta_package_channels c where c.phone_id=p_phone_id and c.tenant_id=s.tenant_id and s.phone=p_recipient and s.revoked_at is null $$;
+revoke all on function public.meta_package_route(uuid),public.meta_package_begin(uuid),public.meta_package_accept(uuid,text),public.meta_package_receipt(text,text,text,uuid),public.meta_package_opt_out(text,text) from public,anon,authenticated;
+grant execute on function public.meta_package_route(uuid),public.meta_package_begin(uuid),public.meta_package_accept(uuid,text),public.meta_package_receipt(text,text,text,uuid),public.meta_package_opt_out(text,text) to service_role;

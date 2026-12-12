@@ -14,6 +14,7 @@ import { render, emailHtml, emailText } from '../_lib/templates.js';
 import { sendEmail, sendWhatsApp, sendWhatsAppDocument, sendWhatsAppVideo, sendPush, whatsAppState, SendResult, Attachment } from '../_lib/channels.js';
 import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.js';
 import { createHash } from 'node:crypto';
+import { metaPackageJob } from '../_lib/meta-packages.js';
 import { runBatches } from '../_lib/batch-worker.js';
 import { labelReader } from '../ocr/analyze-label.js';
 
@@ -196,6 +197,15 @@ async function run(request: Request) {
         await svc.rpc('complete_notification_job', { p_job: job.id, p_status: 'disabled', p_provider_ref: null, p_error: 'Destinatário sem autorização vigente' });
         counts[`${job.channel}:disabled`] = (counts[`${job.channel}:disabled`] || 0) + 1;
         continue;
+      }
+      if (job.channel === 'whatsapp') {
+        const meta = await metaPackageJob(svc, job);
+        if (meta === 'requeued') { counts['whatsapp:paced'] = (counts['whatsapp:paced'] || 0) + 1; continue; }
+        if (meta) {
+          const saved = await svc.rpc('complete_notification_job', {p_job:job.id,p_status:meta.status,p_provider_ref:meta.ref || null,p_error:meta.error || null,p_final:!!meta.permanent});
+          const key = saved.error ? 'whatsapp:confirmacao_pendente' : `whatsapp:${meta.status}`;
+          counts[key] = (counts[key] || 0) + 1; continue;
+        }
       }
       const { data: rawCtx } = await svc.rpc('notification_context', { p_job: job.id });
       // Identidade visual sempre do tenant do job (resolvida no banco); logo vira URL pública absoluta aqui.

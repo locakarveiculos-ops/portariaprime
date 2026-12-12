@@ -21,6 +21,7 @@ async function run({ event = 'resident_training', approved = true, authorized = 
     if (u.includes('/message/sendText/')) { texts.push(b); return Response.json({ key: { id: 'text-id' } }); }
     const fn = u.split('/rpc/')[1]; calls.push([fn, b]);
     if (fn === 'claim_notification_jobs_paced') return Response.json([{ id: 'job', tenant_id: 'tenant', channel: 'whatsapp', event, recipient: '5511988887777', payload: { approved } }]);
+    if (fn === 'meta_package_route') return Response.json({provider:'evolution'});
     if (fn === 'notification_is_authorized') return Response.json(authorized);
     if (fn === 'notification_context') return Response.json({ tenant_name: 'Condomínio A', tenant_slug: 'cond-a', resident: { name: 'Ana' }, whatsapp: { enabled: !platform, instance: platform ? null : 'pp-cond-a' } });
     if (fn === 'consume_whatsapp') return Response.json(true);

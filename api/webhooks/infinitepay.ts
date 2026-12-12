@@ -15,7 +15,11 @@ import { autentiqueWebhook } from './_autentique.js';
 import { evolutionChatWebhook } from '../_lib/whatsapp-chat.js';
 import { asaasWebhook } from './_asaas.js';
 
+import { metaCallback } from '../_lib/meta-webhook.js';
+const isMeta = (u: URL) => u.searchParams.get('a') === 'meta-whatsapp' || u.pathname.endsWith('/meta-whatsapp');
+export const GET = handler(async request => isMeta(new URL(request.url)) ? metaCallback(request) : json({error:'Método não permitido.'},405));
 export const POST = handler(async (request) => {
+  if (isMeta(new URL(request.url))) return metaCallback(request);
   // /api/webhooks/autentique e /whaileys chegam aqui pelo rewrite do vercel.json (limite de funções da Vercel).
   const u = new URL(request.url);
   if (u.searchParams.get('a') === 'autentique' || u.pathname.endsWith('/autentique')) return autentiqueWebhook(request);
