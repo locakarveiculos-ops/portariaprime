@@ -106,6 +106,7 @@ export function ContaPage() {
           </div>
         )}
         <p className="text-xs text-muted">O e-mail é o seu acesso. Para trocá-lo, fale com a administração.</p>
+        <a href="/nova-senha" onClick={onLink} className="inline-block text-sm text-secondary underline">Alterar minha senha</a>
       </Section>
 
       <Section id="unidade" icon={Building2} title="Minha unidade">

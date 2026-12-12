@@ -3,6 +3,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { maskPhone, phoneE164, validate, validEmail, validFullName, blocksOf, unitsOf, unitValue, OTHER } from '../src/lib/resident-signup.ts';
 
+import { requestPasswordReset } from '../src/lib/password-recovery.ts';
+
+test('recuperação: normaliza e-mail, usa o destino do app e não revela conta inexistente', async () => {
+  const args = [];
+  const ok = await requestPasswordReset('  Teste@EXAMPLE.invalid ', 'https://app.invalid', async (...v) => { args.push(v); return { error: null }; });
+  assert.equal(ok, null);
+  assert.deepEqual(args, [['teste@example.invalid', {redirectTo:'https://app.invalid/nova-senha'}]]);
+  assert.equal(await requestPasswordReset('x@example.invalid','https://app.invalid',async()=>({error:{code:'user_not_found'}})),ok);
+});
+test('recuperação: recusa SMTP, limite e rede não viram confirmação de envio', async () => {
+  const run = fn => requestPasswordReset('teste@example.invalid','https://app.invalid',fn);
+  assert.match(await run(async()=>({error:{status:500,message:'SMTP 550 daily email sending quota'}})),/Não foi possível confirmar o envio/);
+  assert.match(await run(async()=>({error:{status:429}})),/Aguarde/);
+  assert.match(await run(async()=>{throw new Error('rede')}),/conexão/);
+});
+
 test('celular: máscara enquanto digita e E.164 (mesma regra do banco)', () => {
   assert.equal(maskPhone('11988887777'), '(11) 98888-7777');
   assert.equal(maskPhone('5511988887777'), '(11) 98888-7777');

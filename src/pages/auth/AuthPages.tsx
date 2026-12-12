@@ -23,6 +23,7 @@ function PortalBranded({ slug, title, subtitle, children }: { slug: string; titl
 import { track } from '../../lib/funnel';
 import { isKioskApp } from '../../lib/kiosk-shift';
 import { PASSWORD_MIN } from '../../lib/resident-signup';
+import { requestPasswordReset } from '../../lib/password-recovery';
 
 const origin = () => location.origin;
 
@@ -162,17 +163,23 @@ export function RecoverPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
-    await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${origin()}/nova-senha` });
-    setBusy(false);
-    setSent(true); // mesma resposta exista ou não a conta (sem enumeração)
+    setError(null);
+    try {
+      const message = await requestPasswordReset(email, origin(), (address, options) => supabase.auth.resetPasswordForEmail(address, options));
+      if (message) setError(message);
+      else setSent(true);
+    } finally { setBusy(false); }
   };
   return (
     <AuthLayout title="Recuperar senha">
-      {sent ? <Alert tone="success">Se houver uma conta com esse e-mail, enviamos um link para criar nova senha.</Alert> : (
+      {sent ? <Alert tone="success">Solicitação recebida. Se houver uma conta com esse e-mail, procure o link na caixa de entrada e no spam.</Alert> : (
         <form onSubmit={submit} className="space-y-4">
+          {error && <Alert tone="danger">{error}</Alert>}
           <Field label="E-mail"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Button type="submit" loading={busy} className="w-full">Enviar link</Button>
         </form>
@@ -190,16 +197,21 @@ export function NewPasswordPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password.length < PASSWORD_MIN) return setError(`Use pelo menos ${PASSWORD_MIN} caracteres.`);
+    if (busy) return;
     setBusy(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setBusy(false);
-    if (error) return setError(friendly(error));
-    navigate('/app', true);
+    setError(null);
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) return setError(friendly(error));
+      navigate('/app', true);
+    } catch {
+      setError('Não foi possível confirmar a alteração. Confira sua conexão.');
+    } finally { setBusy(false); }
   };
   if (loading) return <Spinner />;
   return (
     <AuthLayout title="Nova senha">
-      {!session ? <Alert tone="warning">Link inválido ou expirado. Peça um novo em “Esqueci minha senha”.</Alert> : (
+      {!session ? <Alert tone="warning">Link inválido ou expirado. <a href="/recuperar-senha" onClick={onLink} className="underline">Solicitar um novo link</a>.</Alert> : (
         <form onSubmit={submit} className="space-y-4">
           <Field label="Nova senha" hint={`Mínimo de ${PASSWORD_MIN} caracteres.`}><Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
           {error && <Alert tone="danger">{error}</Alert>}
