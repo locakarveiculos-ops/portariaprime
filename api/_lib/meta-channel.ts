@@ -78,7 +78,8 @@ export async function metaChannel(client: SupabaseClient, tenantId: string, acti
   }
 
   const phoneId = String(body?.phoneNumberId || '').trim(), wabaId = String(body?.wabaId || '').trim();
-  const consentMode = 'explicit';
+  // Padrão da plataforma: todo contato com WhatsApp ligado. "explicit" exige a mensagem de autorização. SAIR vale nos dois.
+  const consentMode = body?.consentMode === 'explicit' ? 'explicit' : 'registered';
   if (!optionalEnv('META_WHATSAPP_APP_SECRET') || !optionalEnv('META_WHATSAPP_VERIFY_TOKEN')) throw new HttpError(503, 'Falta configurar o webhook no servidor.');
   if (!ID.test(phoneId) || !ID.test(wabaId)) throw new HttpError(400, 'Informe o ID do número e o ID da conta do WhatsApp (somente dígitos).');
   const { data: detail, error: de } = await client.rpc('platform_tenant_detail', { p_tenant: tenantId });

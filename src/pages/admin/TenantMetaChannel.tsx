@@ -20,12 +20,12 @@ const STATUS: Record<string, string> = { APPROVED: 'Aprovado', PENDING: 'Em aná
 export function TenantMetaChannel({ tenantId, canManage }: { tenantId: string; canManage: boolean }) {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  const [form, setForm] = useState({ wabaId: '', phoneNumberId: '', consentMode: 'explicit', reason: '' });
+  const [form, setForm] = useState({ wabaId: '', phoneNumberId: '', consentMode: 'registered', reason: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => rpc<Channel>('platform_meta_channel', { p_tenant: tenantId }).then((c) => {
     setChannel(c);
-    if (c.active) setForm((f) => ({ ...f, wabaId: c.waba_id || '', phoneNumberId: c.phone_id || '', consentMode: c.consent_mode || 'explicit' }));
+    if (c.active) setForm((f) => ({ ...f, wabaId: c.waba_id || '', phoneNumberId: c.phone_id || '', consentMode: c.consent_mode || 'registered' }));
   }).catch((e) => setError(friendly(e))), [tenantId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -49,7 +49,7 @@ export function TenantMetaChannel({ tenantId, canManage }: { tenantId: string; c
       {error && <Alert tone="danger">{error}</Alert>}
       {!channel ? <Spinner /> : channel.active && (
         <p className="text-xs text-muted">
-          {channel.display_phone || 'Número registrado'} · ativo desde {dateTime(channel.activated_at)} · aceite: {channel.consent_mode === 'registered' ? 'WhatsApp informado pelo morador' : 'registrado em Minha conta'}
+          {channel.display_phone || 'Número registrado'} · ativo desde {dateTime(channel.activated_at)} · envio: {channel.consent_mode === 'registered' ? 'todos com WhatsApp ligado' : 'só quem autorizou pelo WhatsApp'}
           {' · '}modelos: {Object.entries(channel.templates || {}).filter(([, v]) => v).map(([k]) => EVENT[k] || k).join(', ') || 'nenhum'}
         </p>
       )}
@@ -59,7 +59,13 @@ export function TenantMetaChannel({ tenantId, canManage }: { tenantId: string; c
             <Field label="ID da conta do WhatsApp (WABA)"><Input inputMode="numeric" value={form.wabaId} onChange={(e) => setForm({ ...form, wabaId: e.target.value.trim() })} required /></Field>
             <Field label="ID do número de telefone"><Input inputMode="numeric" value={form.phoneNumberId} onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value.trim() })} required /></Field>
           </div>
-          <p className="text-xs text-muted">Somente com autorização explícita no WhatsApp. SAIR cancela os avisos.</p>
+          <Field label="Quem recebe">
+            <Select value={form.consentMode} onChange={(e) => setForm({ ...form, consentMode: e.target.value })}>
+              <option value="registered">Todos os moradores com WhatsApp ligado no cadastro</option>
+              <option value="explicit">Só quem autorizar pelo WhatsApp</option>
+            </Select>
+          </Field>
+          <p className="text-xs text-muted">Quem responder SAIR ou desligar o WhatsApp no aplicativo deixa de receber.</p>
           <Field label="Justificativa (fica na auditoria)"><Input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} minLength={5} maxLength={300} required /></Field>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="secondary" loading={busy} disabled={!valid}>Preparar e conferir modelos</Button>

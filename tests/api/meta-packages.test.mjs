@@ -91,7 +91,9 @@ test('Meta: conexão do condomínio — só a plataforma, número conferido na c
   assert.deepEqual(on.graph.find(([,p])=>p.endsWith('/subscribed_apps'))[2],{override_callback_uri:'https://app.test/api/webhooks/meta-whatsapp',verify_token:'verify-test'});
   const saved = on.rpc.find(([fn]) => fn === 'platform_meta_channel_set')[1];
   assert.deepEqual(saved.p_templates, { package_received: 'portaria_prime_encomenda_recebida', package_reminder: 'portaria_prime_lembrete_retirada', package_picked_up: null, access_received: null, access_approved: null, access_rejected: null });
-  assert.equal(saved.p_consent_mode, 'explicit'); assert.equal(saved.p_phone_id, phone_id); assert.equal(saved.p_waba_id, WABA);
+  assert.equal(saved.p_consent_mode, 'registered'); assert.equal(saved.p_phone_id, phone_id); assert.equal(saved.p_waba_id, WABA);
+  const strict = await run({ approved: ['package_received', 'package_reminder'], body: { activate: true, consentMode: 'explicit' } });
+  assert.equal(strict.rpc.find(([fn]) => fn === 'platform_meta_channel_set')[1].p_consent_mode, 'explicit');
 
   // Situação para o síndico: uma RPC, nenhuma chamada à Meta. Desligar: só RPC auditada.
   const st = await run({ caps: [], action: 'meta-status' });

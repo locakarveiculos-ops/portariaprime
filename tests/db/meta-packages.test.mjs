@@ -90,11 +90,24 @@ test('Meta: retirada e cadastro, aceite do próprio morador, SAIR normalizado e 
     assert.equal((await route(j2)).provider, 'disabled');
     await db.service("select public.meta_package_opt_out('999999999','5511988887777')");
     assert.equal((await db.sql("select revoked_at from app.meta_package_consents where phone='5511988887777'"))[0].revoked_at, null, 'número comercial desconhecido não revoga');
-    await assert.rejects(set(owner,{p_consent_mode:'registered'}),/aceite explícito/);
+    await assert.rejects(set(owner,{p_consent_mode:'todos'}),/Modo de envio inválido/);
     const again = await set(owner);
     assert.equal(again.activated_at,first.activated_at);
     await db.as(resident,'update resident_contacts set notify_whatsapp=true where user_id=$1',[resident]);
     assert.equal((await route(j2)).provider,'disabled','preferência não cancela SAIR');
+
+    // Modo "registered": contato com WhatsApp ligado recebe sem mensagem de autorização; SAIR e preferência continuam valendo.
+    assert.equal((await set(owner, { p_consent_mode: 'registered' })).consent_mode, 'registered');
+    assert.equal((await route(j2)).provider, 'disabled', 'SAIR vale também no modo registered');
+    await db.sql("delete from app.meta_package_consents where tenant_id=$1 and phone='5511999990001'", [t]);
+    assert.equal((await db.sql('select count(*)::int n from app.meta_package_consents where tenant_id=$1 and phone=$2', [t, '5511999990001']))[0].n, 0);
+    assert.deepEqual(await route(j2), { provider: 'meta', phone_id: '123456789', template_name: 'retirada' });
+    assert.equal(await db.rpc(resident, 'meta_notice_number', { p_slug: 'canal-oficial' }), null, 'sem link de autorização');
+    await db.as(resident, 'update resident_contacts set notify_whatsapp=false where user_id=$1', [resident]);
+    assert.equal((await route(j2)).provider, 'disabled', 'WhatsApp desligado pelo morador não recebe');
+    await db.as(resident, 'update resident_contacts set notify_whatsapp=true where user_id=$1', [resident]);
+    assert.equal((await set(owner)).consent_mode, 'explicit');
+    assert.equal((await route(j2)).provider, 'disabled', 'modo explícito volta a exigir aceite');
 
     // Síndico vê a situação sem telefones; morador e anônimo não; desligar devolve à Evolution.
     const st = await db.rpc(admin, 'meta_channel_status', { p_tenant: t });
