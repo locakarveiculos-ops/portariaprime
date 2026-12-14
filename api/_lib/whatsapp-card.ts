@@ -51,12 +51,17 @@ export function parseIncoming(raw: unknown, numbered: string[] = []): Incoming {
 /** Código curto da proposta (4 hex do id): confirmação por texto quando o aparelho não mostra botões. */
 export const confirmCode = (pendingId: string) => pendingId.replace(/-/g, '').slice(-4).toLowerCase();
 
-/** Card com as opções também numeradas no texto (reserva se os botões não aparecerem). Devolve os ids na ordem. */
-export function numberedCard(text: string, options: { id: string; title: string }[], asList = false): { card: Card; ids: string[] } {
+/**
+ * Card com as opções também numeradas no texto (reserva se os botões não aparecerem). Devolve os ids na ordem.
+ * `numbers: false` (canal oficial, onde botões e listas sempre aparecem) deixa o texto limpo; digitar "1" continua valendo.
+ */
+export function numberedCard(text: string, options: { id: string; title: string; description?: string }[], asList = false,
+  look: { numbers?: boolean; buttonText?: string; section?: string } = {}): { card: Card; ids: string[] } {
   const opts = options.slice(0, asList ? 10 : 3);
-  const body = `${text}\n\n${opts.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}`.slice(0, 3900);
+  const body = (look.numbers === false ? text : `${text}\n\n${opts.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}`).slice(0, 3900);
   const card: Card = asList
-    ? { text: body, buttonText: 'Ver opções', sections: [{ title: 'Opções', rows: opts.map((o) => ({ id: o.id, title: o.title.slice(0, 24) })) }] }
+    ? { text: body, buttonText: look.buttonText || 'Ver opções', sections: [{ title: look.section || 'Opções',
+        rows: opts.map((o) => ({ id: o.id, title: o.title.slice(0, 24), ...(o.description ? { description: o.description.slice(0, 72) } : {}) })) }] }
     : { text: body, buttons: opts.map((o) => ({ id: o.id, title: o.title.slice(0, 20) })) };
   return { card, ids: opts.map((o) => o.id) };
 }

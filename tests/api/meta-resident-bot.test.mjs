@@ -23,7 +23,7 @@ test('Meta bot: card vira botões (até 3), lista (até 10) ou texto', () => {
   assert.equal(b.type, 'interactive'); assert.equal(b.interactive.type, 'button');
   assert.deepEqual(b.interactive.action.buttons.map((x) => x.reply.id), ['a', 'b', 'c']);
   assert.equal(b.interactive.action.buttons[0].reply.title.length, 20);
-  assert.equal(b.interactive.header.text, 'Cond X');
+  assert.equal(b.interactive.header.text, '🏢 Cond X');
   const rows = Array.from({ length: 14 }, (_, i) => ({ id: `r${i}`, title: `Linha ${i}` }));
   const l = metaCardPayload('5511999990001', { text: 'Escolha', sections: [{ title: 'A', rows: rows.slice(0, 8) }, { title: 'B', rows: rows.slice(8) }] }, 'X');
   assert.equal(l.interactive.type, 'list');
@@ -78,7 +78,8 @@ test('Meta bot: "oi" do morador abre atendimento e pede e-mail; reentrega não r
   const [path, sent] = log.graph[0];
   assert.equal(path, `${PHONE_ID}/messages`); assert.equal(sent.to, '5511999990001'); assert.equal(sent.type, 'interactive');
   assert.match(sent.interactive.body.text, /e-mail cadastrado/);
-  assert.equal(sent.interactive.header.text, 'Condomínio Teste');
+  assert.equal(sent.interactive.header.text, '🏢 Condomínio Teste');
+  assert.doesNotMatch(sent.interactive.body.text, /\n1\. /, 'canal oficial sem opções numeradas no texto');
   assert.equal(log.rpc.find(([fn]) => fn === 'resident_bot_resolve')[1].p_tenant, T);
   assert.equal(log.rpc.filter(([fn]) => fn === 'resident_bot_save').length, 1);
   const log2 = harness({ seen });

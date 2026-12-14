@@ -16,16 +16,26 @@ export type MediaAction =
   | { kind: 'receipt_pdf'; packageId: string; path: string; protocol: string }
   | { kind: 'visitor_qr'; qr: string; visitorName: string; validUntil: string };
 
-interface Context { tenantId: string; who: string; appUrl: string; slug: string; tenantName: string }
+/** plain: canal oficial (Meta) — botões e listas sempre aparecem, então o texto não repete as opções numeradas. */
+interface Context { tenantId: string; who: string; appUrl: string; slug: string; tenantName: string; plain?: boolean }
+type Opt = { id: string; title: string; description?: string };
 export interface Reply {
   card: Card; options: string[]; session: BotSession;
   submitSignup?: boolean; logout?: boolean; mediaAction?: MediaAction;
 }
 
 const START = /^(\/?menu|oi|ol[aá]|bom dia|boa tarde|boa noite|encomendas?|portaria|in[ií]cio|ajuda)$/i;
-const MENU = { id: 'rb:m', title: 'Menu principal' };
-const EXIT = { id: 'rb:exit', title: 'Encerrar' };
-const EMAIL = { id: 'rb:email', title: 'Informar e-mail' };
+// Títulos curtos com ícone: botão até 20 caracteres, linha de lista até 24 (limites do WhatsApp).
+const MENU: Opt = { id: 'rb:m', title: '🏠 Menu principal', description: 'Voltar ao início' };
+const EXIT: Opt = { id: 'rb:exit', title: '✖️ Encerrar', description: 'Sair do atendimento com segurança' };
+const EMAIL: Opt = { id: 'rb:email', title: '✉️ Informar e-mail', description: 'Começar de novo pelo e-mail' };
+const STATUS_LABEL: Record<string, string> = {
+  RECEBIDA: 'Aguardando retirada', ARMAZENADA: 'Aguardando retirada', RETIRADA: 'Retirada',
+  DEVOLVIDA: 'Devolvida', CANCELADA: 'Cancelada', EXTRAVIADA: 'Extraviada',
+};
+const shortDate = (value: unknown) => value
+  ? new Date(String(value)).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ')
+  : '';
 const clean = (value: unknown) => String(value ?? '').replace(/[*_~`]/g, '').slice(0, 200);
 const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
 const nonce = () => randomBytes(8).toString('hex');
@@ -71,21 +81,21 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
     if (error) throw new Error(error.message || 'Operação indisponível.');
     return data;
   };
-  const output = (text: string, opts = [MENU, EXIT], patch: Partial<BotSession> = {}): Reply => {
-    const { card, ids } = numberedCard(text, opts, opts.length > 3);
+  const output = (text: string, opts: Opt[] = [MENU, EXIT], patch: Partial<BotSession> = {}): Reply => {
+    const { card, ids } = numberedCard(text, opts, opts.length > 3, { numbers: !ctx.plain, buttonText: 'Abrir opções', section: 'Escolha uma opção' });
     s = { ...s, ...patch, options: ids, until: Date.now() + 30 * 60_000 };
     return { card, options: ids, session: s };
   };
   const startAuthPrompt = () => {
     s = {};
     if (isLid) {
-      return output(`*${clean(ctx.tenantName)}*\nPara proteger seus dados, informe primeiro seu *celular cadastrado com DDD* (ex.: 11 99999-0000).`, [EXIT], { step: 'auth_phone' });
+      return output(`👋 Olá! Aqui é o atendimento automático do *${clean(ctx.tenantName)}*.\n\nPara proteger seus dados, digite primeiro o seu *celular cadastrado*, com DDD.\nExemplo: 11 99999-0000`, [EXIT], { step: 'auth_phone' });
     }
-    return output(`*${clean(ctx.tenantName)}*\nInforme seu *e-mail cadastrado* (ou o e-mail para solicitar novo cadastro). Vamos validar seu número e enviar um token de 6 dígitos por e-mail. Nunca envie sua senha.`, [EXIT], { step: 'email' });
+    return output(`👋 Olá! Aqui é o atendimento automático do *${clean(ctx.tenantName)}*.\n\nPara proteger seus dados, digite o *e-mail cadastrado* no aplicativo do condomínio.\n_Ainda não tem cadastro? Digite seu e-mail do mesmo jeito._\n\n🔒 Vamos enviar um código de 6 números para esse e-mail. Nunca envie sua senha por aqui.`, [EXIT], { step: 'email' });
   };
 
   let id = ev.kind === 'action' && s.options?.includes(ev.id) ? ev.id : '';
-  if (id === 'rb:exit') return { card: { text: 'Atendimento encerrado com segurança. Para começar novamente, envie *menu*.' }, options: [], session: {}, logout: true };
+  if (id === 'rb:exit') return { card: { text: '👋 Atendimento encerrado com segurança.\n\nQuando precisar, é só mandar *oi* aqui.' }, options: [], session: {}, logout: true };
   if (id === 'rb:email' || (!s.authenticated && !s.step)) return startAuthPrompt();
   if (ev.kind === 'text' && START.test(ev.text.trim()) && !s.authenticated) return startAuthPrompt();
   const text = ev.kind === 'text' ? ev.text.trim() : '';
@@ -93,34 +103,34 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
   if (!s.authenticated) {
     if (s.step === 'auth_phone') {
       const ph = parseBrPhone(text);
-      if (!ph) return output('Informe seu celular com DDD, por exemplo: 11 99999-0000.', [EXIT], { step: 'auth_phone' });
-      return output('Celular anotado. Agora informe seu *e-mail cadastrado* para receber o token de 6 dígitos.', [EMAIL, EXIT], { step: 'email', draft: { auth_phone: ph } });
+      if (!ph) return output('Não entendi o número. Digite o celular com DDD.\nExemplo: 11 99999-0000', [EXIT], { step: 'auth_phone' });
+      return output('✅ Celular anotado.\n\nAgora digite o seu *e-mail* para receber o código de 6 números.', [EMAIL, EXIT], { step: 'email', draft: { auth_phone: ph } });
     }
     if (s.step === 'email') {
       if (!text || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) || text.length > 254) {
-        return output('Digite um e-mail válido, por exemplo: nome@exemplo.com.br.', [EXIT]);
+        return output('Não entendi o e-mail. Digite de novo, sem espaços.\nExemplo: maria@gmail.com', [EXIT]);
       }
       const startArgs: Record<string, unknown> = { p_who: ctx.who, p_email: text };
       if (isLid && s.draft?.auth_phone) startArgs.p_phone = s.draft.auth_phone;
       const r = await rpc('resident_bot_email_start', startArgs);
       if (!r?.sent) {
-        if (r?.reason === 'limit') return output('Limite de códigos atingido. Aguarde alguns minutos para tentar novamente.', [EMAIL, EXIT]);
+        if (r?.reason === 'limit') return output('⏳ Limite de códigos atingido. Espere alguns minutos e tente de novo.', [EMAIL, EXIT]);
         if (r?.reason === 'phone_mismatch') {
-          return output('Este número de WhatsApp e o e-mail informado não pertencem ao mesmo cadastro neste condomínio. Use o WhatsApp e o e-mail cadastrados na sua conta.', [EMAIL, EXIT]);
+          return output('⚠️ Este WhatsApp e este e-mail não pertencem ao mesmo cadastro.\n\nUse o e-mail da sua conta no aplicativo, falando deste mesmo celular cadastrado.', [EMAIL, EXIT]);
         }
         if (r?.reason === 'phone_required') return startAuthPrompt();
-        return output('Não foi possível enviar o código. Confira seu e-mail e tente novamente.', [EMAIL, EXIT]);
+        return output('Não consegui enviar o código agora. Confira o e-mail e tente de novo.', [EMAIL, EXIT]);
       }
-      return output('Token enviado ao seu e-mail! Digite aqui os *6 dígitos* recebidos (válido por 10 minutos; confira também o spam).', [EMAIL, EXIT], { step: 'code' });
+      return output('📧 Pronto! Enviamos um código de *6 números* para o seu e-mail.\n\nAbra o seu e-mail, veja o código e *digite ele aqui*.\n\n_O código vale por 10 minutos. Se não encontrar, olhe também a pasta de spam ou lixo eletrônico._', [EMAIL, EXIT], { step: 'code' });
     }
     if (s.step === 'code') {
-      if (!/^\d{6}$/.test(text)) return output('Digite o token de 6 dígitos recebido por e-mail.', [EMAIL, EXIT]);
-      const r = await rpc('resident_bot_email_verify', { p_who: ctx.who, p_code: text });
+      if (!/^\d{6}$/.test(text.replace(/\s/g, ''))) return output('Digite só os *6 números* do código que chegou no seu e-mail.', [EMAIL, EXIT]);
+      const r = await rpc('resident_bot_email_verify', { p_who: ctx.who, p_code: text.replace(/\s/g, '') });
       if (!r?.ok) {
         if (r?.reason === 'phone_mismatch') {
           return output('O número deste WhatsApp não confere com o cadastro deste e-mail. Use o número cadastrado na sua conta.', [EMAIL, EXIT]);
         }
-        return output('Token inválido, expirado ou com tentativas esgotadas. Confira o e-mail ou solicite um novo código.', [EMAIL, EXIT]);
+        return output('❌ Código errado ou vencido.\n\nConfira o último e-mail recebido ou toque em *Informar e-mail* para receber um código novo.', [EMAIL, EXIT]);
       }
       if (r.status === 'pending') return output(`Sua solicitação aguarda aprovação da administração do ${clean(ctx.tenantName)}. Você receberá o resultado por e-mail e WhatsApp.`, [EMAIL, EXIT], { step: 'pending' });
       if (r.status !== 'linked') return output('E-mail confirmado. Vamos solicitar seu cadastro neste condomínio. Digite seu nome completo.', [EMAIL, EXIT], { step: 'signup_name', draft: s.draft?.auth_phone ? { phone: s.draft.auth_phone } : {} });
@@ -225,18 +235,19 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
   const call = (action: string, args: Record<string, unknown> = {}) => rpc('resident_bot_call', { p_who: ctx.who, p_user: s.user, p_action: action, p_args: { unit: s.unit, ...args } });
 
   const menu = (prefix = '') => {
-    const items = [
-      { id: 'rb:w:0', title: 'Encomendas aguardando' },
-      { id: 'rb:h:0', title: 'Histórico e comprovantes' },
-      { id: 'rb:n:0', title: unreadCount > 0 ? `Comunicados (${unreadCount > 99 ? '99+' : unreadCount})` : 'Comunicados e avisos' },
-      { id: 'rb:k:0', title: 'Palavras-chave' },
-      { id: 'rb:kn', title: 'Nova palavra-chave' },
-      ...(visitorsEnabled ? [{ id: 'rb:v:0', title: 'Visitantes e convites' }] : []),
-      ...(units.length > 1 ? [{ id: 'rb:u:0', title: 'Selecionar unidade' }] : []),
-      { id: 'rb:a', title: 'Minha conta e avisos' },
+    const items: Opt[] = [
+      { id: 'rb:w:0', title: '📦 Encomendas', description: 'Encomendas esperando na portaria' },
+      { id: 'rb:h:0', title: '🧾 Histórico', description: 'Retiradas e comprovantes em PDF' },
+      { id: 'rb:n:0', title: unreadCount > 0 ? `📢 Comunicados (${unreadCount > 99 ? '99+' : unreadCount})` : '📢 Comunicados', description: 'Avisos do condomínio' },
+      { id: 'rb:k:0', title: '🔑 Palavras-chave', description: 'Senhas de entrega já criadas' },
+      { id: 'rb:kn', title: '➕ Nova palavra-chave', description: 'Criar senha para receber entrega' },
+      ...(visitorsEnabled ? [{ id: 'rb:v:0', title: '👥 Visitantes', description: 'Convites com QR Code' }] : []),
+      ...(units.length > 1 ? [{ id: 'rb:u:0', title: '🏢 Trocar unidade', description: 'Escolher outra unidade sua' }] : []),
+      { id: 'rb:a', title: '👤 Minha conta', description: 'Seus dados e como recebe avisos' },
       EXIT,
     ];
-    return output(`${prefix ? `${prefix}\n\n` : ''}*${clean(ctx.tenantName)}*\nOlá, ${clean(link.name)}.\n${clean(units.find((u) => u.id === s.unit)?.label || 'Todas as suas unidades')}\nEscolha uma opção:`,
+    const first = clean(String(link.name || '').trim().split(/\s+/)[0]);
+    return output(`${prefix ? `${prefix}\n\n` : ''}👋 Olá${first ? `, *${first}*` : ''}!\n🏢 ${clean(ctx.tenantName)}\n📍 ${clean(units.find((u) => u.id === s.unit)?.label || 'Todas as suas unidades')}\n\n${ctx.plain ? 'Toque em *Abrir opções* e escolha o que deseja:' : 'Escolha uma opção:'}`,
       items, { step: undefined, draft: undefined, nonce: undefined });
   };
 
@@ -247,48 +258,48 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
     const d = s.draft;
     if (d.action === 'keyword_save') {
       await call('keyword_save', { unit: d.unit, keyword: d.keyword });
-      return menu('Palavra-chave registrada! Já está disponível para a portaria e o totem.');
+      return menu('✅ ' + 'Palavra-chave registrada! Já está disponível para a portaria e o totem.');
     }
     if (d.action === 'reject') {
       await call('reject', { id: d.id, reason: d.reason, note: d.note });
-      return menu('Recusa registrada. A portaria foi avisada.');
+      return menu('✅ ' + 'Recusa registrada. A portaria foi avisada.');
     }
     if (d.action === 'keyword_cancel') {
       await call('keyword_cancel', { id: d.id });
-      return menu('Palavra-chave cancelada.');
+      return menu('✅ ' + 'Palavra-chave cancelada.');
     }
     if (d.action === 'profile_name') {
       await call('profile_name', { name: d.name });
-      return menu(`Nome atualizado para ${clean(d.name)}.`);
+      return menu(`✅ Nome atualizado para ${clean(d.name)}.`);
     }
     if (d.action === 'profile_notify') {
       await call('profile_notify', { channel: d.channel });
-      return menu(`Preferência de aviso por ${d.channel === 'whatsapp' ? 'WhatsApp' : 'e-mail'} atualizada.`);
+      return menu(`✅ Preferência de aviso por ${d.channel === 'whatsapp' ? 'WhatsApp' : 'e-mail'} atualizada.`);
     }
     if (d.action === 'contact_add') {
       await call('contact_add', { unit: d.unit, name: d.name, phone: d.phone || '', email: d.email || '' });
-      return menu(`Contato ${clean(d.name)} adicionado na sua unidade.`);
+      return menu(`✅ Contato ${clean(d.name)} adicionado na sua unidade.`);
     }
     if (d.action === 'contact_remove') {
       await call('contact_remove', { id: d.id });
-      return menu('Contato removido da unidade.');
+      return menu('✅ ' + 'Contato removido da unidade.');
     }
     if (d.action === 'visitor_create') {
       const created = await call('visitor_create', { unit: d.unit, name: d.name, kind: d.kind, doc: d.doc || '' });
-      const rep = menu(`Convite criado para *${clean(d.name)}* (${VISITOR_KIND[d.kind] || 'Visita'}).\nVálido até: ${date(created?.valid_until)}.\nEnviando o QR Code do convite a seguir.`);
+      const rep = menu(`✅ Convite criado para *${clean(d.name)}* (${VISITOR_KIND[d.kind] || 'Visita'}).\nVálido até: ${date(created?.valid_until)}.\nEnviando o QR Code do convite a seguir.`);
       if (created?.qr) rep.mediaAction = { kind: 'visitor_qr', qr: String(created.qr), visitorName: d.name, validUntil: date(created.valid_until) };
       return rep;
     }
     if (d.action === 'visitor_revoke') {
       await call('visitor_revoke', { id: d.id });
-      return menu('Convite cancelado.');
+      return menu('✅ ' + 'Convite cancelado.');
     }
     return menu();
   }
 
   const confirm = (summary: string, draft: Record<string, string>) => {
     const n = nonce();
-    return output(`${summary}\n\nConfirma esta ação?`, [{ id: `rb:confirm:${n}`, title: 'Confirmar' }, MENU, EXIT], { step: 'confirm', draft, nonce: n });
+    return output(`${summary}\n\n❓ *Confirma?*`, [{ id: `rb:confirm:${n}`, title: '✅ Confirmar' }, MENU, EXIT], { step: 'confirm', draft, nonce: n });
   };
 
   // Entradas de texto livre das etapas autenticadas
@@ -328,10 +339,10 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
       { action: 'visitor_create', unit: s.draft.unit, kind: s.draft.kind, name: text });
   }
 
-  function listPage(rows: any[], current: number, route: string, rowId: (r: any) => string, label: (r: any) => string, title: string, extra: { id: string; title: string }[] = []) {
-    const opts = rows.slice(current * 6, current * 6 + 6).map((r) => ({ id: rowId(r), title: label(r).slice(0, 24) }));
-    if (current > 0) opts.push({ id: `${route}:${current - 1}`, title: 'Anterior' });
-    if ((current + 1) * 6 < rows.length) opts.push({ id: `${route}:${current + 1}`, title: 'Próximos' });
+  function listPage(rows: any[], current: number, route: string, rowId: (r: any) => string, label: (r: any) => string, title: string, extra: Opt[] = [], desc?: (r: any) => string) {
+    const opts: Opt[] = rows.slice(current * 6, current * 6 + 6).map((r) => ({ id: rowId(r), title: label(r).slice(0, 24), ...(desc ? { description: desc(r) } : {}) }));
+    if (current > 0) opts.push({ id: `${route}:${current - 1}`, title: '⬅️ Anteriores' });
+    if ((current + 1) * 6 < rows.length) opts.push({ id: `${route}:${current + 1}`, title: '➡️ Próximos' });
     for (const x of extra) if (opts.length < 9) opts.push(x);
     return output(title, [...opts, MENU], { step: undefined, draft: undefined });
   }
@@ -344,17 +355,18 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
   if (id.startsWith('rb:w:')) {
     const home = await call('home');
     const rows = (home.waiting || []).filter((p: any) => !p.rejected_at);
-    return listPage(rows, Number(id.slice(5)), 'rb:w', (p) => `rb:p:${p.id}`, (p) => `${p.carrier} · ${p.ref}`,
-      rows.length ? `Você tem ${rows.length} encomenda(s) aguardando retirada:` : 'Nenhuma encomenda aguardando retirada.');
+    return listPage(rows, Number(id.slice(5)), 'rb:w', (p) => `rb:p:${p.id}`, (p) => `📦 ${p.carrier}`,
+      rows.length ? `📦 Você tem *${rows.length}* ${rows.length === 1 ? 'encomenda esperando' : 'encomendas esperando'} na portaria.\n\nEscolha uma para ver os detalhes e o *QR Code de retirada*.`
+        : '✅ Nenhuma encomenda esperando retirada no momento.', [], (p) => `Chegou ${shortDate(p.received_at)} · ${p.ref}`);
   }
   if (id === 'rb:hs') {
     return output('Digite a transportadora, código de rastreio ou protocolo para buscar no seu histórico:', [MENU, EXIT], { step: 'hist_search' });
   }
   if (id.startsWith('rb:h:')) {
     const rows = await call('history', { limit: 30 });
-    return listPage(rows || [], Number(id.slice(5)), 'rb:h', (p) => `rb:p:${p.id}`, (p) => `${p.carrier} · ${p.ref}`,
-      (rows || []).length ? 'Suas encomendas finalizadas (toque para detalhes ou comprovante PDF):' : 'Ainda não há encomendas retiradas ou encerradas.',
-      [{ id: 'rb:hs', title: 'Buscar no histórico' }]);
+    return listPage(rows || [], Number(id.slice(5)), 'rb:h', (p) => `rb:p:${p.id}`, (p) => `🧾 ${p.carrier}`,
+      (rows || []).length ? '🧾 *Suas encomendas já entregues*\n\nEscolha uma para ver os detalhes ou baixar o comprovante.' : 'Ainda não há encomendas retiradas.',
+      [{ id: 'rb:hs', title: '🔎 Buscar', description: 'Por transportadora ou rastreio' }], (p) => `${STATUS_LABEL[p.status] || 'Encerrada'} · ${p.ref}`);
   }
   if (id.startsWith('rb:p:')) {
     const p = await call('package', { id: id.slice(5) });
@@ -363,35 +375,36 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
     const tl = Array.isArray(p.timeline) && p.timeline.length
       ? `\nHistórico:\n${p.timeline.slice(-4).map((e: any) => `• ${EVENT_LABEL[e.kind] || clean(e.kind)}: ${date(e.at)}`).join('\n')}`
       : '';
-    const detail = `*Encomenda ${clean(p.ref)}*\nUnidade: ${clean(unitTxt)}${p.recipient_name ? `\nDestinatário: ${clean(p.recipient_name)}` : ''}\nTransportadora: ${clean(p.carrier)}\nRastreio: ${clean(p.tracking_code || 'Não informado')}${p.concierge_name ? `\nLocal: ${clean(p.concierge_name)}` : ''}\nSituação: ${clean(p.rejected_at ? 'Recusada pelo morador' : p.status)}\nRecebida: ${date(p.received_at)}${p.picked_up_by_name ? `\nRetirada por: ${clean(p.picked_up_by_name)} (${date(p.picked_up_at)})` : ''}${p.receipt?.protocol ? `\nProtocolo: ${clean(p.receipt.protocol)}` : ''}${tl}`;
-    const opts: { id: string; title: string }[] = [];
+    const situation = p.rejected_at ? 'Recusada pelo morador' : STATUS_LABEL[p.status] || p.status;
+    const detail = `📦 *Encomenda ${clean(p.ref)}*\n\n🏠 Unidade: ${clean(unitTxt)}${p.recipient_name ? `\n👤 Para: ${clean(p.recipient_name)}` : ''}\n🚚 Transportadora: ${clean(p.carrier)}\n🔎 Rastreio: ${clean(p.tracking_code || 'Não informado')}${p.concierge_name ? `\n📍 Local: ${clean(p.concierge_name)}` : ''}\n📌 Situação: *${clean(situation)}*\n🕐 Chegou: ${date(p.received_at)}${p.picked_up_by_name ? `\n✅ Retirada por: ${clean(p.picked_up_by_name)} (${date(p.picked_up_at)})` : ''}${p.receipt?.protocol ? `\n🧾 Protocolo: ${clean(p.receipt.protocol)}` : ''}${tl}${waiting ? '\n\n👉 Para retirar, escolha *QR de retirada* e mostre o código na portaria.' : ''}`;
+    const opts: Opt[] = [];
     if (waiting) {
-      opts.push({ id: `rb:q:${p.id}`, title: 'QR de retirada' });
-      opts.push({ id: `rb:ph:${p.id}`, title: 'Foto da etiqueta' });
-      opts.push({ id: `rb:r:${p.id}`, title: 'Recusar encomenda' });
+      opts.push({ id: `rb:q:${p.id}`, title: '📲 QR de retirada', description: 'Mostrar na portaria para retirar' });
+      opts.push({ id: `rb:ph:${p.id}`, title: '📷 Foto da etiqueta', description: 'Ver a foto tirada na portaria' });
+      opts.push({ id: `rb:r:${p.id}`, title: '↩️ Não é minha', description: 'Recusar esta encomenda' });
     } else {
-      if (p.status === 'RETIRADA') opts.push({ id: `rb:pdf:${p.id}`, title: 'Comprovante PDF' });
-      opts.push({ id: `rb:ph:${p.id}`, title: 'Foto da etiqueta' });
+      if (p.status === 'RETIRADA') opts.push({ id: `rb:pdf:${p.id}`, title: '🧾 Comprovante PDF', description: 'Receber o comprovante de entrega' });
+      opts.push({ id: `rb:ph:${p.id}`, title: '📷 Foto da etiqueta', description: 'Ver a foto tirada na portaria' });
     }
     opts.push(MENU);
     return output(detail, opts);
   }
   if (id.startsWith('rb:q:')) {
     const r = await call('qr', { id: id.slice(5) });
-    return output(`Abra o link pessoal para exibir seu QR de retirada na portaria:\n${ctx.appUrl}/qr?c=${encodeURIComponent(r.link)}\n\nO link abre uma única vez. Não compartilhe. Se precisar, gere outro pelo menu.`, [MENU, EXIT]);
+    return output(`📲 *Seu QR Code de retirada*\n\n1️⃣ Toque no link abaixo\n2️⃣ Mostre o QR Code da tela ao porteiro\n\n${ctx.appUrl}/qr?c=${encodeURIComponent(r.link)}\n\n🔒 O link é só seu e abre uma única vez. Não envie para outras pessoas. Se precisar, peça outro aqui.`, [MENU, EXIT]);
   }
   if (id.startsWith('rb:ph:')) {
     const packageId = id.slice(6);
     const p = await call('package', { id: packageId });
     const waiting = ['RECEBIDA', 'ARMAZENADA'].includes(p.status) && !p.rejected_at;
     const nextOpts = waiting
-      ? [{ id: `rb:q:${packageId}`, title: 'QR de retirada' }, { id: `rb:r:${packageId}`, title: 'Recusar encomenda' }, MENU]
+      ? [{ id: `rb:q:${packageId}`, title: '📲 QR de retirada' }, { id: `rb:r:${packageId}`, title: '↩️ Não é minha' }, MENU]
       : p.status === 'RETIRADA'
-        ? [{ id: `rb:pdf:${packageId}`, title: 'Comprovante PDF' }, { id: `rb:p:${packageId}`, title: 'Voltar à encomenda' }, MENU]
-        : [{ id: `rb:p:${packageId}`, title: 'Voltar à encomenda' }, MENU];
+        ? [{ id: `rb:pdf:${packageId}`, title: '🧾 Comprovante PDF' }, { id: `rb:p:${packageId}`, title: '⬅️ Voltar' }, MENU]
+        : [{ id: `rb:p:${packageId}`, title: '⬅️ Voltar' }, MENU];
     const paths: string[] = (await call('photos', { id: packageId })) || [];
     if (!paths.length) return output(`A encomenda ${clean(p.ref)} não possui foto de etiqueta cadastrada.`, nextOpts);
-    const rep = output(`Enviando ${paths.length} foto(s) da encomenda ${clean(p.ref)}…`, nextOpts);
+    const rep = output(`📷 Enviando ${paths.length === 1 ? 'a foto' : `${paths.length} fotos`} da encomenda ${clean(p.ref)}…`, nextOpts);
     rep.mediaAction = { kind: 'photos', packageId, paths, ref: String(p.ref || '') };
     return rep;
   }
@@ -399,9 +412,9 @@ export async function residentReply(svc: Svc, ctx: Context, ev: Incoming, saved:
     const packageId = id.slice(7);
     const pdf = await call('receipt_pdf', { id: packageId });
     if (!pdf || pdf.status !== 'ready' || !pdf.path) {
-      return output('O comprovante em PDF ainda está sendo gerado. Tente novamente em instantes.', [{ id: `rb:p:${packageId}`, title: 'Voltar à encomenda' }, MENU]);
+      return output('O comprovante em PDF ainda está sendo gerado. Tente novamente em instantes.', [{ id: `rb:p:${packageId}`, title: '⬅️ Voltar' }, MENU]);
     }
-    const rep = output(`Enviando o comprovante oficial (${clean(pdf.protocol)}) em PDF…`, [{ id: `rb:p:${packageId}`, title: 'Voltar à encomenda' }, MENU]);
+    const rep = output(`🧾 Enviando o comprovante de entrega (${clean(pdf.protocol)}) em PDF…`, [{ id: `rb:p:${packageId}`, title: '⬅️ Voltar' }, MENU]);
     rep.mediaAction = { kind: 'receipt_pdf', packageId, path: String(pdf.path), protocol: String(pdf.protocol || 'comprovante') };
     return rep;
   }

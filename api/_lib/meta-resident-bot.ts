@@ -6,7 +6,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import QRCode from 'qrcode';
 import { appUrl, optionalEnv } from './env.js';
-import { WHATSAPP_AUTO_REPLY } from './channels.js';
 import { numberedCard, parseIncoming, type Card, type Incoming } from './whatsapp-card.js';
 import { residentActive, residentReply, type BotSession, type MediaAction } from './resident-bot.js';
 import { submitSignup } from './resident-bot-webhook.js';
@@ -41,8 +40,8 @@ export function metaWho(from: unknown): string | null {
 export function metaCardPayload(to: string, card: Card, title: string): Record<string, unknown> {
   const text = cut(card.text, 4096);
   const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
-  const header = { type: 'text', text: cut(title.replace(/[*_~`]/g, '').trim() || 'Portaria Prime', 60) };
-  const footer = { text: 'Autoatendimento do morador' };
+  const header = { type: 'text', text: cut(`🏢 ${title.replace(/[*_~`]/g, '').trim() || 'Portaria Prime'}`, 60) };
+  const footer = { text: 'Portaria Prime · Atendimento automático' };
   if (text.length <= 1024 && card.buttons?.length) {
     const seen = new Set<string>();
     const buttons = card.buttons.filter((b) => !seen.has(b.id) && seen.add(b.id)).slice(0, 3)
@@ -130,13 +129,14 @@ export async function metaResidentBot(svc: SupabaseClient, phoneId: string, m: a
 
   // Fora de atendimento: lembra que o número não tem atendimento humano e oferece o menu (uma vez por 30 min).
   if (!residentActive(ev, saved)) {
-    const { card, ids } = numberedCard(`${WHATSAPP_AUTO_REPLY}\n\nPara consultar encomendas, QR Code e sua conta, use o autoatendimento:`, [{ id: 'rb:m', title: 'Menu do morador' }]);
+    const { card, ids } = numberedCard(`👋 Olá! Este é o WhatsApp oficial do *${tenantName.replace(/[*_~`]/g, '')}*, usado para avisos automáticos de encomendas.\n\nEste número não tem atendimento humano. Para falar com o condomínio, procure a portaria ou a administração.\n\n👇 Para ver suas encomendas e o QR Code de retirada, toque no botão abaixo.`,
+      [{ id: 'rb:m', title: '📦 Ver encomendas' }], false, { numbers: false });
     await sendMetaCard(phoneId, replyTo, card, tenantName);
     await svc.rpc('resident_bot_save', { p_tenant: tenantId, p_who: who, p_state: { options: ids, until: Date.now() + 30 * 60_000 } });
     return { handled: true };
   }
 
-  const ctx = { tenantId, who, appUrl: appUrl(), slug: String(resolved.slug), tenantName };
+  const ctx = { tenantId, who, appUrl: appUrl(), slug: String(resolved.slug), tenantName, plain: true };
   try {
     const reply = await residentReply(svc, ctx, ev, saved);
     let { session, card } = reply;
