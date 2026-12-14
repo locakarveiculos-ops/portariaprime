@@ -32,7 +32,6 @@ test('Meta: retirada e cadastro, aceite do próprio morador, SAIR normalizado e 
     const tpl = { package_received: 'chegada', package_reminder: 'lembrete', package_picked_up: 'retirada', access_received: 'recebido', access_approved: 'aprovado', access_rejected: null };
     const set = (who, over = {}) => db.rpc(who, 'platform_meta_channel_set', { p_tenant: t, p_phone_id: '123456789', p_waba_id: '987654321', p_display_phone: '+55 11 3000-0000', p_templates: JSON.stringify(tpl), p_consent_mode: 'explicit', p_reason: 'Teste de ativação', ...over });
     await assert.rejects(set(admin), /restrito/);
-    await assert.rejects(set(owner, { p_templates: JSON.stringify({ ...tpl, package_reminder: null }) }), /aprovados/);
     await assert.rejects(set(owner, { p_reason: 'x' }), /justificativa/);
     const first = await set(owner);
     assert.equal(first.active, true);
@@ -105,6 +104,16 @@ test('Meta: retirada e cadastro, aceite do próprio morador, SAIR normalizado e 
     await db.sql("delete from app.meta_package_consents where tenant_id=$1 and phone='5511999990001'", [t]);
     assert.equal((await db.sql('select count(*)::int n from app.meta_package_consents where tenant_id=$1 and phone=$2', [t, '5511999990001']))[0].n, 0);
     assert.deepEqual(await route(j2), { provider: 'meta', phone_id: '123456789', template_name: 'retirada' });
+    // Modelo que deixa de estar aprovado (conferência periódica) desliga só aquele aviso; voltar a aprovar religa.
+    const sync = async (over) => (await db.service('select public.meta_channel_sync_templates($1,$2::jsonb) r', [t, JSON.stringify({ ...tpl, ...over })]))[0].r;
+    assert.equal(await sync({ package_picked_up: null }), true);
+    assert.equal(await sync({ package_picked_up: null }), false, 'sem mudança, sem auditoria');
+    assert.equal((await route(j2)).provider, 'disabled');
+    assert.equal(await sync({}), true);
+    assert.equal((await db.sql("select count(*)::int n from audit_logs where tenant_id=$1 and action='platform.meta_templates_synced'", [t]))[0].n, 2);
+    await assert.rejects(db.rpc(owner, 'meta_channel_sync_templates', { p_tenant: t, p_templates: '{}' }), /permission|permiss/i);
+    await assert.rejects(db.service('select public.meta_channel_sync_templates($1,$2::jsonb)', [t, '{"package_received":"Inválido!"}']), /inválido/);
+    assert.equal((await db.service('select count(*)::int n from public.meta_channels_for_sync()'))[0].n, 1);
     assert.equal(await db.rpc(resident, 'meta_notice_number', { p_slug: 'canal-oficial' }), null, 'sem link de autorização');
     await db.as(resident, 'update resident_contacts set notify_whatsapp=false where user_id=$1', [resident]);
     assert.equal((await route(j2)).provider, 'disabled', 'WhatsApp desligado pelo morador não recebe');

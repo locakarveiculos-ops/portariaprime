@@ -54,6 +54,45 @@ async function graph(path: string, body?: unknown): Promise<any> {
 
 const ID = /^\d{5,32}$/;
 
+/** Situação de cada modelo esperado na conta: APPROVED só se o texto bater exatamente (senão DIVERGENT). Ausente = sem entrada. */
+async function templateStatus(wabaId: string, defs: Record<MetaEvent, MetaTemplate>): Promise<Map<string, string>> {
+  const listed = await graph(`${wabaId}/message_templates?fields=name,status,language,components,category&limit=200`);
+  if (!Array.isArray(listed?.data) || listed.paging?.next) throw new HttpError(409, 'Lista incompleta de modelos. Confira a conta na Meta.');
+  const status = new Map<string, string>();
+  for (const t of listed.data) {
+    if (t?.language !== 'pt_BR') continue;
+    const expected = Object.values(defs).find(d => d.name === t.name);
+    if (!expected) continue;
+    const parts = Array.isArray(t.components) ? t.components : [];
+    const buttons = parts.find((p: any) => p.type === 'BUTTONS')?.buttons;
+    const matches = t.category === 'UTILITY' && parts.length === 3 && parts.find((p: any) => p.type === 'BODY')?.text === expected.body
+      && parts.find((p: any) => p.type === 'FOOTER')?.text === FOOTER && buttons?.length === 1
+      && buttons[0].type === 'URL' && buttons[0].url === expected.button[1] && buttons[0].text === expected.button[0];
+    status.set(t.name, t.status === 'APPROVED' && !matches ? 'DIVERGENT' : String(t.status || ''));
+  }
+  return status;
+}
+
+const approvedMap = (defs: Record<MetaEvent, MetaTemplate>, status: Map<string, string>) =>
+  Object.fromEntries(META_EVENTS.map((ev) => [ev, status.get(defs[ev].name) === 'APPROVED' ? defs[ev].name : null]));
+
+/** Servidor (tick): liga cada aviso quando a Meta aprova o modelo e desliga se ele deixar de estar aprovado. */
+export async function syncMetaTemplates(svc: SupabaseClient): Promise<{ channels: number; changed: number; errors: number }> {
+  const out = { channels: 0, changed: 0, errors: 0 };
+  const { data, error } = await svc.rpc('meta_channels_for_sync');
+  if (error) throw new Error(error.message);
+  for (const c of (data || []) as { tenant_id: string; waba_id: string; name: string; slug: string }[]) {
+    out.channels++;
+    try {
+      const defs = metaTemplates(c.name, c.slug, appUrl());
+      const { data: changed, error: se } = await svc.rpc('meta_channel_sync_templates', { p_tenant: c.tenant_id, p_templates: approvedMap(defs, await templateStatus(c.waba_id, defs)) });
+      if (se) throw new Error(se.message);
+      if (changed) out.changed++;
+    } catch { out.errors++; }
+  }
+  return out;
+}
+
 export async function metaChannel(client: SupabaseClient, tenantId: string, action: string, body: any): Promise<unknown> {
   if (action === 'status') {
     const { data, error } = await client.rpc('meta_channel_status', { p_tenant: tenantId });
@@ -94,20 +133,7 @@ export async function metaChannel(client: SupabaseClient, tenantId: string, acti
 
   // 2. Modelos: cria só os que faltam; a Meta analisa cada um.
   const defs = metaTemplates(tenant.name, tenant.slug, appUrl());
-  const listed = await graph(`${wabaId}/message_templates?fields=name,status,language,components,category&limit=200`);
-  if (!Array.isArray(listed?.data) || listed.paging?.next) throw new HttpError(409, 'Lista incompleta de modelos. Confira a conta na Meta.');
-  const status = new Map<string, string>();
-  for (const t of listed.data) {
-    if (t?.language !== 'pt_BR') continue;
-    const expected = Object.values(defs).find(d => d.name === t.name);
-    if (!expected) continue;
-    const parts = Array.isArray(t.components) ? t.components : [];
-    const buttons = parts.find((p: any) => p.type === 'BUTTONS')?.buttons;
-    const matches = t.category === 'UTILITY' && parts.length === 3 && parts.find((p: any) => p.type === 'BODY')?.text === expected.body
-      && parts.find((p: any) => p.type === 'FOOTER')?.text === FOOTER && buttons?.length === 1
-      && buttons[0].type === 'URL' && buttons[0].url === expected.button[1] && buttons[0].text === expected.button[0];
-    status.set(t.name, t.status === 'APPROVED' && !matches ? 'DIVERGENT' : String(t.status || ''));
-  }
+  const status = await templateStatus(wabaId, defs);
   for (const d of Object.values(defs)) {
     if (status.has(d.name)) continue;
     await graph(`${wabaId}/message_templates`, { name: d.name, language: 'pt_BR', category: 'UTILITY', components: [
@@ -117,7 +143,8 @@ export async function metaChannel(client: SupabaseClient, tenantId: string, acti
   }
 
   // 3. Recibos e SAIR desta conta chegam ao Portaria Prime sem mexer no endereço padrão do aplicativo da Meta.
-  if (body?.activate === true && status.get(defs.package_received.name) === 'APPROVED' && status.get(defs.package_reminder.name) === 'APPROVED') {
+  // Ativar não espera aprovação: o autoatendimento já responde e cada aviso liga quando o modelo dele for aprovado.
+  if (body?.activate === true) {
     const subscription = await graph(`${wabaId}/subscribed_apps`, { override_callback_uri: `${appUrl()}/api/webhooks/meta-whatsapp`, verify_token: env('META_WHATSAPP_VERIFY_TOKEN') });
     if (subscription?.success !== true) throw new HttpError(502, 'Assinatura de eventos não confirmada pela Meta.');
   }
@@ -126,10 +153,7 @@ export async function metaChannel(client: SupabaseClient, tenantId: string, acti
   const displayPhone = typeof phone.display_phone_number === 'string' ? phone.display_phone_number.slice(0, 32) : null;
   if (body?.activate !== true) return { prepared: true, active: false, displayPhone, templates };
 
-  const approved = Object.fromEntries(META_EVENTS.map((ev) => [ev, templates[ev].status === 'APPROVED' ? templates[ev].name : null]));
-  if (!approved.package_received || !approved.package_reminder) {
-    throw new HttpError(409, 'A Meta ainda não aprovou os modelos de chegada e de lembrete. Ative depois da aprovação.');
-  }
+  const approved = approvedMap(defs, status);
   const { data, error } = await client.rpc('platform_meta_channel_set', { p_tenant: tenantId, p_phone_id: phoneId, p_waba_id: wabaId,
     p_display_phone: displayPhone, p_templates: approved, p_consent_mode: consentMode, p_reason: reason });
   if (error) rpcError(error);

@@ -338,7 +338,7 @@ const META_EVENT_LABEL: Record<string, string> = {
   package_received: 'Chegada de encomenda', package_reminder: 'Lembrete de retirada', package_picked_up: 'Retirada confirmada',
   access_received: 'Cadastro recebido', access_approved: 'Cadastro aprovado', access_rejected: 'Cadastro não aprovado',
 };
-interface MetaStatus { active: boolean; display_phone?: string | null; activated_at?: string; events?: string[];
+interface MetaStatus { active: boolean; display_phone?: string | null; activated_at?: string; events?: string[]; consent_mode?: string;
   last7?: { reserved: number; accepted: number; delivered: number; read: number; failed: number } }
 
 /** Canal oficial (Meta): situação e resultado dos últimos 7 dias. A ativação é feita pela equipe Portaria Prime. */
@@ -362,12 +362,17 @@ export function OfficialWhatsAppCard() {
         <>
           <p className="text-sm">Número do condomínio: <strong>{st.display_phone || 'registrado na Meta'}</strong></p>
           <p className="text-sm text-muted">
-            Os avisos abaixo saem pela API oficial, sem depender de celular conectado. O morador precisa autorizar pelo WhatsApp
-            no cadastro ou em <strong>Minha conta</strong>. Responder <strong>SAIR</strong> cancela os avisos.
+            Os avisos abaixo saem pela API oficial, sem depender de celular conectado.{' '}
+            {st.consent_mode === 'explicit'
+              ? <>O morador precisa autorizar pelo WhatsApp no cadastro ou em <strong>Minha conta</strong>.</>
+              : 'Recebem os moradores com WhatsApp ligado no cadastro.'}{' '}
+            Responder <strong>SAIR</strong> cancela os avisos. Pelo mesmo número o morador consulta encomendas e QR Code com <strong>menu</strong>.
           </p>
-          <ul className="flex flex-wrap gap-2">
-            {(st.events || []).map((e) => <li key={e}><Badge tone="neutral">{META_EVENT_LABEL[e] || e}</Badge></li>)}
-          </ul>
+          {st.events?.length ? (
+            <ul className="flex flex-wrap gap-2">
+              {st.events.map((e) => <li key={e}><Badge tone="neutral">{META_EVENT_LABEL[e] || e}</Badge></li>)}
+            </ul>
+          ) : <Alert tone="info">Avisos aguardando a aprovação dos modelos pela Meta. Eles começam sozinhos assim que forem aprovados.</Alert>}
           {n && (
             <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
               {([['Enviados', n.accepted], ['Entregues', n.delivered], ['Lidos', n.read], ['Falhas', n.failed]] as const).map(([label, value]) => (

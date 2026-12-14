@@ -82,9 +82,11 @@ test('Meta: conexão do condomínio — só a plataforma, número conferido na c
   assert.equal(JSON.stringify(prep.data).includes('token-test'), false);
   assert.equal(prep.rpc.some(([fn]) => fn === 'platform_meta_channel_set'), false);
 
-  // Ativar sem chegada e lembrete aprovados: recusa e não grava.
+  // Ativar com modelos em análise: grava o canal só com os aprovados (lembrete pendente fica desligado).
   const early = await run({ approved: ['package_received'], body: { activate: true } });
-  assert.equal(early.status, 409); assert.equal(early.rpc.some(([fn]) => fn === 'platform_meta_channel_set'), false);
+  assert.equal(early.status, 200);
+  assert.deepEqual(early.rpc.find(([fn]) => fn === 'platform_meta_channel_set')[1].p_templates,
+    { package_received: 'portaria_prime_encomenda_recebida', package_reminder: null, package_picked_up: null, access_received: null, access_approved: null, access_rejected: null });
   // Ativar: só os modelos aprovados entram no canal; modo de aceite padrão é o explícito.
   const on = await run({ approved: ['package_received', 'package_reminder'], body: { activate: true } });
   assert.equal(on.status, 200);
@@ -106,4 +108,27 @@ test('Meta: challenge, HMAC, recibo e SAIR isolados pelo número comercial',()=>
  const url='https://app.test/api/webhooks/meta-whatsapp';const get=await GET(new Request(url+'?hub.mode=subscribe&hub.challenge=1234&hub.verify_token=verify-test'));assert.equal(await get.text(),'1234');
  const raw=JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:phone_id},statuses:[{id:'wamid.TESTE',status:'delivered',biz_opaque_callback_data:id}],messages:[{type:'text',from:'5511999990001',text:{body:'sair'}}]}}]}]});const sig='sha256='+createHmac('sha256','secret-test').update(raw).digest('hex');const calls=[];globalThis.fetch=async(u,i)=>{calls.push([String(u).split('/').at(-1),JSON.parse(i.body)]);return Response.json(null)};
  const post=body=>POST(new Request(url,{method:'POST',body,headers:{'x-hub-signature-256':sig}}));assert.equal((await post(raw+' ')).status,401);assert.equal(calls.length,0);assert.equal((await post(raw)).status,200);assert.deepEqual(calls,[['meta_package_receipt',{p_phone_id:phone_id,p_wamid:'wamid.TESTE',p_status:'delivered',p_job:id}],['meta_package_opt_out',{p_phone_id:phone_id,p_recipient:'5511999990001'}]]);
+}));
+
+test('Meta: conferência periódica liga só modelos aprovados com o texto exato e não para nos erros', () => withEnv(async () => {
+  Object.assign(process.env, { APP_URL: 'https://app.test' });
+  const { syncMetaTemplates, metaTemplates } = await import('../../api/_lib/meta-channel.ts');
+  const defs = metaTemplates('Cond A', 'cond-a', 'https://app.test');
+  const tpl = (d, status, body = d.body) => ({ name: d.name, language: 'pt_BR', category: 'UTILITY', status, components: [{ type: 'BODY', text: body },
+    { type: 'FOOTER', text: 'Sem atendimento humano. Para cancelar avisos, responda SAIR.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: d.button[0], url: d.button[1] }] }] });
+  const saved = [];
+  const svc = { rpc: async (fn, args) => {
+    if (fn === 'meta_channels_for_sync') return { data: [{ tenant_id: 't1', waba_id: '111111', name: 'Cond A', slug: 'cond-a' }, { tenant_id: 't2', waba_id: '222222', name: 'Cond B', slug: 'cond-b' }] };
+    saved.push([fn, args]); return { data: true };
+  } };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/222222/')) return Response.json({ error: { code: 190 } }, { status: 401 });
+    assert.match(u, /^https:\/\/graph\.facebook\.com\/v23\.0\/111111\/message_templates\?/);
+    return Response.json({ data: [tpl(defs.package_received, 'APPROVED'), tpl(defs.package_reminder, 'APPROVED', 'texto alterado'), tpl(defs.package_picked_up, 'PENDING')] });
+  };
+  assert.deepEqual(await syncMetaTemplates(svc), { channels: 2, changed: 1, errors: 1 });
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0], ['meta_channel_sync_templates', { p_tenant: 't1', p_templates: { package_received: defs.package_received.name,
+    package_reminder: null, package_picked_up: null, access_received: null, access_approved: null, access_rejected: null } }]);
 }));

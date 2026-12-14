@@ -38,7 +38,8 @@ export function TenantMetaChannel({ tenantId, canManage }: { tenantId: string; c
     } catch (e) { setError(friendly(e)); } finally { setBusy(false); }
   };
   const valid = /^\d{5,32}$/.test(form.wabaId) && /^\d{5,32}$/.test(form.phoneNumberId) && form.reason.trim().length >= 5;
-  const ready = prepared?.templates.package_received?.status === 'APPROVED' && prepared?.templates.package_reminder?.status === 'APPROVED';
+  // Basta conferir o número e os modelos (mesmo em análise): cada aviso liga sozinho quando a Meta aprovar o modelo dele.
+  const ready = !!prepared;
 
   return (
     <div className="rounded-xl border border-line p-3 space-y-2">
@@ -73,7 +74,7 @@ export function TenantMetaChannel({ tenantId, canManage }: { tenantId: string; c
             {channel.active && <Button type="button" variant="ghost" loading={busy} disabled={form.reason.trim().length < 5}
               onClick={() => { if (confirm('Desligar o WhatsApp oficial deste condomínio? Os avisos voltam para a conexão anterior.')) void run('/api/whatsapp/meta-disconnect', {}); }}>Desligar</Button>}
           </div>
-          <p className="text-xs text-muted">O token da Meta fica somente no servidor. Ativar não reenvia avisos anteriores.</p>
+          <p className="text-xs text-muted">O token da Meta fica somente no servidor. Ativar não reenvia avisos anteriores. O autoatendimento do morador começa na ativação; cada aviso começa sozinho quando a Meta aprovar o modelo dele (conferido a cada 5 minutos).</p>
         </form>
       )}
       {prepared && (

@@ -15,6 +15,7 @@ import { sendEmail, sendWhatsApp, sendWhatsAppDocument, sendWhatsAppVideo, sendP
 import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.js';
 import { createHash } from 'node:crypto';
 import { metaPackageJob } from '../_lib/meta-packages.js';
+import { syncMetaTemplates } from '../_lib/meta-channel.js';
 import { runBatches } from '../_lib/batch-worker.js';
 import { labelReader } from '../ocr/analyze-label.js';
 
@@ -111,6 +112,10 @@ async function run(request: Request) {
   // Atendimento do morador: códigos, links do QR, conversas paradas e links de senha vencidos.
   const { data: residentBot, error: rbe } = await svc.rpc('resident_bot_housekeeping');
   report.resident_bot = rbe ? { error: rbe.message } : residentBot;
+  // Canal oficial: a cada 5 min liga/desliga cada aviso conforme a aprovação do modelo na Meta.
+  if (new Date().getUTCMinutes() % 5 === 2) {
+    report.meta_templates = await syncMetaTemplates(svc).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
+  }
   // Recebimento em lote: leitura e registro fora da tela (itens que o disparo imediato não terminou).
   report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
   const { data: bh, error: bhe } = await svc.rpc('batch_housekeeping');
