@@ -2,8 +2,9 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 import {isUuid,json,safeEqual} from './http.js';
 import {optionalEnv} from './env.js';
 import {serviceClient} from './supabase.js';
+import {metaResidentBot} from './meta-resident-bot.js';
 
-/** Somente recibos e cancelamento de consentimento. Nunca responde nem dispara o bot. */
+/** Recibos, SAIR/autorização e autoatendimento do morador (só responde a quem escreveu; nunca inicia conversa). */
 export async function metaCallback(req:Request):Promise<Response> {
   if(req.method==='GET') {
     const q=new URL(req.url).searchParams, token=optionalEnv('META_WHATSAPP_VERIFY_TOKEN'), challenge=q.get('hub.challenge');
@@ -28,8 +29,13 @@ export async function metaCallback(req:Request):Promise<Response> {
       if(error)return json({error:'Persistência indisponível'},503);
     }
     for(const m of v.messages||[]){
-      if(m.type!=='text'||!/^55\d{10,11}$/.test(m.from||''))continue;
-      const command=String(m.text?.body||'').trim().toUpperCase();
+      if(!/^55\d{10,11}$/.test(m?.from||''))continue;
+      const command=m.type==='text'?String(m.text?.body||'').trim().toUpperCase():'';
+      if(!['SAIR','STOP','AUTORIZO AVISOS DE CADASTRO E ENCOMENDAS'].includes(command)){
+        // Falha do bot não pede reentrega à Meta (evita resposta repetida); o id da mensagem já impede duplicata.
+        await metaResidentBot(svc,phone,m).catch(e=>console.error('[meta-bot]',(e as Error).message));
+        continue;
+      }
       if(command==='AUTORIZO AVISOS DE CADASTRO E ENCOMENDAS' && /^\d{10}$/.test(m.timestamp)) {
         const {error}=await svc.rpc('meta_notice_opt_in',{p_phone_id:phone,p_recipient:m.from,p_at:new Date(Number(m.timestamp)*1000).toISOString()});
         if(error)return json({error:'Persistência indisponível'},503);

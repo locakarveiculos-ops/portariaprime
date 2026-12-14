@@ -98,6 +98,9 @@ test('Meta: retirada e cadastro, aceite do próprio morador, SAIR normalizado e 
 
     // Modo "registered": contato com WhatsApp ligado recebe sem mensagem de autorização; SAIR e preferência continuam valendo.
     assert.equal((await set(owner, { p_consent_mode: 'registered' })).consent_mode, 'registered');
+    assert.equal((await db.sql("select public.meta_channel_tenant('123456789') v"))[0].v, t, 'número oficial leva ao condomínio');
+    assert.equal((await db.sql("select public.meta_channel_tenant('999999999') v"))[0].v, null);
+    await assert.rejects(db.rpc(resident, 'meta_channel_tenant', { p_phone_id: '123456789' }), /permission|permiss/i);
     assert.equal((await route(j2)).provider, 'disabled', 'SAIR vale também no modo registered');
     await db.sql("delete from app.meta_package_consents where tenant_id=$1 and phone='5511999990001'", [t]);
     assert.equal((await db.sql('select count(*)::int n from app.meta_package_consents where tenant_id=$1 and phone=$2', [t, '5511999990001']))[0].n, 0);
