@@ -7,7 +7,7 @@ import { Alert, Input, Select } from '../../components/ui';
 import { ReceiptLayoutCard } from './ReceiptLayoutCard';
 import { PortalCard } from './PortalCard';
 import { AssinaturaPage } from './AssinaturaPage';
-import { BrandingCard, ChannelsCard, NotificationHealthCard, StorageCard, TotemCard, WhatsAppCard } from './config/cards';
+import { BrandingCard, ChannelsCard, NotificationHealthCard, OfficialWhatsAppCard, StorageCard, TotemCard, WhatsAppCard } from './config/cards';
 import { TeamCard } from './config/TeamCard';
 import { OrgLinkCard } from './config/OrgLinkCard';
 import { RemindersCard } from './config/RemindersCard';
@@ -46,7 +46,7 @@ export const MODULES: Mod[] = [
   { id: 'comunicacoes', title: 'Comunicações', desc: 'Canais de aviso, validade do QR e limite por unidade.', keys: 'notificacao aviso email whatsapp push canal qr validade moradores',
     allowed: settings, render: () => <><ChannelsCard /><RemindersCard /></> },
   { id: 'integracoes', title: 'Integrações e diagnóstico', desc: 'WhatsApp do condomínio, teste de envio, falhas e reenvio.', keys: 'whatsapp evolution conectar teste diagnostico falha reenviar fila',
-    allowed: (t) => settings(t) && !!t.overview?.entitlements?.feature_whatsapp, render: (t) => <><WhatsAppCard />{t.link.role === 'admin' && <NotificationHealthCard />}</> },
+    allowed: (t) => settings(t) && !!t.overview?.entitlements?.feature_whatsapp, render: (t) => <><OfficialWhatsAppCard /><WhatsAppCard />{t.link.role === 'admin' && <NotificationHealthCard />}</> },
   { id: 'comprovantes', title: 'Comprovantes', desc: 'Modelo do PDF de entrega, cores, textos e prévia.', keys: 'pdf comprovante layout rodape modelo recibo',
     allowed: settings, render: () => <ReceiptLayoutCard /> },
   { id: 'totens', title: 'Totens e dispositivos', desc: 'Pareamento, estado e revogação dos totens.', keys: 'totem tablet parear dispositivo revogar',

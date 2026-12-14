@@ -131,6 +131,10 @@ export async function demoApi<T = any>(path: string, body: any = {}): Promise<T>
     case '/api/whatsapp/test':
       if (role !== 'admin') fail('Sem permissão.');
       return { accepted: true, providerRef: 'DEMO…' } as T;
+    case '/api/whatsapp/meta-status':
+      // Demonstração: canal oficial não ativado (o card orienta como pedir a ativação).
+      if (role !== 'admin') fail('Sem permissão.');
+      return { active: false } as T;
     default:
       return fail();
   }

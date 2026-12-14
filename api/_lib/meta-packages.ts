@@ -8,7 +8,8 @@ export async function metaPackageJob(svc: SupabaseClient, job: {id:string; tenan
   const { data: route, error } = await svc.rpc('meta_package_route', args);
   if (error || !route?.provider) throw new Error('Não foi possível determinar o provedor de WhatsApp.');
   if (route.provider === 'evolution') return null;
-  if (route.provider !== 'meta' || !['package_received','package_reminder'].includes(job.event)) return {status:'disabled',error:'Aviso não autorizado no canal Meta.'};
+  // O banco decide evento, modelo aprovado, aceite e prazo; aqui só se despacha o que ele liberou.
+  if (route.provider !== 'meta') return {status:'disabled',error:'Aviso não autorizado no canal Meta.'};
   const token = optionalEnv('META_WHATSAPP_ACCESS_TOKEN'), version = optionalEnv('META_WHATSAPP_GRAPH_VERSION');
   if (!token || !/^v\d{1,2}\.\d+$/.test(version || '')) return {status:'failed',error:'Credencial ou versão da Graph API não configurada.'};
   const to = job.recipient.replace(/^\+/, '');

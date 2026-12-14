@@ -334,6 +334,59 @@ export function WhatsAppCard() {
   );
 }
 
+const META_EVENT_LABEL: Record<string, string> = {
+  package_received: 'Chegada de encomenda', package_reminder: 'Lembrete de retirada', package_picked_up: 'Retirada confirmada',
+  access_received: 'Cadastro recebido', access_approved: 'Cadastro aprovado', access_rejected: 'Cadastro não aprovado',
+};
+interface MetaStatus { active: boolean; display_phone?: string | null; activated_at?: string; events?: string[];
+  last7?: { reserved: number; accepted: number; delivered: number; read: number; failed: number } }
+
+/** Canal oficial (Meta): situação e resultado dos últimos 7 dias. A ativação é feita pela equipe Portaria Prime. */
+export function OfficialWhatsAppCard() {
+  const t = useTenant();
+  const [st, setSt] = useState<MetaStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!t.can('settings')) return;
+    api<MetaStatus>('/api/whatsapp/meta-status', { tenantId: t.tenant.id }).then(setSt, () => setFailed(true));
+  }, [t.tenant.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!t.can('settings')) return null;
+  const n = st?.last7;
+  return (
+    <Card className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">WhatsApp oficial (API da Meta)</p>
+        {st && <Badge tone={st.active ? 'success' : 'neutral'}>{st.active ? 'Ativo' : 'Não ativado'}</Badge>}
+      </div>
+      {failed ? <Alert tone="warning">Não foi possível consultar o canal oficial agora.</Alert> : !st ? <Spinner /> : st.active ? (
+        <>
+          <p className="text-sm">Número do condomínio: <strong>{st.display_phone || 'registrado na Meta'}</strong></p>
+          <p className="text-sm text-muted">
+            Os avisos abaixo saem pela API oficial, sem depender de celular conectado. O morador precisa autorizar pelo WhatsApp
+            no cadastro ou em <strong>Minha conta</strong>. Responder <strong>SAIR</strong> cancela os avisos.
+          </p>
+          <ul className="flex flex-wrap gap-2">
+            {(st.events || []).map((e) => <li key={e}><Badge tone="neutral">{META_EVENT_LABEL[e] || e}</Badge></li>)}
+          </ul>
+          {n && (
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+              {([['Enviados', n.accepted], ['Entregues', n.delivered], ['Lidos', n.read], ['Falhas', n.failed]] as const).map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-line p-2"><dt className="text-xs text-muted">{label} (7 dias)</dt><dd className="text-lg font-semibold">{value}</dd></div>
+              ))}
+            </dl>
+          )}
+          <p className="text-xs text-muted">“Entregues” e “Lidos” vêm da confirmação da própria Meta. Avisos anteriores à ativação não são reenviados.</p>
+        </>
+      ) : (
+        <p className="text-sm text-muted">
+          Com a API oficial, o condomínio usa o próprio número sem QR Code nem celular conectado. Para ativar, peça à equipe Portaria Prime:
+          é preciso um número registrado na conta do WhatsApp Business do condomínio e a aprovação dos modelos de aviso pela Meta.
+        </p>
+      )}
+    </Card>
+  );
+}
+
 /** Saúde dos avisos: worker, fila, falhas e reenvio. Destinatários mascarados. */
 export function NotificationHealthCard() {
   const t = useTenant();

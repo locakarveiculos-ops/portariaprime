@@ -1,0 +1,50 @@
+[
+  {
+    "template_name": "portaria_prime_cadastro_recebido",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "Recebemos sua solicitação de acesso ao aplicativo do Residencial Village Azaléia. A administração ainda precisa analisar o cadastro. Acompanhe o pedido pelo portal.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Acompanhar pedido","url":"https://portariaprime.com.br/c/residencial-village-azaleia/solicitar"}]
+  },
+  {
+    "template_name": "portaria_prime_cadastro_aprovado",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "A administração do Residencial Village Azaléia aprovou seu cadastro. Entre no Portaria Prime com o e-mail e a senha que você cadastrou para consultar suas encomendas.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Acessar aplicativo","url":"https://portariaprime.com.br/c/residencial-village-azaleia/inicio"}]
+  },
+  {
+    "template_name": "portaria_prime_cadastro_nao_aprovado",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "Sua solicitação de acesso ao aplicativo do Residencial Village Azaléia não foi aprovada. Confira os dados no portal. Se precisar de ajuda, procure a administração do condomínio.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Abrir portal","url":"https://portariaprime.com.br/c/residencial-village-azaleia"}]
+  },
+  {
+    "template_name": "portaria_prime_encomenda_recebida",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "Uma encomenda da sua unidade já está disponível para retirada na portaria do Residencial Village Azaléia. Abra o aplicativo, selecione a encomenda e apresente o QR Code na portaria.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Ver encomendas","url":"https://portariaprime.com.br/c/residencial-village-azaleia/inicio"}]
+  },
+  {
+    "template_name": "portaria_prime_lembrete_retirada",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "Ainda há uma encomenda da sua unidade aguardando retirada na portaria do Residencial Village Azaléia. Consulte os detalhes e o QR Code no aplicativo.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Consultar pendências","url":"https://portariaprime.com.br/c/residencial-village-azaleia/inicio"}]
+  },
+  {
+    "template_name": "portaria_prime_retirada_confirmada",
+    "language": "pt_BR",
+    "category": "UTILITY",
+    "body_text": "A portaria do Residencial Village Azaléia registrou a retirada de uma encomenda da sua unidade. Consulte o comprovante no histórico do aplicativo. Se não reconhecer a retirada, avise a administração do condomínio.",
+    "footer_text": "Sem atendimento humano. Para cancelar avisos, responda SAIR.",
+    "buttons": [{"type":"URL","text":"Consultar histórico","url":"https://portariaprime.com.br/c/residencial-village-azaleia/historico"}]
+  }
+]

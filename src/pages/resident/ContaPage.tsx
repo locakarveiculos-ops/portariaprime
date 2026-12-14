@@ -10,6 +10,7 @@ import { InstallApp } from '../../components/InstallApp';
 import { usePushDevice } from '../../components/PushToggle';
 import { Alert, Button, Field, Input, Modal, Spinner, useAction } from '../../components/ui';
 import { useResident } from './ResidentShell';
+import { MetaNoticeOptIn } from '../../components/MetaNoticeOptIn';
 
 interface Contact { id: string; unit_id: string; mine: boolean; editable: boolean; name: string; phone?: string | null; email?: string | null;
   notify_whatsapp?: boolean; notify_email?: boolean; has_whatsapp?: boolean; has_email?: boolean }
@@ -155,6 +156,7 @@ export function ContaPage() {
                 <PhoneEdit current={mine.phone || ''} onSave={(v) => savePhone(mine, v)} busy={busy} />
               </ChannelRow>
             ) : <p className="text-sm text-muted">WhatsApp não está disponível neste condomínio.</p>}
+            {p.whatsapp_available && mine.phone && mine.notify_whatsapp && <MetaNoticeOptIn slug={t.tenant.slug} />}
             {p.email_available
               ? <ChannelRow label="E-mail" value={mine.email || 'Sem e-mail'} on={!!mine.notify_email && !!mine.email} disabled={!mine.email} onToggle={() => toggle(mine, 'notify_email')} />
               : <p className="text-sm text-muted">Avisos por e-mail estão desligados pelo condomínio.</p>}

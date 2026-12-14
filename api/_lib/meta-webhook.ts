@@ -28,7 +28,14 @@ export async function metaCallback(req:Request):Promise<Response> {
       if(error)return json({error:'Persistência indisponível'},503);
     }
     for(const m of v.messages||[]){
-      if(m.type!=='text'||!['SAIR','STOP'].includes(String(m.text?.body||'').trim().toUpperCase())||!/^55\d{10,11}$/.test(m.from||''))continue;
+      if(m.type!=='text'||!/^55\d{10,11}$/.test(m.from||''))continue;
+      const command=String(m.text?.body||'').trim().toUpperCase();
+      if(command==='AUTORIZO AVISOS DE CADASTRO E ENCOMENDAS' && /^\d{10}$/.test(m.timestamp)) {
+        const {error}=await svc.rpc('meta_notice_opt_in',{p_phone_id:phone,p_recipient:m.from,p_at:new Date(Number(m.timestamp)*1000).toISOString()});
+        if(error)return json({error:'Persistência indisponível'},503);
+        continue;
+      }
+      if(!['SAIR','STOP'].includes(command))continue;
       const {error}=await svc.rpc('meta_package_opt_out',{p_phone_id:phone,p_recipient:m.from});if(error)return json({error:'Persistência indisponível'},503);
     }
   }

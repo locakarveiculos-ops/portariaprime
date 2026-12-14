@@ -12,6 +12,94 @@ test('Meta: template de utilidade, aceitação e timeout sem segundo POST',()=>w
     const r=await metaPackageJob(svc,{id,tenant_id:id,event:'package_received',recipient:'+5511999990001'});assert.equal(posts,1);assert.equal(r.status,timeout?'failed':'accepted');assert.equal(calls.includes('meta_package_accept'),!timeout);assert.equal(calls.at(-1),'package_whatsapp_slot_finish');if(timeout)assert.equal(r.permanent,true);
   }
 }));
+test('Meta: retirada e cadastro saem com o modelo que o banco liberou; sem liberação nada é enviado', () => withEnv(async () => {
+  for (const event of ['package_picked_up', 'access_received', 'access_decision']) {
+    const r2 = { provider: 'meta', phone_id, template_name: `modelo_${event}` }; let sent = null;
+    const svc = { rpc: async (name) => ({ data: ({ meta_package_route: r2, meta_package_begin: r2, package_whatsapp_slot_begin: id, consume_whatsapp: true })[name] }) };
+    globalThis.fetch = async (u, init) => { sent = JSON.parse(init.body); return Response.json({ messages: [{ id: 'wamid.OK' }] }); };
+    const r = await metaPackageJob(svc, { id, tenant_id: id, event, recipient: '+5511999990001' });
+    assert.equal(r.status, 'accepted'); assert.equal(sent.template.name, `modelo_${event}`); assert.equal(sent.to, '5511999990001');
+  }
+  let posts = 0; globalThis.fetch = async () => { posts++; return Response.json({}); };
+  const off = await metaPackageJob({ rpc: async () => ({ data: { provider: 'disabled' } }) }, { id, tenant_id: id, event: 'package_picked_up', recipient: '+5511999990001' });
+  assert.equal(off.status, 'disabled'); assert.equal(posts, 0);
+  assert.equal(await metaPackageJob({ rpc: async () => ({ data: { provider: 'evolution' } }) }, { id, tenant_id: id, event: 'package_received', recipient: '+5511999990001' }), null);
+}));
+
+test('Meta: conexão do condomínio — só a plataforma, número conferido na conta, modelos que faltam, ativação só com aprovados', () => withEnv(async () => {
+  Object.assign(process.env, { SUPABASE_ANON_KEY: 'anon', APP_URL: 'https://app.test' });
+  const T = '11111111-2222-4333-8444-555555555555', WABA = '987654321';
+  const run = async ({ caps = ['modules_manage'], approved = [], body = {}, action = 'meta-connect', numbers = [{ id: phone_id, display_phone_number: '+55 11 3000-0000' }] } = {}) => {
+    const log = { graph: [], rpc: [] };
+    const existing = [{ name: 'portaria_prime_encomenda_recebida', language: 'pt_BR', status: approved.includes('package_received') ? 'APPROVED' : 'PENDING' },
+      { name: 'portaria_prime_lembrete_retirada', language: 'pt_BR', status: approved.includes('package_reminder') ? 'APPROVED' : 'PENDING' },
+      { name: 'portaria_prime_retirada_confirmada', language: 'pt_BR', status: approved.includes('package_picked_up') ? 'APPROVED' : 'REJECTED' }];
+    const { metaTemplates } = await import('../../api/_lib/meta-channel.ts');
+    const defs = Object.values(metaTemplates('Condomínio *Teste*','cond-teste','https://app.test'));
+    for(const t of existing){const d=defs.find(d=>d.name===t.name);t.category='UTILITY';t.components=[{type:'BODY',text:d.body},{type:'FOOTER',text:'Sem atendimento humano. Para cancelar avisos, responda SAIR.'},{type:'BUTTONS',buttons:[{type:'URL',text:d.button[0],url:d.button[1]}]}]}
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url), b = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+      if (u.endsWith('/auth/v1/user')) return Response.json({ id: 'admin-1' });
+      if (u.includes('/rest/v1/rpc/')) {
+        const fn = u.split('/').pop(); log.rpc.push([fn, b]);
+        if (fn === 'platform_context') return Response.json({ role: 'owner', capabilities: caps });
+        if (fn === 'platform_tenant_detail') return Response.json({ tenant: { id: T, name: 'Condomínio *Teste*', slug: 'cond-teste' } });
+        if (fn === 'meta_channel_status') return Response.json({ active: false });
+        return Response.json({ active: fn === 'platform_meta_channel_set' });
+      }
+      if (u.startsWith('https://graph.facebook.com/v23.0/')) {
+        assert.equal(init.headers.Authorization, 'Bearer token-test');
+        const path = u.slice('https://graph.facebook.com/v23.0/'.length); log.graph.push([init.method || 'GET', path.split('?')[0], b]);
+        if (path.startsWith(`${WABA}/phone_numbers`)) return Response.json({ data: numbers });
+        if (path.startsWith(`${WABA}/message_templates`) && !b) return Response.json({ data: existing });
+        return Response.json({ success: true, id: '1' });
+      }
+      throw new Error(`Chamada inesperada: ${u}`);
+    };
+    const { POST: whatsappApi } = await import('../../api/whatsapp/[action].ts');
+    const res = await whatsappApi(new Request(`https://app.test/api/whatsapp/${action}`, { method: 'POST', headers: { authorization: 'Bearer jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ tenantId: T, wabaId: WABA, phoneNumberId: phone_id, reason: 'Ativação do canal', ...body }) }));
+    return { status: res.status, data: await res.json(), ...log };
+  };
+
+  // Síndico (sem papel na plataforma) não aciona a Meta nem grava nada.
+  const denied = await run({ caps: [] });
+  assert.equal(denied.status, 403); assert.equal(denied.graph.length, 0);
+  assert.equal(denied.rpc.some(([fn]) => fn.startsWith('platform_meta_channel')), false);
+  assert.equal((await run({ body: { reason: 'x' } })).status, 400);
+  // Número que não está nesta conta: para antes de criar modelos.
+  const wrong = await run({ numbers: [{ id: '555000111' }] });
+  assert.equal(wrong.status, 409); assert.equal(wrong.graph.some(([m]) => m === 'POST'), false);
+
+  // Preparar: cria só os três modelos que faltam (texto fixo, com nome do condomínio sem marcação) e aponta os eventos.
+  const prep = await run();
+  assert.equal(prep.status, 200); assert.equal(prep.data.active, false);
+  const created = prep.graph.filter(([m, p]) => m === 'POST' && p === `${WABA}/message_templates`).map(([, , b]) => b);
+  assert.deepEqual(created.map((b) => b.name).sort(), ['portaria_prime_cadastro_aprovado', 'portaria_prime_cadastro_nao_aprovado', 'portaria_prime_cadastro_recebido']);
+  for (const b of created) { assert.equal(b.category, 'UTILITY'); assert.equal(b.language, 'pt_BR'); assert.equal(/[{}*]/.test(b.components[0].text), false); assert.match(b.components[0].text, /Condomínio Teste/); assert.match(b.components[2].buttons[0].url, /^https:\/\/app\.test\/c\/cond-teste/); }
+  assert.equal(prep.graph.some(([,p])=>p.endsWith('/subscribed_apps')),false);
+  assert.equal(prep.data.templates.package_picked_up.status, 'REJECTED');
+  assert.equal(JSON.stringify(prep.data).includes('token-test'), false);
+  assert.equal(prep.rpc.some(([fn]) => fn === 'platform_meta_channel_set'), false);
+
+  // Ativar sem chegada e lembrete aprovados: recusa e não grava.
+  const early = await run({ approved: ['package_received'], body: { activate: true } });
+  assert.equal(early.status, 409); assert.equal(early.rpc.some(([fn]) => fn === 'platform_meta_channel_set'), false);
+  // Ativar: só os modelos aprovados entram no canal; modo de aceite padrão é o explícito.
+  const on = await run({ approved: ['package_received', 'package_reminder'], body: { activate: true } });
+  assert.equal(on.status, 200);
+  assert.deepEqual(on.graph.find(([,p])=>p.endsWith('/subscribed_apps'))[2],{override_callback_uri:'https://app.test/api/webhooks/meta-whatsapp',verify_token:'verify-test'});
+  const saved = on.rpc.find(([fn]) => fn === 'platform_meta_channel_set')[1];
+  assert.deepEqual(saved.p_templates, { package_received: 'portaria_prime_encomenda_recebida', package_reminder: 'portaria_prime_lembrete_retirada', package_picked_up: null, access_received: null, access_approved: null, access_rejected: null });
+  assert.equal(saved.p_consent_mode, 'explicit'); assert.equal(saved.p_phone_id, phone_id); assert.equal(saved.p_waba_id, WABA);
+
+  // Situação para o síndico: uma RPC, nenhuma chamada à Meta. Desligar: só RPC auditada.
+  const st = await run({ caps: [], action: 'meta-status' });
+  assert.equal(st.status, 200); assert.equal(st.graph.length, 0); assert.deepEqual(st.rpc.map(([fn]) => fn), ['meta_channel_status']);
+  const offc = await run({ action: 'meta-disconnect' });
+  assert.equal(offc.status, 200); assert.equal(offc.graph.length, 0); assert.equal(offc.rpc.at(-1)[0], 'platform_meta_channel_remove');
+}));
+
 test('Meta: challenge, HMAC, recibo e SAIR isolados pelo número comercial',()=>withEnv(async()=>{
  const url='https://app.test/api/webhooks/meta-whatsapp';const get=await GET(new Request(url+'?hub.mode=subscribe&hub.challenge=1234&hub.verify_token=verify-test'));assert.equal(await get.text(),'1234');
  const raw=JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:phone_id},statuses:[{id:'wamid.TESTE',status:'delivered',biz_opaque_callback_data:id}],messages:[{type:'text',from:'5511999990001',text:{body:'sair'}}]}}]}]});const sig='sha256='+createHmac('sha256','secret-test').update(raw).digest('hex');const calls=[];globalThis.fetch=async(u,i)=>{calls.push([String(u).split('/').at(-1),JSON.parse(i.body)]);return Response.json(null)};

@@ -12,6 +12,7 @@ import { requireUser, serviceClient, rpcError } from '../_lib/supabase.js';
 import { env } from '../_lib/env.js';
 import { sendWhatsApp } from '../_lib/channels.js';
 import { ensureChatHook, whatsappChat } from '../_lib/whatsapp-chat.js';
+import { metaChannel } from '../_lib/meta-channel.js';
 
 function findQr(obj: any, depth = 0): string | null {
   if (!obj || depth > 4 || typeof obj !== 'object') return null;
@@ -66,6 +67,8 @@ export const POST = handler(async (request) => {
     throw new HttpError(410, 'O WhatsApp do condomínio agora é conectado só em Configurações › WhatsApp.');
   }
   if (action?.startsWith('chat-')) return whatsappChat(client, tenantId, action.slice(5), body);
+  // Canal oficial (Meta): situação para o síndico; conexão e desligamento só pela plataforma.
+  if (action?.startsWith('meta-')) return json(await metaChannel(client, tenantId, action.slice(5), body));
 
   if (action === 'test') {
     const digits = typeof phone === 'string' ? phone.replace(/\D/g, '') : '';

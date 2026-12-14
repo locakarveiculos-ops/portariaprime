@@ -7,6 +7,7 @@ import { useSession } from '../lib/session';
 import { applyTheme, publicLogoUrl } from '../lib/theme';
 import { Alert, Button, Field, Input, Select, Spinner } from '../components/ui';
 import { InstallApp } from '../components/InstallApp';
+import { MetaNoticeOptIn } from '../components/MetaNoticeOptIn';
 import { DEFAULT_UNIT_LABELS } from '../lib/format';
 import { BLOCK_PARAM, PASSWORD_MIN, RELATIONS, blocksOf, Errors, fullName, maskPhone, normEmail, OTHER, phoneE164, SignupForm, UnitOpt, unitsOf, unitValue, validate } from '../lib/resident-signup';
 
@@ -303,6 +304,7 @@ export function ResidentSignupPage({ slug }: { slug: string }) {
   if (sent) return (
     <PortalShell portal={portal}><div className="max-w-md space-y-3">
       <h2 className="text-2xl font-semibold">Cadastro recebido com sucesso!</h2>
+      <MetaNoticeOptIn slug={slug} />
       <Alert tone="success">Falta só confirmar seu e-mail: enviamos um link para <strong>{sent}</strong>. Depois de confirmar, seu cadastro segue para a administração do {portal.name} — sem preencher nada de novo.</Alert>
       <p className="text-sm text-muted">Não chegou? Verifique o spam ou aguarde alguns minutos.</p>
       <InstallApp title="Acompanhe pelo app" intro={<>Instale o aplicativo do {portal.name} agora: depois de confirmar o e-mail, é só abrir pelo ícone para acompanhar o cadastro e as encomendas.</>} />
@@ -361,6 +363,7 @@ export function RequestAccessPage({ slug }: { slug: string }) {
   if (req?.status === 'pending') return (
     <PortalShell portal={portal}><div className="max-w-md space-y-4">
       <h2 className="text-2xl font-semibold">Cadastro recebido com sucesso!</h2>
+      <MetaNoticeOptIn slug={slug} />
       <p className="text-sm">Seu cadastro no <strong>{portal.name}</strong> foi enviado para a administração. Assim que for aprovado, você recebe um aviso e entra com seu e-mail e senha.</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm rounded-xl bg-surface-2 p-3">
         <dt className="text-muted">Situação</dt><dd className="font-medium">Aguardando aprovação</dd>
