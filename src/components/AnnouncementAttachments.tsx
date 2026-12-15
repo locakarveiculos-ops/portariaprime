@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileSpreadsheet, FileText, Film, Image as ImageIcon, Presentation } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -26,7 +26,11 @@ export function AnnouncementAttachments({ files }: { files: Attachment[] }) {
   const [view, setView] = useState<{ file: Attachment; url: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const host = useRef<HTMLDivElement>(null);
   if (!files?.length) return null;
+  // Dentro do pop-up de comunicado (<dialog> aberto com showModal, que fica na camada do topo e deixa o resto da página
+  // inerte), o visualizador precisa nascer dentro do próprio <dialog>; no body ele ficaria por baixo e sem toque.
+  const target = (host.current?.closest('dialog[open]') as HTMLElement | null) || document.body;
   const kiosk = isKioskApp();
   const open = async (f: Attachment) => {
     setBusy(f.path); setError(null);
@@ -42,7 +46,7 @@ export function AnnouncementAttachments({ files }: { files: Attachment[] }) {
     } catch (e: any) { setError(e.message); } finally { setBusy(null); }
   };
   return (
-    <div className="space-y-2">
+    <div ref={host} className="space-y-2">
       <ul className="space-y-2" aria-label="Anexos do comunicado">
         {files.map((f) => { const I = ICON[f.kind] || FileText; const inline = f.kind === 'image' || f.kind === 'pdf' || f.kind === 'video'; return (
           <li key={f.path}>
@@ -66,7 +70,7 @@ export function AnnouncementAttachments({ files }: { files: Attachment[] }) {
             : view.file.kind === 'image'
             ? <img src={view.url} alt={view.file.name} className="block w-full max-h-[70dvh] object-contain" />
             : <iframe src={view.url} title={view.file.name} className="w-full h-[70dvh] rounded-lg border border-line bg-white" />}
-        </Modal>, document.body)}
+        </Modal>, target)}
     </div>
   );
 }
