@@ -31,6 +31,34 @@ test('OCR: modelo principal, reserva para erro/JSON inválido e falha explícita
   await assert.rejects(readLabel(ai, 'image/png', 'AAAA'), /indisponível/);
 });
 
+test('OCR: separa bloco com espaço e apartamento antes do bloco sem adivinhar dígitos', () => {
+  const pair = (d) => { const r = normalizeLabel(d); return [r.block, r.unit]; };
+  assert.deepEqual(pair({ block: 'Bloco 18 C', unit: 'AP 45' }), ['18C', '45']);
+  assert.deepEqual(pair({ block: 'BL 09 a', unit: 'Ap. 07' }), ['09A', '07']);
+  assert.deepEqual(pair({ unit: 'Apto 45 BL 18 C' }), ['18C', '45']);
+  assert.deepEqual(pair({ complement: 'AP 32, Torre 3B' }), ['3B', '32']);
+  assert.deepEqual(pair({ unit: '45 BL 18C' }), ['18C', '45']);
+  assert.deepEqual(pair({ unit: 'AP 1845' }), [null, '1845']);
+  assert.deepEqual(pair({ block: 'X', unit: '45', complement: 'Apto 45 BL 18C' }), ['X', '45']);
+  assert.deepEqual(pair({ block: 'Rua das Flores', unit: 'Casa 12' }), ['Rua das Flores', '12']);
+});
+
+test('OCR da portaria: só a releitura manual prioriza o modelo reserva; erro ainda permite contingência', async () => {
+  const calls = [];
+  const ai = { models: { generateContent: async ({ model }) => {
+    calls.push(model);
+    if (calls.length === 3) throw new Error('reserva indisponível');
+    return { text: JSON.stringify({ recipientName: 'Ana Exemplo', confidence: 95 }) };
+  } } };
+  await readLabel(ai, 'image/jpeg', 'AAAA');
+  assert.equal(calls.length, 1, 'sem segunda chamada automática para leitura parcial');
+  await readLabel(ai, 'image/jpeg', 'AAAA', { retry: true });
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0], calls[1]);
+  await readLabel(ai, 'image/jpeg', 'AAAA', { retry: true });
+  assert.deepEqual(calls.slice(2), [calls[1], calls[0]]);
+});
+
 test('OCR: códigos de triagem não viram unidade/bloco; campos separados e saneados', () => {
   const r = normalizeLabel({
     carrier: 'Mercado Livre', recipientName: ' Jefferson Gomes dos Santos ', senderName: 'Loja Exemplo',

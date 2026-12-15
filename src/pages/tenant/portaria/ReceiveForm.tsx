@@ -144,23 +144,38 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
 
   // A primeira foto é a etiqueta: identifica a foto (dedupe no servidor) e alimenta o OCR.
   const firstId = photos[0]?.id;
+  const ocrVersion = useRef(0);
   useEffect(() => {
-    setOcr(null); setOcrMsg(null);
-    // Leitura automática logo após a foto (plano com OCR); operador ainda confere tudo.
+    // Quando a etiqueta muda, retire somente as sugestões antigas que o porteiro não editou.
+    if (ocr) {
+      if (ocr.recipientName && recipient === ocr.recipientName) setRecipient('');
+      if (ocr.trackingCode && tracking === ocr.trackingCode) setTracking(preregistered?.tracking_code || '');
+      if (unitId && unitId === ocr.match?.unit_id) {
+        setUnitId(preregistered?.unit_id || null); setUnitQuery('');
+      } else if (!unitId && unitQuery === [ocr.block, ocr.unit].filter(Boolean).join(' ')) setUnitQuery('');
+    }
+    setOcr(null); setOcrMsg(null); setOcrConfirm(false); setOcrBusy(false);
     if (photos[0] && ocrEnabled && !saved) void runOcr(photos[0].blob);
+    return () => { ocrVersion.current++; };
   }, [firstId]); // eslint-disable-line react-hooks/exhaustive-deps
   const updatePhoto = (id: string, p: Partial<GalleryPhoto>) => setPhotos((all) => all.map((x) => (x.id === id ? { ...x, ...p } : x)));
 
-  const runOcr = async (img: Blob | null = photo) => {
+  const runOcr = async (img: Blob | null = photo, retry = false) => {
     if (!img) return;
+    const version = ++ocrVersion.current;
     setOcrBusy(true);
     setOcrMsg(null);
     try {
-      const r = await api<Ocr>('/api/ocr/analyze-label', { tenantId: t.tenant.id, imageBase64: await blobToDataUrl(img) });
+      const imageBase64 = await blobToDataUrl(img);
+      if (version !== ocrVersion.current) return;
+      const r = await api<Ocr>('/api/ocr/analyze-label', { tenantId: t.tenant.id, imageBase64, retry });
+      if (version !== ocrVersion.current) return;
       setOcr(r);
       if (r.carrier) setCarrier(CARRIERS.includes(r.carrier) ? r.carrier : 'Outra');
       if (r.trackingCode) setTracking(r.trackingCode);
+      else if (retry && tracking === ocr?.trackingCode) setTracking(preregistered?.tracking_code || '');
       if (r.recipientName) setRecipient(r.recipientName);
+      else if (retry && recipient === ocr?.recipientName) setRecipient('');
       // Unidade só vem pré-selecionada quando o servidor encontrou morador ativo; demais casos exigem escolha humana.
       const hit = r.match?.unit_id ? units.find((u) => u.id === r.match!.unit_id) : null;
       if (hit && (r.match!.status === 'matched' || r.match!.status === 'name_only')) {
@@ -168,12 +183,14 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       } else {
         setUnitId(null); setUnitQuery([r.block, r.unit].filter(Boolean).join(' '));
       }
-      setOcrMsg(r.confidence < 70 ? 'Leitura com baixa confiança: confira todos os campos com atenção.' : 'Sugestão preenchida. Confira antes de salvar.');
+      setOcrMsg(!r.unit || !r.recipientName || !r.match
+        ? 'Leitura parcial. Confira os campos ou use “Ler etiqueta de novo” para tentar com o modelo reserva.'
+        : r.confidence < 70 ? 'Leitura com baixa confiança: confira todos os campos com atenção.' : 'Sugestão preenchida. Confira antes de salvar.');
       setOcrConfirm(true);
     } catch (e: any) {
-      setOcrMsg(e.message);
+      if (version === ocrVersion.current) setOcrMsg(e.message);
     } finally {
-      setOcrBusy(false);
+      if (version === ocrVersion.current) setOcrBusy(false);
     }
   };
 
@@ -279,7 +296,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
               onRetry={savedPackage.current ? save : undefined} />
             {!saved && !busy && photos.length < 8 && <DemoLabelSample onPick={async (b) => setPhotos([...photos, await preparePhoto(b)])} />}
             {photo && ocrEnabled && (
-              <Button type="button" variant="secondary" onClick={() => runOcr()} loading={ocrBusy}><ScanText className="w-4 h-4" /> {ocr ? 'Ler etiqueta de novo' : 'Ler etiqueta automaticamente'}</Button>
+              <Button type="button" variant="secondary" onClick={() => runOcr(photo, true)} loading={ocrBusy}><ScanText className="w-4 h-4" /> {ocr ? 'Ler etiqueta de novo' : 'Ler etiqueta automaticamente'}</Button>
             )}
             {ocrMsg && <Alert tone={ocr && ocr.confidence >= 70 ? 'info' : 'warning'}>{ocrMsg}</Alert>}
             {ocr?.match && <Alert tone={ocr.match.status === 'matched' ? 'success' : 'warning'}>{MATCH_TEXT[ocr.match.status]}</Alert>}
@@ -414,7 +431,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
 function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
   ocr: Ocr; unit: UnitRow | undefined; labels: ReturnType<typeof useUnitLabels>; onConfirm: () => void; onEdit: () => void;
 }) {
-  const linked = ocr.match?.status === 'matched' || ocr.match?.status === 'name_only'
+  const linked = ocr.match?.status === 'matched'
     ? ocr.match.people?.find((p) => p.unit_id === ocr.match!.unit_id)?.name || ocr.recipientName : null;
   const row = (k: string, v: string | null | undefined) => (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-line py-2">
@@ -430,7 +447,9 @@ function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
           {row(labels.number, unit?.label ?? ocr.unit)}
           {row('Destinatário lido', ocr.recipientName)}
         </dl>
-        {linked
+        {ocr.match?.status === 'name_only' && unit
+          ? <Alert tone="warning">Unidade sugerida pelo nome, não confirmada pela foto. Confira a etiqueta antes de registrar.</Alert>
+          : linked
           ? <p className="rounded-xl border-2 border-success p-3 text-lg font-semibold text-success">✔ Morador vinculado na unidade: {linked}</p>
           : <p className="rounded-xl border-2 border-warning bg-warning-bg p-3 text-lg font-semibold text-warning" role="alert">⚠ Morador não identificado na unidade. Confira antes de registrar.</p>}
         <div className="grid grid-cols-2 gap-3">

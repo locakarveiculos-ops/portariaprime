@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import jsQR from 'jsqr';
 import { Camera, X, AlertTriangle } from 'lucide-react';
 import { sound } from '../utils/audio';
+import { decodeQrFrame } from '../lib/qrScan';
 
 interface QrCodeScannerProps {
   onDecode: (text: string) => void;
@@ -18,6 +18,7 @@ export const QrCodeScanner: React.FC<QrCodeScannerProps> = ({ onDecode, onClose 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastDecodedRef = useRef<{ text: string; at: number } | null>(null);
+  const frameRef = useRef(0);
 
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
 
@@ -31,18 +32,18 @@ export const QrCodeScanner: React.FC<QrCodeScannerProps> = ({ onDecode, onClose 
         canvas.height = video.videoHeight;
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const result = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'dontInvert'
-        });
+        // Duas polaridades, primeiro sem filtro e depois com contraste ajustado à tela do morador.
+        const pass = frameRef.current++ % 4;
+        const text = decodeQrFrame(imageData, pass % 2 === 1, pass >= 2);
 
-        if (result?.data) {
+        if (text) {
           // Evita disparar o mesmo QR várias vezes seguidas enquanto a câmera continua ligada
           const now = Date.now();
           const last = lastDecodedRef.current;
-          if (!last || last.text !== result.data || now - last.at > 3000) {
-            lastDecodedRef.current = { text: result.data, at: now };
+          if (!last || last.text !== text || now - last.at > 3000) {
+            lastDecodedRef.current = { text, at: now };
             sound.playScanBeep();
-            onDecode(result.data);
+            onDecode(text);
           }
         }
       }

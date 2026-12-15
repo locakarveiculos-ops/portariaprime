@@ -45,9 +45,11 @@ Campo ilegível ou ausente = null; não invente. confidence de 0 a 100, honesta.
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
-export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string) {
+export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string, { retry = false } = {}) {
   const models = [optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon', optionalEnv('GEMINI_OCR_FALLBACK_MODEL') || 'gemini-2.5-flash']
     .filter((v, i, a) => a.indexOf(v) === i);
+  // O botão de releitura prioriza o outro modelo sem duplicar chamadas em toda etiqueta incompleta.
+  if (retry) models.reverse();
   for (const model of models) {
     try {
       const r = await ai.models.generateContent({
@@ -85,6 +87,14 @@ export function normalizeLabel(d: any) {
   let block = str(d.block, 30);
   const combo = COMBO.exec(unit || '') || COMBO.exec(block || '') || (!unit && !block ? COMBO.exec(str(d.complement, 60) || '') : null);
   if (combo) { block = combo[1].trim(); unit = combo[2]; }
+  // Ordem inversa: só separar com marcador explícito do bloco. Nunca fatiar um número corrido.
+  if (!block) {
+    const reversed = /^(?:(?:apartamento|apto|apt|ap)\.?\s*)?(\d{1,5}[a-z]?)[\s,/-]+(?:bloco|bl|torre|tr)\.?\s*([a-z]|\d{1,5}(?:\s*[a-z])?)$/i
+      .exec(unit || str(d.complement, 60) || '');
+    if (reversed) { unit = reversed[1]; block = reversed[2]; }
+  }
+  const spaced = /^(?:(?:bloco|bl|torre|tr)\.?\s*)?(\d{1,5})\s+([a-z])$/i.exec(block || '');
+  if (spaced) block = spaced[1] + spaced[2].toUpperCase();
   if (unit && (ROUTE_CODE.test(unit) || /^[A-Z]$/i.test(unit))) { alerts.push(`“${unit}” parece código de triagem, não unidade.`); unit = null; }
   if (block && ROUTE_CODE.test(block)) { alerts.push(`“${block}” parece código de triagem, não bloco.`); block = null; }
   unit = strip(unit, NUMBER);
@@ -181,7 +191,7 @@ export const POST = handler(async (request) => {
   }
 
   try {
-    const label = normalizeLabel(await readLabel(ai, m[1], m[2]));
+    const label = normalizeLabel(await readLabel(ai, m[1], m[2], { retry: body.retry === true }));
     // Correspondência no servidor, com a sessão do operador (RLS/is_staff). Cadastros não vão para a IA.
     const { data: match, error: me } = await client.rpc('match_recipient', {
       p_tenant: body.tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit,
