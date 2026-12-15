@@ -109,8 +109,12 @@ test('Meta: retirada e cadastro, aceite do próprio morador, SAIR normalizado e 
     assert.equal(await sync({ package_picked_up: null }), true);
     assert.equal(await sync({ package_picked_up: null }), false, 'sem mudança, sem auditoria');
     assert.equal((await route(j2)).provider, 'disabled');
+    // Chegada/lembrete sem modelo aprovado: volta para a Evolution do condomínio (que aplica as próprias regras).
+    assert.equal(await sync({ package_received: null, package_picked_up: null }), true);
+    assert.equal((await route(j1)).provider, 'evolution');
+    assert.equal((await route(j2)).provider, 'disabled', 'retirada sem modelo não cai na Evolution');
     assert.equal(await sync({}), true);
-    assert.equal((await db.sql("select count(*)::int n from audit_logs where tenant_id=$1 and action='platform.meta_templates_synced'", [t]))[0].n, 2);
+    assert.equal((await db.sql("select count(*)::int n from audit_logs where tenant_id=$1 and action='platform.meta_templates_synced'", [t]))[0].n, 3);
     await assert.rejects(db.rpc(owner, 'meta_channel_sync_templates', { p_tenant: t, p_templates: '{}' }), /permission|permiss/i);
     await assert.rejects(db.service('select public.meta_channel_sync_templates($1,$2::jsonb)', [t, '{"package_received":"Inválido!"}']), /inválido/);
     assert.equal((await db.service('select count(*)::int n from public.meta_channels_for_sync()'))[0].n, 1);
