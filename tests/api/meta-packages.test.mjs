@@ -34,8 +34,8 @@ test('Meta: conexão do condomínio — só a plataforma, número conferido na c
     const existing = [{ name: 'portaria_prime_encomenda_recebida', language: 'pt_BR', status: approved.includes('package_received') ? 'APPROVED' : 'PENDING' },
       { name: 'portaria_prime_lembrete_retirada', language: 'pt_BR', status: approved.includes('package_reminder') ? 'APPROVED' : 'PENDING' },
       { name: 'portaria_prime_retirada_confirmada', language: 'pt_BR', status: approved.includes('package_picked_up') ? 'APPROVED' : 'REJECTED' }];
-    const { metaTemplates } = await import('../../api/_lib/meta-channel.ts');
-    const defs = Object.values(metaTemplates('Condomínio *Teste*','cond-teste','https://app.test'));
+    const { legacyMetaTemplates } = await import('../../api/_lib/meta-channel.ts');
+    const defs = Object.values(legacyMetaTemplates('Condomínio *Teste*','cond-teste','https://app.test'));
     for(const t of existing){const d=defs.find(d=>d.name===t.name);t.category='UTILITY';t.components=[{type:'BODY',text:d.body},{type:'FOOTER',text:'Sem atendimento humano. Para cancelar avisos, responda SAIR.'},{type:'BUTTONS',buttons:[{type:'URL',text:d.button[0],url:d.button[1]}]}]}
     globalThis.fetch = async (url, init = {}) => {
       const u = String(url), b = typeof init.body === 'string' ? JSON.parse(init.body) : null;
@@ -75,10 +75,13 @@ test('Meta: conexão do condomínio — só a plataforma, número conferido na c
   const prep = await run();
   assert.equal(prep.status, 200); assert.equal(prep.data.active, false);
   const created = prep.graph.filter(([m, p]) => m === 'POST' && p === `${WABA}/message_templates`).map(([, , b]) => b);
-  assert.deepEqual(created.map((b) => b.name).sort(), ['portaria_prime_cadastro_aprovado', 'portaria_prime_cadastro_nao_aprovado', 'portaria_prime_cadastro_recebido']);
-  for (const b of created) { assert.equal(b.category, 'UTILITY'); assert.equal(b.language, 'pt_BR'); assert.equal(/[{}*]/.test(b.components[0].text), false); assert.match(b.components[0].text, /Condomínio Teste/); assert.match(b.components[2].buttons[0].url, /^https:\/\/app\.test\/c\/cond-teste/); }
+  // Versão 2 (com topo) criada para os 6 avisos; a versão 1 existente não é recriada.
+  assert.deepEqual(created.map((b) => b.name).sort(), ['portaria_prime_cadastro_aprovado_v2', 'portaria_prime_cadastro_nao_aprovado_v2', 'portaria_prime_cadastro_recebido_v2',
+    'portaria_prime_encomenda_recebida_v2', 'portaria_prime_lembrete_retirada_v2', 'portaria_prime_retirada_confirmada_v2']);
+  for (const b of created) { assert.equal(b.category, 'UTILITY'); assert.equal(b.language, 'pt_BR'); assert.deepEqual(b.components[0], { type: 'HEADER', format: 'TEXT', text: 'Condomínio Teste' });
+    assert.equal(/[{}]/.test(b.components[1].text), false); assert.match(b.components[3].buttons[0].url, /^https:\/\/app\.test\/c\/cond-teste/); }
   assert.equal(prep.graph.some(([,p])=>p.endsWith('/subscribed_apps')),false);
-  assert.equal(prep.data.templates.package_picked_up.status, 'REJECTED');
+  assert.equal(prep.data.templates.package_picked_up.status, 'PENDING');
   assert.equal(JSON.stringify(prep.data).includes('token-test'), false);
   assert.equal(prep.rpc.some(([fn]) => fn === 'platform_meta_channel_set'), false);
 
@@ -112,9 +115,10 @@ test('Meta: challenge, HMAC, recibo e SAIR isolados pelo número comercial',()=>
 
 test('Meta: conferência periódica liga só modelos aprovados com o texto exato e não para nos erros', () => withEnv(async () => {
   Object.assign(process.env, { APP_URL: 'https://app.test' });
-  const { syncMetaTemplates, metaTemplates } = await import('../../api/_lib/meta-channel.ts');
-  const defs = metaTemplates('Cond A', 'cond-a', 'https://app.test');
-  const tpl = (d, status, body = d.body) => ({ name: d.name, language: 'pt_BR', category: 'UTILITY', status, components: [{ type: 'BODY', text: body },
+  const { syncMetaTemplates, legacyMetaTemplates, metaTemplates } = await import('../../api/_lib/meta-channel.ts');
+  const defs = legacyMetaTemplates('Cond A', 'cond-a', 'https://app.test'), v2 = metaTemplates('Cond A', 'cond-a', 'https://app.test');
+  const tpl = (d, status, body = d.body) => ({ name: d.name, language: 'pt_BR', category: 'UTILITY', status,
+    components: [...(d.header ? [{ type: 'HEADER', format: 'TEXT', text: d.header }] : []), { type: 'BODY', text: body },
     { type: 'FOOTER', text: 'Sem atendimento humano. Para cancelar avisos, responda SAIR.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: d.button[0], url: d.button[1] }] }] });
   const saved = [];
   const svc = { rpc: async (fn, args) => {
@@ -125,12 +129,14 @@ test('Meta: conferência periódica liga só modelos aprovados com o texto exato
     const u = String(url);
     if (u.includes('/222222/')) return Response.json({ error: { code: 190 } }, { status: 401 });
     assert.match(u, /^https:\/\/graph\.facebook\.com\/v23\.0\/111111\/message_templates\?/);
-    return Response.json({ data: [tpl(defs.package_received, 'APPROVED'), tpl(defs.package_reminder, 'APPROVED', 'texto alterado'), tpl(defs.package_picked_up, 'PENDING')] });
+    // v1 de chegada aprovada (v2 pendente) · lembrete com texto divergente · cadastro: v2 aprovada vence a v1.
+    return Response.json({ data: [tpl(defs.package_received, 'APPROVED'), tpl(defs.package_reminder, 'APPROVED', 'texto alterado'), tpl(defs.package_picked_up, 'PENDING'),
+      tpl(v2.package_received, 'PENDING'), tpl(defs.access_received, 'APPROVED'), tpl(v2.access_received, 'APPROVED')] });
   };
   assert.deepEqual(await syncMetaTemplates(svc), { channels: 2, changed: 1, errors: 1 });
   assert.equal(saved.length, 1);
   assert.deepEqual(saved[0], ['meta_channel_sync_templates', { p_tenant: 't1', p_templates: { package_received: defs.package_received.name,
-    package_reminder: null, package_picked_up: null, access_received: null, access_approved: null, access_rejected: null } }]);
+    package_reminder: null, package_picked_up: null, access_received: v2.access_received.name, access_approved: null, access_rejected: null } }]);
 }));
 
 test('Meta: recibo de falha grava só código e título do motivo (sem a mensagem detalhada)', () => withEnv(async () => {
