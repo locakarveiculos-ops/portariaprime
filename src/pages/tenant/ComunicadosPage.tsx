@@ -13,7 +13,7 @@ import { ACCEPT, MAX_FILES, checkFile, safeName, sizeText, type FileKind } from 
 
 /**
  * Comunicados do síndico pelo app (não usa WhatsApp nem e-mail).
- * Destino: todos os moradores, blocos ou unidades. Até 5 anexos (PDF, Office, texto, CSV, imagens) de 20 MB;
+ * Destino: todos os moradores, blocos ou unidades. Até 5 anexos (PDF, Office, texto, CSV, imagens até 20 MB; vídeo até 50 MB);
  * imagens são reduzidas no aparelho (sem localização), os demais vão como estão.
  * O morador recebe no sino / Notificações do app e um push no celular (se ativou as notificações).
  */
@@ -113,7 +113,7 @@ export function ComunicadosPage() {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">Anexos (opcional)</p>
-          <p className="text-xs text-muted">Até {MAX_FILES} arquivos de 20 MB: PDF, Word, Excel, PowerPoint, texto, CSV ou imagem.</p>
+          <p className="text-xs text-muted">Até {MAX_FILES} arquivos: PDF, Word, Excel, PowerPoint, texto, CSV ou imagem (até 20 MB) e vídeo MP4, MOV ou WebM (até 50 MB).</p>
           {files.length > 0 && (
             <ul className="space-y-2" aria-label="Anexos escolhidos">
               {files.map((f) => (

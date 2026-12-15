@@ -22,3 +22,16 @@ test('nome exibido: sem caminho nem caracteres proibidos, extensão preservada',
   const long = safeName(`${'a'.repeat(200)}.docx`);
   assert.equal(long.length, 120); assert.equal(extOf(long), 'docx');
 });
+
+test('vídeo: MP4, MOV e WebM até 50 MB; demais tipos continuam até 20 MB', async () => {
+  const { MAX_VIDEO_BYTES } = await import('../src/lib/announcement-files.ts');
+  const ok = (name, type, size = 1000) => checkFile({ name, type, size });
+  assert.equal(ok('Aviso.mp4', 'video/mp4').kind, 'video');
+  assert.equal(ok('IMG_0001.MOV', '').mime, 'video/quicktime', 'iPhone sem tipo: usa a extensão');
+  assert.equal(ok('clip.webm', 'video/webm').kind, 'video');
+  assert.equal(ok('grande.mp4', 'video/mp4', MAX_VIDEO_BYTES).ok, true);
+  assert.match(ok('grande.mp4', 'video/mp4', MAX_VIDEO_BYTES + 1).error, /50 MB/);
+  assert.match(ok('foto.png', 'image/png', MAX_BYTES + 1).error, /20 MB/, 'imagem segue até 20 MB');
+  assert.match(ok('falso.mp4', 'application/x-msdownload').error, /não corresponde/);
+  for (const name of ['video.avi', 'video.mkv', 'video.wmv']) assert.equal(ok(name, '').ok, false, name);
+});

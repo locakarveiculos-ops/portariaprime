@@ -62,6 +62,19 @@ test('comunicado com anexos: tipos, limite, isolamento e leitura', async () => {
   await assert.rejects(send([{ ...pdf, name: '../../etc.pdf' }]), /nome/i);
   await assert.rejects(send([pdf]), /já foi usado/i, 'mesmo arquivo em dois comunicados');
 
+  // Vídeo: MP4/MOV/WebM até 50 MB; upload na pasta do condomínio; vídeo acima de 50 MB e AVI recusados.
+  await up(sind, `${A}/announcement-files/${hex()}.mp4`);
+  await assert.rejects(up(sind, `${A}/announcement-files/${hex()}.avi`), /row-level|policy|permission/i, 'avi');
+  const mp4 = await file('mp4', 'video/mp4', 'Aviso da reforma.mp4', 45 * 1024 * 1024);
+  const mov = await file('mov', 'video/quicktime', 'Gravado no iPhone.mov');
+  const rv = await send([mp4, mov]);
+  const [nv] = (await db.rpc(ana, 'my_notifications', { p_tenant: A, p_unread: false, p_before: null, p_limit: 5 })).items;
+  assert.equal(nv.id && rv.attachments, 2);
+  assert.deepEqual(nv.attachments.map((x) => [x.name, x.kind]), [['Aviso da reforma.mp4', 'video'], ['Gravado no iPhone.mov', 'video']]);
+  await assert.rejects(send([await file('mp4', 'video/mp4', 'Enorme.mp4', 51 * 1024 * 1024)]), /50 MB/);
+  await assert.rejects(send([await file('mp4', 'application/pdf', 'Falso.mp4')]), /tipo/i);
+  await assert.rejects(send([await file('png', 'image/png', 'Grande.png', 25 * 1024 * 1024)]), /20 MB/, 'imagem segue até 20 MB');
+
   // Compatibilidade: o envio antigo com p_image_path continua funcionando.
   const img = `${A}/announcements/${hex()}.jpg`;
   await db.service(`insert into storage.objects (bucket_id,name,owner,metadata) values ('tenant-private',$1,$2,'{"mimetype":"image/jpeg","size":2000}')`, [img, sind]);

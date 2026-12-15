@@ -58,6 +58,24 @@ try {
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), list.getByRole('button', { name: 'Baixar anexo: Prestação de contas.xlsx' }).click()]);
   assert.ok(dl, 'planilha baixa no aparelho');
   assert.equal(ctx.pages().length, 1);
+
+  // Vídeo: AVI recusado; MP4 aceito e assistido dentro do app (player, sem outra aba).
+  await page.getByLabel('Título').fill('Obra na garagem');
+  await page.getByLabel(/^Mensagem/).fill('Veja o vídeo com as orientações.');
+  await input.setInputFiles([{ name: 'filme.avi', mimeType: 'video/x-msvideo', buffer: Buffer.from('RIFF') }]);
+  await page.getByText(/tipo não permitido/).waitFor();
+  await input.setInputFiles([{ name: 'Orientações.mp4', mimeType: 'video/mp4', buffer: Buffer.from('\u0000\u0000\u0000\u0018ftypmp42') }]);
+  await page.getByRole('list', { name: 'Anexos escolhidos' }).getByText('Orientações.mp4').waitFor();
+  await page.getByRole('radio', { name: 'Todos' }).click().catch(() => {});
+  await page.getByRole('button', { name: 'Enviar comunicado' }).click();
+  await page.getByText(/Comunicado enviado para \d+ pessoa/).last().waitFor({ timeout: 15000 });
+  const vlist = sent.getByRole('list', { name: 'Anexos do comunicado' }).first();
+  await vlist.getByRole('button', { name: 'Abrir anexo: Orientações.mp4' }).click();
+  const vpop = page.getByRole('dialog', { name: 'Orientações.mp4' });
+  await vpop.locator('video[controls]').waitFor();
+  // A aba edge://downloads-hub é do download da planilha acima (do navegador), não do app.
+  assert.equal(ctx.pages().filter((p) => !p.url().startsWith('edge://')).length, 1, 'vídeo não abre outra aba');
+  await vpop.getByRole('button', { name: 'Voltar ao comunicado' }).click();
   assert.deepEqual(errors, [], 'sem erros de página');
-  console.log('OK anexos: PDF/planilha/imagem enviados, executável recusado, PDF e imagem abrem no app, planilha baixa');
+  console.log('OK anexos: PDF/planilha/imagem/vídeo enviados, executável e AVI recusados, PDF, imagem e vídeo abrem no app, planilha baixa');
 } finally { await browser.close(); }

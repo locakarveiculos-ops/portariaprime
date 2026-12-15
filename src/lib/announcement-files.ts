@@ -1,10 +1,12 @@
 /**
  * Anexos de comunicado (puro, testado em tests/announcement-files.test.mjs). Mesma lista do banco
- * (app.announcement_file_kind): PDF, Word, Excel, PowerPoint, texto, CSV e imagens. Até 5 arquivos de 20 MB.
+ * (app.announcement_file_kind): PDF, Word, Excel, PowerPoint, texto, CSV, imagens e vídeo. Até 5 arquivos:
+ * vídeo até 50 MB (limite de upload do projeto), demais até 20 MB.
  */
 export const MAX_FILES = 5;
 export const MAX_BYTES = 20 * 1024 * 1024;
-export type FileKind = 'pdf' | 'image' | 'doc' | 'sheet' | 'slides' | 'text';
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export type FileKind = 'pdf' | 'image' | 'doc' | 'sheet' | 'slides' | 'text' | 'video';
 
 const TYPES: Record<string, { mime: string[]; kind: FileKind }> = {
   pdf: { mime: ['application/pdf'], kind: 'pdf' },
@@ -18,9 +20,12 @@ const TYPES: Record<string, { mime: string[]; kind: FileKind }> = {
   ppt: { mime: ['application/vnd.ms-powerpoint'], kind: 'slides' },
   pptx: { mime: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'], kind: 'slides' },
   txt: { mime: ['text/plain'], kind: 'text' },
+  mp4: { mime: ['video/mp4'], kind: 'video' },
+  mov: { mime: ['video/quicktime'], kind: 'video' },
+  webm: { mime: ['video/webm'], kind: 'video' },
 };
 export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
-export const KIND_LABEL: Record<FileKind, string> = { pdf: 'PDF', image: 'Imagem', doc: 'Word', sheet: 'Planilha', slides: 'Apresentação', text: 'Texto' };
+export const KIND_LABEL: Record<FileKind, string> = { pdf: 'PDF', image: 'Imagem', doc: 'Word', sheet: 'Planilha', slides: 'Apresentação', text: 'Texto', video: 'Vídeo' };
 
 export const extOf = (name: string) => (/\.([A-Za-z0-9]{2,5})$/.exec(name)?.[1] || '').toLowerCase();
 
@@ -37,9 +42,11 @@ export function safeName(name: string) {
 export function checkFile(f: { name: string; type: string; size: number }): { ok: true; mime: string; kind: FileKind; ext: string } | { ok: false; error: string } {
   const ext = extOf(f.name);
   const t = TYPES[ext];
-  if (!t) return { ok: false, error: `${safeName(f.name)}: tipo não permitido. Use PDF, Word, Excel, PowerPoint, texto, CSV ou imagem.` };
+  if (!t) return { ok: false, error: `${safeName(f.name)}: tipo não permitido. Use PDF, Word, Excel, PowerPoint, texto, CSV, imagem ou vídeo (MP4, MOV ou WebM).` };
   if (f.size <= 0) return { ok: false, error: `${safeName(f.name)}: arquivo vazio.` };
-  if (f.size > MAX_BYTES) return { ok: false, error: `${safeName(f.name)}: cada arquivo pode ter no máximo 20 MB.` };
+  if (t.kind === 'video' ? f.size > MAX_VIDEO_BYTES : f.size > MAX_BYTES) {
+    return { ok: false, error: t.kind === 'video' ? `${safeName(f.name)}: o vídeo pode ter no máximo 50 MB.` : `${safeName(f.name)}: cada arquivo pode ter no máximo 20 MB.` };
+  }
   // Alguns celulares não informam o tipo (vazio) ou mandam genérico: usa o da extensão. Tipo diferente do esperado = recusa.
   const declared = (f.type || '').toLowerCase();
   if (declared && declared !== 'application/octet-stream' && !t.mime.includes(declared)) {
