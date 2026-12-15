@@ -9,6 +9,7 @@ import { appUrl, optionalEnv } from './env.js';
 import { numberedCard, parseIncoming, type Card, type Incoming } from './whatsapp-card.js';
 import { residentActive, residentReply, type BotSession, type MediaAction } from './resident-bot.js';
 import { submitSignup } from './resident-bot-webhook.js';
+import { cardText, logMetaChat } from './meta-chat.js';
 
 const cut = (v: unknown, n: number) => String(v ?? '').slice(0, n);
 
@@ -78,8 +79,15 @@ async function metaPost(phoneId: string, body: Record<string, unknown>): Promise
 
 export const sendMetaCard = (phoneId: string, to: string, card: Card, title: string) => metaPost(phoneId, metaCardPayload(to, card, title));
 
+/** Envia o card e registra em Conversas (o registro nunca derruba o atendimento). */
+async function sendCard(svc: SupabaseClient, phoneId: string, to: string, card: Card, title: string): Promise<string> {
+  const id = await sendMetaCard(phoneId, to, card, title);
+  await logMetaChat(svc, { phoneId, id, phone: to, fromMe: true, text: cardText(card), kind: 'bot' });
+  return id;
+}
+
 /** Mídia: envia o arquivo à Meta (fica só lá, por até 30 dias) e manda pelo id. Nunca expõe URL do armazenamento. */
-async function sendMetaFile(phoneId: string, to: string, kind: 'image' | 'document', file: Blob, mime: string, extra: Record<string, string>) {
+async function sendMetaFile(svc: SupabaseClient, phoneId: string, to: string, kind: 'image' | 'document', file: Blob, mime: string, extra: Record<string, string>) {
   const { token, base } = graphConfig();
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
@@ -88,22 +96,23 @@ async function sendMetaFile(phoneId: string, to: string, kind: 'image' | 'docume
   const up = await fetch(`${base}/${phoneId}/media`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { Authorization: `Bearer ${token}` }, body: form });
   const media: any = await up.json().catch(() => null);
   if (!up.ok || typeof media?.id !== 'string') throw new Error(`Meta mídia HTTP ${up.status}`);
-  await metaPost(phoneId, { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: kind, [kind]: { id: media.id, ...extra } });
+  const id = await metaPost(phoneId, { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: kind, [kind]: { id: media.id, ...extra } });
+  await logMetaChat(svc, { phoneId, id, phone: to, fromMe: true, text: `[${kind === 'image' ? 'Foto' : 'Documento'}] ${extra.caption || extra.filename || ''}`.trim(), kind });
 }
 
 async function dispatchMetaMedia(svc: SupabaseClient, phoneId: string, to: string, action: MediaAction): Promise<void> {
   if (action.kind === 'photos') {
     for (const [i, path] of action.paths.entries()) {
       const { data } = await svc.storage.from('tenant-private').download(path);
-      if (data) await sendMetaFile(phoneId, to, 'image', data, 'image/jpeg', { caption: `Etiqueta ${i + 1}/${action.paths.length} — Encomenda ${action.ref}` });
+      if (data) await sendMetaFile(svc, phoneId, to, 'image', data, 'image/jpeg', { caption: `Etiqueta ${i + 1}/${action.paths.length} — Encomenda ${action.ref}` });
     }
   } else if (action.kind === 'receipt_pdf') {
     const { data } = await svc.storage.from('tenant-receipts').download(action.path);
     const proto = action.protocol.replace(/[^A-Za-z0-9-]/g, '');
-    if (data) await sendMetaFile(phoneId, to, 'document', data, 'application/pdf', { filename: `comprovante-entrega-${proto || 'portaria-prime'}.pdf`, caption: `Comprovante de entrega — Protocolo ${action.protocol}` });
+    if (data) await sendMetaFile(svc, phoneId, to, 'document', data, 'application/pdf', { filename: `comprovante-entrega-${proto || 'portaria-prime'}.pdf`, caption: `Comprovante de entrega — Protocolo ${action.protocol}` });
   } else {
     const png = await QRCode.toBuffer(action.qr, { type: 'png', width: 512, margin: 2 });
-    await sendMetaFile(phoneId, to, 'image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'image/png',
+    await sendMetaFile(svc, phoneId, to, 'image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'image/png',
       { caption: `Convite de acesso — ${action.visitorName} (válido até ${action.validUntil}). Apresente este QR Code na portaria.` });
   }
 }
@@ -131,7 +140,7 @@ export async function metaResidentBot(svc: SupabaseClient, phoneId: string, m: a
   if (!residentActive(ev, saved)) {
     const { card, ids } = numberedCard(`👋 Olá! Este é o WhatsApp oficial do *${tenantName.replace(/[*_~`]/g, '')}*, usado para avisos automáticos de encomendas.\n\nEste número não tem atendimento humano. Para falar com o condomínio, procure a portaria ou a administração.\n\n👇 Para ver suas encomendas e o QR Code de retirada, toque no botão abaixo.`,
       [{ id: 'rb:m', title: '📦 Ver encomendas' }], false, { numbers: false });
-    await sendMetaCard(phoneId, replyTo, card, tenantName);
+    await sendCard(svc, phoneId, replyTo, card, tenantName);
     await svc.rpc('resident_bot_save', { p_tenant: tenantId, p_who: who, p_state: { options: ids, until: Date.now() + 30 * 60_000 } });
     return { handled: true };
   }
@@ -146,12 +155,12 @@ export async function metaResidentBot(svc: SupabaseClient, phoneId: string, m: a
       card = { text: out.text };
       session = out.ok ? {} : { ...session, step: 'email', draft: undefined, options: [] };
     }
-    const sent = await sendMetaCard(phoneId, replyTo, card, tenantName).then(() => true, (e) => { console.error('[meta-bot] envio', (e as Error).message); return false; });
+    const sent = await sendCard(svc, phoneId, replyTo, card, tenantName).then(() => true, (e) => { console.error('[meta-bot] envio', (e as Error).message); return false; });
     await svc.rpc('resident_bot_save', { p_tenant: tenantId, p_who: who, p_state: sent ? session : { ...saved, options: [] } });
     if (sent && reply.mediaAction) await dispatchMetaMedia(svc, phoneId, replyTo, reply.mediaAction).catch((e) => console.error('[meta-bot] mídia', (e as Error).message));
   } catch (e) {
     console.error('[meta-bot]', (e as Error).message);
-    await sendMetaCard(phoneId, replyTo, { text: 'Não consegui concluir agora. Tente de novo em instantes ou use o aplicativo. Nada foi alterado.' }, tenantName).catch(() => {});
+    await sendCard(svc, phoneId, replyTo, { text: 'Não consegui concluir agora. Tente de novo em instantes ou use o aplicativo. Nada foi alterado.' }, tenantName).catch(() => {});
   }
   return { handled: true };
 }

@@ -56,7 +56,7 @@ function harness({ tenant = T, state = {}, seen = new Set() } = {}) {
     }
     if (u.startsWith('https://graph.facebook.com/v23.0/')) {
       assert.equal(init.headers.Authorization, 'Bearer token-test');
-      log.graph.push([u.slice(33), b]); return Response.json({ messages: [{ id: 'wamid.OUT' }] });
+      log.graph.push([u.slice(33), b]); return Response.json({ messages: [{ id: 'wamid.OUT0000001' }] });
     }
     throw new Error(`Chamada inesperada: ${u}`);
   };
@@ -108,4 +108,42 @@ test('Meta bot: SAIR, mensagem antiga, número de outro canal e tipo sem suporte
   log = harness();
   await post([{ id: 'wamid.F', from: '5511999990001', timestamp: now(), type: 'reaction', reaction: {} }]);
   assert.equal(log.graph.length, 0);
+}));
+
+test('Meta bot: mensagem recebida e resposta do atendimento vão para Conversas (sem travar o atendimento)', () => withEnv(async () => {
+  const log = harness();
+  await post([msg('wamid.CHAT00000001', 'oi')]);
+  const logs = log.rpc.filter(([fn]) => fn === 'meta_chat_log').map(([, b]) => b);
+  assert.equal(logs.length, 2);
+  assert.deepEqual({ ...logs[0], p_at: undefined }, { p_phone_id: PHONE_ID, p_id: 'wamid.CHAT00000001', p_phone: '5511999990001', p_from_me: false, p_at: undefined, p_text: 'oi', p_kind: 'text', p_name: null });
+  assert.equal(logs[1].p_id, 'wamid.OUT0000001'); assert.equal(logs[1].p_from_me, true); assert.equal(logs[1].p_kind, 'bot');
+  assert.match(logs[1].p_text, /e-mail cadastrado[\s\S]*\[✖️ Encerrar\]$/);
+  // Mensagem antiga: registrada (o síndico vê), mas sem resposta automática.
+  const old = harness();
+  await post([msg('wamid.CHAT00000002', 'oi', { timestamp: String(Math.floor(Date.now() / 1000) - 3600) })]);
+  assert.equal(old.graph.length, 0); assert.equal(old.rpc.filter(([fn]) => fn === 'meta_chat_log').length, 1);
+}));
+
+test('Conversas: responder pelo número oficial só dentro de 24h, só texto, com aviso de sem atendimento', () => withEnv(async () => {
+  const { metaChatOp } = await import('../../api/_lib/meta-chat.ts');
+  const run = async (lastIn, body = { jid: 'meta:5511999990001', text: 'Sua encomenda está na portaria' }) => {
+    const calls = { rpc: [], graph: [] };
+    const client = { rpc: async (fn, args) => { calls.rpc.push(fn); return { data: fn === 'meta_chat_messages_page' ? { total: 1, last_in: lastIn, messages: [] } : true }; } };
+    globalThis.fetch = async (u, init = {}) => {
+      const s = String(u), b = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+      if (s.includes('/rest/v1/rpc/')) { const fn = s.split('/').pop(); calls.rpc.push(fn); return Response.json(fn === 'meta_channel_phone' ? PHONE_ID : null); }
+      calls.graph.push(b); return Response.json({ messages: [{ id: 'wamid.PAINEL000001' }] });
+    };
+    const res = await metaChatOp(client, T, 'send', body).then((r) => r.json(), (e) => ({ error: e.message, status: e.status }));
+    return { res, calls };
+  };
+  const late = await run(new Date(Date.now() - 25 * 3600_000).toISOString());
+  assert.equal(late.res.status, 409); assert.equal(late.calls.graph.length, 0); assert.equal(late.calls.rpc.includes('whatsapp_chat_gate'), false, 'fora da janela não gasta franquia');
+  assert.equal((await run(null, { jid: 'meta:5511999990001', file: 'x', text: 'a' })).res.status, 400);
+  assert.equal((await run(null, { jid: 'meta:abc', text: 'a' })).res.status, 400);
+  const ok = await run(new Date(Date.now() - 3600_000).toISOString());
+  assert.equal(ok.res.sent, true); assert.ok(ok.calls.rpc.includes('whatsapp_chat_gate'));
+  assert.equal(ok.calls.graph[0].to, '5511999990001'); assert.equal(ok.calls.graph[0].type, 'text');
+  assert.match(ok.calls.graph[0].text.body, /^Sua encomenda está na portaria[\s\S]*atendimento humano/);
+  assert.ok(ok.calls.rpc.includes('meta_chat_log'));
 }));

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SendResult } from './channels.js';
 import { optionalEnv } from './env.js';
+import { logMetaChat, noticeLabel } from './meta-chat.js';
 
 /** null = rota Evolution explicitamente escolhida pelo banco; nunca usar fallback após POST. */
 export async function metaPackageJob(svc: SupabaseClient, job: {id:string; tenant_id:string; event:string; recipient:string}): Promise<SendResult | 'requeued' | null> {
@@ -39,6 +40,8 @@ export async function metaPackageJob(svc: SupabaseClient, job: {id:string; tenan
     if (typeof ref!=='string' || !ref.startsWith('wamid.') || ref.length>512) return {status:'failed',permanent:true,error:'ambiguous: Meta sem ID de mensagem.'};
     const {error: saveError} = await svc.rpc('meta_package_accept',{p_job:job.id,p_wamid:ref});
     if (saveError) return {status:'failed',ref,permanent:true,error:'ambiguous: recibo Meta pendente de conciliação.'};
+    // Conversas do painel: o aviso aparece na conversa do morador (registro nunca altera o resultado do envio).
+    await logMetaChat(svc,{phoneId:route.phone_id,id:ref,phone:to,fromMe:true,text:noticeLabel(route.template_name),kind:'notice'});
     return {status:'accepted',ref};
   } finally {
     const { error } = await svc.rpc('package_whatsapp_slot_finish',{p_instance:instance,p_token:slot});

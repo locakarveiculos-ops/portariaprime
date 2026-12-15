@@ -20,6 +20,7 @@ import { whatsAppState, WHATSAPP_AUTO_REPLY, withNotice } from './channels.js';
 import { sendEvolutionCard } from './evolution-bot.js';
 import { evolutionResidentBot } from './resident-bot-webhook.js';
 import { numberedCard } from './whatsapp-card.js';
+import { metaChatList, metaChatOp } from './meta-chat.js';
 
 const OPS = ['list', 'messages', 'send', 'media'];
 const JID = /^[\w.-]{5,40}@(s\.whatsapp\.net|lid)$/;
@@ -175,6 +176,8 @@ export async function evolutionChatWebhook(request: Request): Promise<Response> 
 
 export async function whatsappChat(client: SupabaseClient, tenantId: string, op: string, body: any): Promise<Response> {
   if (!OPS.includes(op)) throw new HttpError(404, 'Ação desconhecida.');
+  // Conversa do número oficial (Meta): histórico e resposta próprios.
+  if ((op === 'messages' || op === 'send') && String(body.jid || '').startsWith('meta:')) return metaChatOp(client, tenantId, op, body);
   const kind = op !== 'send' ? 'read' : body.file ? MEDIA[String(body.mime || '')] : 'text';
   if (!kind) throw new HttpError(400, 'Envie foto (JPG, PNG, WebP), vídeo (MP4) ou PDF.');
   if (op === 'send' && !body.file && !String(body.text || '').trim()) throw new HttpError(400, 'Escreva a mensagem.');
@@ -201,12 +204,16 @@ export async function whatsappChat(client: SupabaseClient, tenantId: string, op:
   if (op === 'list') {
     // Liga o histórico (uma vez por condomínio); falha não impede a lista.
     await ensureChatHook(tenantId).catch((e) => console.error('[chat] webhook', (e as Error).message));
-    const [chats, sent, stored] = await Promise.all([
-      evo(`/chat/findChats/${inst}`, {}),
-      evo(`/chat/findMessages/${inst}`, { where: { key: { fromMe: true } }, offset: 1000, page: 1 }),
+    // Evolution fora do ar não esconde as conversas do número oficial (e vice-versa).
+    let evoDown = false;
+    const evoSafe = (p: Promise<any>) => p.catch(() => { evoDown = true; return null; });
+    const [chats, sent, stored, meta] = await Promise.all([
+      evoSafe(evo(`/chat/findChats/${inst}`, {})),
+      evoSafe(evo(`/chat/findMessages/${inst}`, { where: { key: { fromMe: true } }, offset: 1000, page: 1 })),
       // Última mensagem guardada por conversa (a mais recente de cada jid).
       svc.from('whatsapp_chat_messages').select('id, jid, alt_jid, from_me, at, text, media, push_name')
         .eq('tenant_id', tenantId).order('at', { ascending: false }).limit(3000).then((r) => r.data || []),
+      metaChatList(client, tenantId).catch((e) => { console.error('[chat] meta', (e as Error).message); return []; }),
     ]);
     // Conversa -> quem é: pelos avisos que saíram para ela (o WhatsApp esconde o número em conversas @lid).
     const byJid = new Map<string, string[]>();
@@ -242,9 +249,11 @@ export async function whatsappChat(client: SupabaseClient, tenantId: string, op:
       const phone = w?.phone || (c.remoteJid.endsWith('@s.whatsapp.net') ? `+${c.remoteJid.split('@')[0]}`
         : st?.alt_jid?.endsWith('@s.whatsapp.net') ? `+${st.alt_jid.split('@')[0]}` : null);
       return { jid: c.remoteJid, name: w?.full_name || c.pushName || st?.push_name || null, unit: w?.unit || null, phone, unread: Number(c.unreadCount) || 0,
-        at, last };
-    }).sort((a, b) => b.at - a.at);
-    return json({ chats: rows });
+        at, last, channel: 'evolution', canReply: true };
+    });
+    const all = [...meta, ...rows].sort((a, b) => b.at - a.at);
+    if (evoDown && !all.length) throw new HttpError(502, 'WhatsApp indisponível agora. Tente de novo.');
+    return json({ chats: all, evolutionDown: evoDown });
   }
 
   if (op === 'messages') {

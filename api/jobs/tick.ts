@@ -155,6 +155,8 @@ async function run(request: Request) {
   // Conversas guardadas no Portaria Prime: 90 dias.
   const { data: chatGone, error: cre } = await svc.rpc('whatsapp_chat_messages_retention', { p_limit: 5000 });
   report.chat_messages_deleted = cre ? { error: cre.message } : chatGone;
+  const { data: metaGone, error: mre } = await svc.rpc('meta_chat_retention', { p_limit: 5000 });
+  report.meta_chat_deleted = mre ? { error: mre.message } : metaGone;
 
   report.receipts = await processReceipts(svc, base);
   }

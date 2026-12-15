@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FileText, Paperclip, RefreshCw, Search, SendHorizontal } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Check, CheckCheck, FileText, Paperclip, RefreshCw, Search, SendHorizontal, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
@@ -8,8 +8,21 @@ import { DEMO } from '../../demo/mode';
 import { Alert, Button, Empty, Input, Spinner, toast } from '../../components/ui';
 import { matches } from '../../lib/chat-search';
 
-interface Chat { jid: string; name: string | null; unit: string | null; phone: string | null; unread: number; at: number; last: { text: string; media: string | null; fromMe: boolean } | null }
-interface Msg { id: string; fromMe: boolean; at: number; text: string; media: string | null; fileName: string | null }
+interface Chat { jid: string; name: string | null; unit: string | null; phone: string | null; unread: number; at: number; last: { text: string; media: string | null; fromMe: boolean } | null;
+  channel?: 'meta' | 'evolution'; canReply?: boolean }
+interface Msg { id: string; fromMe: boolean; at: number; text: string; media: string | null; fileName: string | null; status?: string | null; kind?: string }
+
+const isMeta = (c: Chat) => c.channel === 'meta' || c.jid.startsWith('meta:');
+/** Selo do número oficial (Meta) para não confundir com a conexão da Evolution. */
+const OfficialBadge = () => <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5"><BadgeCheck className="w-3 h-3" aria-hidden />Oficial</span>;
+/** Recibo da Meta: ✓ enviada, ✓✓ entregue, ✓✓ azul lida, alerta para falha. */
+function Tick({ status }: { status?: string | null }) {
+  if (status === 'failed') return <TriangleAlert className="w-3.5 h-3.5 inline text-danger" aria-label="Não entregue" />;
+  if (status === 'read') return <CheckCheck className="w-3.5 h-3.5 inline text-[#34B7F1]" aria-label="Lida" />;
+  if (status === 'delivered') return <CheckCheck className="w-3.5 h-3.5 inline" aria-label="Entregue" />;
+  if (status === 'sent') return <Check className="w-3.5 h-3.5 inline" aria-label="Enviada" />;
+  return null;
+}
 
 const MAX = 20 * 1024 * 1024;
 const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/3gpp', 'application/pdf'];
@@ -27,8 +40,9 @@ export function ConversasPage() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Chat | null>(null);
   const [q, setQ] = useState('');
-  const load = useCallback(() => api<{ chats: Chat[] }>('/api/whatsapp/chat-list', { tenantId: t.tenant.id })
-    .then((r) => { setChats(r.chats); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
+  const [evoDown, setEvoDown] = useState(false);
+  const load = useCallback(() => api<{ chats: Chat[]; evolutionDown?: boolean }>('/api/whatsapp/chat-list', { tenantId: t.tenant.id })
+    .then((r) => { setChats(r.chats); setEvoDown(!!r.evolutionDown); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
   useEffect(() => { void load(); }, [load]);
   useRefreshWhileVisible(load, 30000);
   if (!DEMO && !t.overview?.entitlements?.feature_whatsapp) return <Alert tone="warning">As conversas do WhatsApp fazem parte dos planos com WhatsApp. Veja em Configurações › Plano e assinatura.</Alert>;
@@ -40,10 +54,11 @@ export function ConversasPage() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-semibold">Conversas do WhatsApp</h1>
-          <p className="text-sm text-muted">Mensagens do WhatsApp dos avisos. Os avisos automáticos continuam saindo normalmente.</p>
+          <p className="text-sm text-muted">Mensagens do WhatsApp dos avisos, do número oficial <OfficialBadge /> e da conexão por QR Code. Os avisos automáticos continuam saindo normalmente.</p>
         </div>
         <Button variant="secondary" onClick={() => void load()}><RefreshCw className="w-4 h-4" aria-hidden /> Atualizar</Button>
       </div>
+      {evoDown && !error && <Alert tone="warning">A conexão por QR Code está fora do ar agora; as conversas do número oficial continuam aparecendo.</Alert>}
       {error && <Alert tone="danger">{error} {/conect/i.test(error) && <button className="underline" onClick={() => navigate(`/c/${t.tenant.slug}/configuracoes?m=integracoes`)}>Abrir Integrações</button>}</Alert>}
       <div className="grid lg:grid-cols-[320px_minmax(0,1fr)] gap-4 items-start">
         <section aria-label="Conversas" className={`min-w-0 rounded-2xl border border-line bg-surface ${open ? 'hidden lg:block' : ''}`}>
@@ -59,7 +74,7 @@ export function ConversasPage() {
                   <button onClick={() => setOpen(c)} aria-current={open?.jid === c.jid ? 'true' : undefined}
                     className={`w-full text-left px-3 py-2.5 min-h-14 hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${open?.jid === c.jid ? 'bg-surface-2' : ''}`}>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="font-medium truncate">{title(c)}</span>
+                      <span className="font-medium truncate flex items-center gap-1.5">{title(c)}{isMeta(c) && <OfficialBadge />}</span>
                       <span className="text-xs text-muted shrink-0">{time(c.at, t.tenant.timezone)}</span>
                     </span>
                     <span className="flex items-center justify-between gap-2 text-sm text-muted">
@@ -89,8 +104,11 @@ function Thread({ chat, onBack, onSent }: { chat: Chat; onBack: () => void; onSe
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLInputElement>(null);
-  const load = useCallback((page = 1) => api<{ messages: Msg[]; page: number; pages: number }>('/api/whatsapp/chat-messages', { tenantId: t.tenant.id, jid: chat.jid, page })
+  const meta = isMeta(chat);
+  const [canReply, setCanReply] = useState(chat.canReply !== false);
+  const load = useCallback((page = 1) => api<{ messages: Msg[]; page: number; pages: number; canReply?: boolean }>('/api/whatsapp/chat-messages', { tenantId: t.tenant.id, jid: chat.jid, page })
     .then((r) => {
+      if (typeof r.canReply === 'boolean') setCanReply(r.canReply);
       setMsgs((old) => page === 1 ? r.messages : [...(old || []), ...r.messages]);
       setPages({ page: r.page, pages: r.pages }); setError(null);
     }).catch((e) => setError(e.message)), [t.tenant.id, chat.jid]);
@@ -130,7 +148,7 @@ function Thread({ chat, onBack, onSent }: { chat: Chat; onBack: () => void; onSe
       <header className="flex items-center gap-2 p-3 border-b border-line">
         <button className="lg:hidden min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-surface-2" onClick={onBack} aria-label="Voltar para as conversas"><ArrowLeft className="w-5 h-5" /></button>
         <div className="min-w-0">
-          <p className="font-semibold truncate">{title(chat)}</p>
+          <p className="font-semibold truncate flex items-center gap-1.5">{title(chat)}{isMeta(chat) && <OfficialBadge />}</p>
           <p className="text-xs text-muted truncate">{[chat.unit, chat.phone].filter(Boolean).join(' · ') || 'Número oculto pelo WhatsApp'}</p>
         </div>
       </header>
@@ -138,15 +156,18 @@ function Thread({ chat, onBack, onSent }: { chat: Chat; onBack: () => void; onSe
         {pages.page < pages.pages && <div className="text-center"><Button variant="ghost" onClick={() => void load(pages.page + 1)}>Ver mensagens anteriores</Button></div>}
         {error ? <Alert tone="danger">{error}</Alert> : !msgs ? <Spinner /> : ordered.length === 0 ? <Empty title="Sem mensagens" /> : ordered.map((m) => (
           <div key={m.id} className={`flex ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.fromMe ? 'bg-[#DCF8C6] text-[#111]' : 'bg-surface text-text'}`}>
+            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.kind === 'notice' ? 'bg-[#E7F1FB] text-[#111] border border-[#C7DDF3]' : m.fromMe ? 'bg-[#DCF8C6] text-[#111]' : 'bg-surface text-text'}`}>
               {m.media && <Media tenantId={t.tenant.id} msg={m} />}
               {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
-              <p className="text-[11px] opacity-60 text-right mt-0.5">{time(m.at, t.tenant.timezone)}</p>
+              <p className="text-[11px] opacity-60 text-right mt-0.5">{m.kind === 'bot' ? 'Atendimento automático · ' : ''}{time(m.at, t.tenant.timezone)} {m.fromMe && <Tick status={m.status} />}</p>
             </div>
           </div>
         ))}
         <div ref={end} />
       </div>
+      {meta && !canReply ? (
+        <p className="border-t border-line p-3 text-sm text-muted">Pelo WhatsApp oficial, o painel só responde até 24 horas depois da última mensagem do morador. Quando ele escrever, a resposta é liberada.</p>
+      ) : (
       <form onSubmit={send} className="border-t border-line p-2 space-y-2">
         {file && (
           <div className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
@@ -155,8 +176,8 @@ function Thread({ chat, onBack, onSent }: { chat: Chat; onBack: () => void; onSe
           </div>
         )}
         <div className="flex items-end gap-2">
-          <button type="button" onClick={() => pick.current?.click()} disabled={busy} aria-label="Anexar foto, vídeo ou PDF"
-            className="min-h-11 min-w-11 grid place-items-center rounded-xl border border-line hover:bg-surface-2"><Paperclip className="w-5 h-5" /></button>
+          {!meta && <button type="button" onClick={() => pick.current?.click()} disabled={busy} aria-label="Anexar foto, vídeo ou PDF"
+            className="min-h-11 min-w-11 grid place-items-center rounded-xl border border-line hover:bg-surface-2"><Paperclip className="w-5 h-5" /></button>}
           <input ref={pick} type="file" accept={OK_TYPES.join(',')} className="hidden" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
           <label className="flex-1">
             <span className="sr-only">Mensagem</span>
@@ -167,6 +188,7 @@ function Thread({ chat, onBack, onSent }: { chat: Chat; onBack: () => void; onSe
           <Button type="submit" loading={busy} disabled={!text.trim() && !file} aria-label="Enviar"><SendHorizontal className="w-5 h-5" /></Button>
         </div>
       </form>
+      )}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import {isUuid,json,safeEqual} from './http.js';
 import {optionalEnv} from './env.js';
 import {serviceClient} from './supabase.js';
 import {metaResidentBot} from './meta-resident-bot.js';
+import {logMetaChat,metaIncomingText} from './meta-chat.js';
 
 /** Recibos, SAIR/autorização e autoatendimento do morador (só responde a quem escreveu; nunca inicia conversa). */
 export async function metaCallback(req:Request):Promise<Response> {
@@ -27,6 +28,8 @@ export async function metaCallback(req:Request):Promise<Response> {
       if(typeof s.id!=='string'||!s.id.startsWith('wamid.')||s.id.length>512||!['sent','failed','delivered','read'].includes(s.status))continue;
       const {error}=await svc.rpc('meta_package_receipt',{p_phone_id:phone,p_wamid:s.id,p_status:s.status,p_job:isUuid(s.biz_opaque_callback_data)?s.biz_opaque_callback_data:null});
       if(error)return json({error:'Persistência indisponível'},503);
+      // Conversa no painel: ✓ enviada / ✓✓ entregue / lida (falha não pede reentrega).
+      await svc.rpc('meta_chat_status',{p_phone_id:phone,p_wamid:s.id,p_status:s.status}).then(()=>{},()=>{});
       // Motivo da falha: só código e título (a mensagem detalhada pode trazer dados do destinatário).
       const e0=s.status==='failed'&&Array.isArray(s.errors)?s.errors[0]:null;
       if(e0&&Number.isSafeInteger(e0.code)&&e0.code>=0&&e0.code<=999999){
@@ -34,8 +37,13 @@ export async function metaCallback(req:Request):Promise<Response> {
         if(fe)return json({error:'Persistência indisponível'},503);
       }
     }
+    const names=new Map<string,string>();
+    for(const ct of v.contacts||[]) if(typeof ct?.wa_id==='string'&&typeof ct?.profile?.name==='string') names.set(ct.wa_id,ct.profile.name.slice(0,120));
     for(const m of v.messages||[]){
       if(!/^55\d{10,11}$/.test(m?.from||''))continue;
+      // Toda mensagem recebida aparece em Conversas (inclusive SAIR e mensagens antigas reentregues).
+      const shown=metaIncomingText(m), ts=Number(m.timestamp);
+      await logMetaChat(svc,{phoneId:phone,id:m.id,phone:m.from,fromMe:false,at:Number.isFinite(ts)&&ts>0?new Date(ts*1000):undefined,text:shown.text,kind:shown.kind,name:names.get(m.from)});
       const command=m.type==='text'?String(m.text?.body||'').trim().toUpperCase():'';
       if(!['SAIR','STOP','AUTORIZO AVISOS DE CADASTRO E ENCOMENDAS'].includes(command)){
         // Falha do bot não pede reentrega à Meta (evita resposta repetida); o id da mensagem já impede duplicata.
