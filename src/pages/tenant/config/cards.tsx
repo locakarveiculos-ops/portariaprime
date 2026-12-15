@@ -338,8 +338,21 @@ const META_EVENT_LABEL: Record<string, string> = {
   package_received: 'Chegada de encomenda', package_reminder: 'Lembrete de retirada', package_picked_up: 'Retirada confirmada',
   access_received: 'Cadastro recebido', access_approved: 'Cadastro aprovado', access_rejected: 'Cadastro não aprovado',
 };
+interface MetaFailure { unit: string; phone_end: string; code: number | null; title: string | null; at: string }
 interface MetaStatus { active: boolean; display_phone?: string | null; activated_at?: string; events?: string[]; consent_mode?: string;
-  last7?: { reserved: number; accepted: number; delivered: number; read: number; failed: number } }
+  last7?: { reserved: number; accepted: number; delivered: number; read: number; failed: number; failures?: MetaFailure[] } }
+
+/** Códigos mais comuns da Cloud API em linguagem de síndico (o que fazer no cadastro). */
+const META_FAIL_REASON: Record<number, string> = {
+  131026: 'Número sem WhatsApp ou não pode receber. Confira o celular no cadastro.',
+  131049: 'A Meta segurou o envio para preservar o engajamento deste número. Ele recebe push e e-mail.',
+  131050: 'O morador bloqueou mensagens do condomínio no WhatsApp.',
+  131047: 'Fora da janela de 24 horas para resposta livre.',
+  131051: 'Tipo de mensagem não suportado neste aparelho.',
+  131000: 'Falha temporária da Meta.',
+  130472: 'Número em experimento da Meta; a mensagem não foi entregue.',
+};
+const metaFailText = (f: MetaFailure) => (f.code != null && META_FAIL_REASON[f.code]) || f.title || 'Motivo não informado pela Meta.';
 
 /** Canal oficial (Meta): situação e resultado dos últimos 7 dias. A ativação é feita pela equipe Portaria Prime. */
 export function OfficialWhatsAppCard() {
@@ -379,6 +392,19 @@ export function OfficialWhatsAppCard() {
                 <div key={label} className="rounded-xl border border-line p-2"><dt className="text-xs text-muted">{label} (7 dias)</dt><dd className="text-lg font-semibold">{value}</dd></div>
               ))}
             </dl>
+          )}
+          {!!n?.failures?.length && (
+            <details className="rounded-xl border border-line p-2 text-sm">
+              <summary className="cursor-pointer font-medium">Avisos não entregues ({n.failures.length}) — confira o cadastro</summary>
+              <ul className="mt-2 divide-y divide-line">
+                {n.failures.map((f) => (
+                  <li key={`${f.unit}-${f.phone_end}-${f.at}`} className="py-1.5">
+                    <p><strong>{f.unit}</strong> · celular final {f.phone_end}</p>
+                    <p className="text-xs text-muted">{metaFailText(f)}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           <p className="text-xs text-muted">“Entregues” e “Lidos” vêm da confirmação da própria Meta. Avisos anteriores à ativação não são reenviados.</p>
         </>

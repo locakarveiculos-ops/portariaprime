@@ -132,3 +132,16 @@ test('Meta: conferência periódica liga só modelos aprovados com o texto exato
   assert.deepEqual(saved[0], ['meta_channel_sync_templates', { p_tenant: 't1', p_templates: { package_received: defs.package_received.name,
     package_reminder: null, package_picked_up: null, access_received: null, access_approved: null, access_rejected: null } }]);
 }));
+
+test('Meta: recibo de falha grava só código e título do motivo (sem a mensagem detalhada)', () => withEnv(async () => {
+  const url = 'https://app.test/api/webhooks/meta-whatsapp';
+  const raw = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: phone_id },
+    statuses: [{ id: 'wamid.FALHA', status: 'failed', biz_opaque_callback_data: id, errors: [{ code: 131026, title: 'Message undeliverable', message: 'detalhe 5511999990001', error_data: { details: 'x' } }] },
+      { id: 'wamid.OK', status: 'delivered', errors: [{ code: 1, title: 'ignorar' }] }] } }] }] });
+  const sig = 'sha256=' + createHmac('sha256', 'secret-test').update(raw).digest('hex');
+  const calls = []; globalThis.fetch = async (u, i) => { calls.push([String(u).split('/').at(-1), JSON.parse(i.body)]); return Response.json(null); };
+  assert.equal((await POST(new Request(url, { method: 'POST', body: raw, headers: { 'x-hub-signature-256': sig } }))).status, 200);
+  const reasons = calls.filter(([fn]) => fn === 'meta_package_fail_reason');
+  assert.deepEqual(reasons, [['meta_package_fail_reason', { p_phone_id: phone_id, p_wamid: 'wamid.FALHA', p_code: 131026, p_title: 'Message undeliverable' }]]);
+  assert.equal(JSON.stringify(calls).includes('5511999990001'), false);
+}));

@@ -27,6 +27,12 @@ export async function metaCallback(req:Request):Promise<Response> {
       if(typeof s.id!=='string'||!s.id.startsWith('wamid.')||s.id.length>512||!['sent','failed','delivered','read'].includes(s.status))continue;
       const {error}=await svc.rpc('meta_package_receipt',{p_phone_id:phone,p_wamid:s.id,p_status:s.status,p_job:isUuid(s.biz_opaque_callback_data)?s.biz_opaque_callback_data:null});
       if(error)return json({error:'Persistência indisponível'},503);
+      // Motivo da falha: só código e título (a mensagem detalhada pode trazer dados do destinatário).
+      const e0=s.status==='failed'&&Array.isArray(s.errors)?s.errors[0]:null;
+      if(e0&&Number.isSafeInteger(e0.code)&&e0.code>=0&&e0.code<=999999){
+        const {error:fe}=await svc.rpc('meta_package_fail_reason',{p_phone_id:phone,p_wamid:s.id,p_code:e0.code,p_title:typeof e0.title==='string'?e0.title.slice(0,200):null});
+        if(fe)return json({error:'Persistência indisponível'},503);
+      }
     }
     for(const m of v.messages||[]){
       if(!/^55\d{10,11}$/.test(m?.from||''))continue;
