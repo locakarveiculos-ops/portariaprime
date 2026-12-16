@@ -93,3 +93,12 @@ test('envio do Termo: só com comodato_manage; 2 signatários na Autentique; est
     assert.equal(Buffer.from(pdf.pdfBase64, 'base64').subarray(0, 5).toString(), '%PDF-');
   } finally { globalThis.fetch = fetch0; restore(); }
 });
+
+test('aceite com Autentique recusa e-mail com "+" antes de registrar (a Autentique devolve format_is_invalid)', async () => {
+  const { parseAcceptInput } = await import('../../api/billing/_contract.ts');
+  const ok = { tenantId: '11111111-2222-4333-8444-555555555555', accepted: true, documentSha256: 'a'.repeat(64), plan: 'plano_100', cycle: 'monthly',
+    contractorName: 'Cond', contractorDocument: '11444777000161', contractorAddress: 'Rua das Flores, 10, Centro', representativeName: 'Maria Síndica',
+    representativeCpf: '52998224725', representativeEmail: 'maria@exemplo.invalid', representativePhone: '11999990000', representativeRole: 'Síndica', representativeAuthority: 'Ata de eleição' };
+  assert.equal(parseAcceptInput(ok).representativeEmail, 'maria@exemplo.invalid');
+  assert.throws(() => parseAcceptInput({ ...ok, representativeEmail: 'maria+condominio@exemplo.invalid' }), /sinal "\+"/);
+});

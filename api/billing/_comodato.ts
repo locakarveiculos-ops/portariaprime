@@ -85,6 +85,7 @@ export async function comodatoAction(action: string, request: Request) {
   const email = (d.contract?.representative_email || d.billing_email || '').toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(409, 'Condomínio sem e-mail do síndico para assinatura.');
   if (email === cfg.ownerEmail) throw new HttpError(409, 'O e-mail do síndico não pode ser o mesmo da Contratada.');
+  if (email.includes('+')) throw new HttpError(409, 'A Autentique não aceita e-mail com o sinal "+". Atualize o e-mail do síndico no contrato.');
   const name = d.contract?.representative_name || d.tenant.name;
   const { bytes, positions } = await renderComodatoTerm(d);
   try {

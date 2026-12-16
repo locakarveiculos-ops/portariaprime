@@ -47,6 +47,8 @@ export function parseAcceptInput(b: any) {
   // v1.0 (assinatura na Autentique): endereço, CPF e WhatsApp do síndico obrigatórios.
   const contractorAddress = typeof b.contractorAddress === 'string' && b.contractorAddress.trim() ? str(b.contractorAddress, 10, 300, 'Endereço do condomínio') : null;
   if (contractorAddress && (!cpf || !phone)) throw new HttpError(400, 'Informe CPF e WhatsApp do síndico para assinar o contrato.');
+  // A Autentique recusa e-mail com "+" (format_is_invalid): barra antes de registrar o aceite.
+  if (contractorAddress && email.includes('+')) throw new HttpError(400, 'A Autentique não aceita e-mail com o sinal "+". Informe outro e-mail do síndico.');
   return {
     tenantId: b.tenantId as string, documentSha256: b.documentSha256 as string, plan, cycle, proposal, contractorAddress,
     contractorName: str(b.contractorName, 2, 200, 'Nome do contratante'), contractorDocument,
