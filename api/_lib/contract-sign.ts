@@ -39,7 +39,7 @@ export async function sendForSignature(svc: any, acceptanceId: string) {
     const { text, sha256 } = fillContract(d);
     await rpc(svc, 'contract_signature_prepared', { p_acceptance: acceptanceId, p_text_sha256: sha256 });
     const { bytes, positions } = await renderOfficialContract(text, { contractor: `${d.contractor_name} · Representante: ${d.representative_name}`,
-      contractorDoc: `CNPJ/CPF: ${fmtDoc(d.contractor_document)} · CPF do síndico: ${fmtDoc(d.representative_cpf || '')}`, owner: cfg.ownerName });
+      contractorDoc: `CNPJ/CPF: ${fmtDoc(d.contractor_document)} · CPF do síndico: ${fmtDoc(d.representative_cpf || '')}`, owner: cfg.ownerName }, String(d.document_version || ''));
     const el = (p: { x: string; y: string; z: number }, element: 'SIGNATURE' | 'DATE') => ({ ...p, element });
     const doc = await createDocument(`Contrato Portaria Prime v${d.document_version} - ${d.contractor_name}`.slice(0, 180), bytes, [
       { name: d.representative_name, email: d.representative_email, positions: [el(positions.contractor[0], 'SIGNATURE'), el(positions.contractor[1], 'DATE')] },

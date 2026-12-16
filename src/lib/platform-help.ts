@@ -2,7 +2,7 @@ export const PLATFORM_SECTIONS = [
   ['overview', 'Visão geral'], ['tenants', 'Condomínios'], ['trials', 'Testes grátis'],
   ['plans', 'Planos'], ['orders', 'Pedidos e incidentes'], ['users', 'Usuários'],
   ['team', 'Equipe global'], ['notifications', 'Notificações'], ['contacts', 'Contatos e suporte'],
-  ['support', 'Suporte'], ['organizations', 'Administradoras'], ['devices', 'Dispositivos'], ['quotes', 'Orçamentos e propostas'],
+  ['support', 'Suporte'], ['organizations', 'Administradoras'], ['devices', 'Dispositivos'], ['comodato', 'Aparelhos em comodato'], ['quotes', 'Orçamentos e propostas'],
   ['costs', 'Custos e viabilidade'], ['legal', 'Jurídico e contratos'],
   ['reports', 'Relatórios'], ['audit', 'Auditoria'], ['settings', 'Configurações'], ['help', 'Ajuda'],
 ] as const;

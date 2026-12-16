@@ -1,5 +1,5 @@
 /**
- * PDF oficial do contrato v1.0 já preenchido (vai para a Autentique). A última página é a de
+ * PDF oficial do contrato já preenchido (vai para a Autentique). A última página é a de
  * assinaturas, com dois blocos fixos; as posições devolvidas são as que a Autentique usa para
  * carimbar a assinatura de cada parte (x/y em % da página, z = número da página).
  */
@@ -10,10 +10,10 @@ const M = 56;
 
 export type Positions = { contractor: { x: string; y: string; z: number }[]; owner: { x: string; y: string; z: number }[] };
 
-export async function renderOfficialContract(text: string, parties: { contractor: string; contractorDoc: string; owner: string }):
+export async function renderOfficialContract(text: string, parties: { contractor: string; contractorDoc: string; owner: string }, version = '1.2'):
   Promise<{ bytes: Uint8Array; positions: Positions }> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle('Contrato Portaria Prime v1.0'); pdf.setProducer('Portaria Prime'); pdf.setCreator('Portaria Prime');
+  pdf.setTitle(`Contrato Portaria Prime v${version}`); pdf.setProducer('Portaria Prime'); pdf.setCreator('Portaria Prime');
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const charset = new Set(font.getCharacterSet());
@@ -78,7 +78,7 @@ export async function renderOfficialContract(text: string, parties: { contractor
 
   const pages = pdf.getPages();
   pages.forEach((p, i) => {
-    const pg = `Contrato Portaria Prime v1.0 · Página ${i + 1} de ${pages.length}`;
+    const pg = `Contrato Portaria Prime v${version} · Página ${i + 1} de ${pages.length}`;
     p.drawText(pg, { x: A4[0] - M - font.widthOfTextAtSize(pg, 7), y: M - 24, size: 7, font, color: muted });
   });
   return { bytes: await pdf.save(), positions };

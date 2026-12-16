@@ -51,6 +51,8 @@ export interface FillData {
     monthly_amount_cents?: number | null;
     addons?: { code: string; name?: string; amount_cents?: number | null; status?: string }[] };
   trial_started_at?: string | null; trial_ends_at?: string | null; document_md: string;
+  /** Aparelho em comodato vigente (cadastro do Admin Master), quando já registrado. */
+  comodato_device?: { brand: string; model: string; imei1?: string | null; imei2?: string | null; serial_number?: string | null; accessories?: string[] } | null;
 }
 
 const units = (n: number) => n.toLocaleString('pt-BR');
@@ -87,7 +89,17 @@ function perUnitText(t: FillData['terms'], monthlyEquivalent: number, maxUnits?:
     : `${per(monthlyEquivalent)} (equivalente mensal do ciclo ${disc})`;
 }
 /** Identificação do aparelho em comodato: registrada no Termo de Recebimento e Comodato, na entrega (Cláusula 7A.2). */
-const NA_ENTREGA = 'a registrar no Termo de Recebimento e Comodato, na entrega';
+export const NA_ENTREGA = 'a registrar no Termo de Recebimento e Comodato, na entrega';
+/** Anexo I: dados do aparelho cadastrado no Admin; sem cadastro (ou campo vazio), o texto padrão da entrega. */
+export function deviceVars(c?: FillData['comodato_device']) {
+  const imei = [c?.imei1, c?.imei2].filter(Boolean).join(' / ');
+  const serie = c?.serial_number ? `Série ${c.serial_number}` : '';
+  return {
+    EQUIPAMENTO_MODELO: c?.brand && c?.model ? `${c.brand} ${c.model}` : NA_ENTREGA,
+    EQUIPAMENTO_IMEI: [imei, serie].filter(Boolean).join(' · ') || NA_ENTREGA,
+    EQUIPAMENTO_ACESSORIOS: c?.accessories?.length ? c.accessories.join(', ') : NA_ENTREGA,
+  };
+}
 
 export function contractVars(d: FillData): Record<string, string> {
   const tz = d.timezone || 'America/Sao_Paulo';
@@ -116,9 +128,7 @@ export function contractVars(d: FillData): Record<string, string> {
     TAXA_IMPLANTACAO_DESCRICAO: t.addons ? addonText(t, 'implantacao_inicial') : t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Isenta',
     TREINAMENTO_PRESENCIAL_DESCRICAO: addonText(t, 'treinamento_presencial'),
     PLANO_CUSTO_UNIDADE_DESCRICAO: perUnitText(t, monthly, lim.max_units),
-    EQUIPAMENTO_MODELO: NA_ENTREGA,
-    EQUIPAMENTO_IMEI: NA_ENTREGA,
-    EQUIPAMENTO_ACESSORIOS: NA_ENTREGA,
+    ...deviceVars(d.comodato_device),
     DATA_INICIO_TRIAL: day(start, tz),
     DATA_FIM_TRIAL: day(end, tz),
     DIA_VENCIMENTO: String(Number(new Date(end).toLocaleDateString('en-CA', { timeZone: tz }).slice(8, 10))),

@@ -12,6 +12,7 @@ import SupportPanel from './admin/SupportPanel';
 import SupportSettings from './admin/SupportSettings';
 import OrganizationsPanel from './admin/OrganizationsPanel';
 import DevicesPanel from './admin/DevicesPanel';
+import ComodatoPanel from './admin/ComodatoPanel';
 import QuotesPanel from './admin/QuotesPanel';
 import CostsPanel from './admin/CostsPanel';
 import LegalPanel from './admin/LegalPanel';
@@ -91,7 +92,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (!context) return;
     let active = true; setResult(null); setOverview(null); setError('');
-    if (['help', 'settings', 'support', 'organizations', 'quotes', 'costs', 'legal'].includes(section)) { setLoading(false); return; }
+    if (['help', 'settings', 'support', 'organizations', 'quotes', 'costs', 'legal', 'comodato'].includes(section)) { setLoading(false); return; }
     if (!context.capabilities.includes(section === 'overview' ? 'overview' : listSection)) { setLoading(false); return; }
     setLoading(true);
     const request = section === 'overview'
@@ -123,6 +124,7 @@ export default function AdminPage() {
     {section === 'support' && can('support') ? <><SupportPanel context={context} />{can('support_manage') && <SupportSettings context={context} />}</>
       : section === 'organizations' && can('organizations') ? <OrganizationsPanel context={context} />
       : section === 'devices' && can('devices') ? <DevicesPanel context={context} />
+      : section === 'comodato' && can('comodato') ? <ComodatoPanel context={context} />
       : section === 'quotes' && can('quotes') ? <QuotesPanel capabilities={context.capabilities} />
       : section === 'costs' && can('costs') ? <CostsPanel capabilities={context.capabilities} />
       : section === 'legal' && can('legal') ? <LegalPanel canManage={can('legal_manage')} />

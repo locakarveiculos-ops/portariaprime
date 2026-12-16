@@ -140,7 +140,7 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
         className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} ${footer ? 'h-full sm:h-auto' : 'max-h-[92dvh] rounded-t-2xl'} sm:max-h-[92dvh] flex flex-col sm:rounded-2xl bg-surface border border-line`}>
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <h2 className="font-semibold text-text">{title}{step && <span className="block text-xs font-normal text-muted" aria-live="polite">{step}</span>}</h2>
-          <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-surface-2" aria-label="Fechar"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} className="min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-surface-2" aria-label="Fechar"><X className="w-5 h-5" /></button>
         </div>
         <div ref={body} tabIndex={-1} className="p-4 flex-1 min-h-0 overflow-y-auto outline-none">{children}</div>
         {footer && <div className="flex flex-wrap gap-2 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&>button]:flex-1">{footer}</div>}

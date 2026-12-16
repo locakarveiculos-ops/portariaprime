@@ -8,6 +8,7 @@ import { navigate, onLink } from '../../lib/router';
 import { publicLogoUrl } from '../../lib/theme';
 import { DEMO } from '../../demo/mode';
 import { Alert } from '../../components/ui';
+import { ContractNotice } from './ContractNotice';
 import { NotificationBell } from '../../components/NotificationBell';
 import { ShiftCountdown } from '../../components/ShiftCountdown';
 import { useTour } from '../../components/TourGuide';
@@ -194,6 +195,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
           {t.isStaff && state === 'grace' && t.can('billing') && (
             <Alert tone="warning">O acesso pago terminou. Período de carência: regularize para não bloquear novos recebimentos. <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Pagar assinatura</a></Alert>
           )}
+          {t.isStaff && t.can('billing') && (area === 'painel' || area === 'configuracoes') && <ContractNotice tenantId={t.tenant.id} base={base} />}
           <ScreenHelp area={area} base={base} />
           {children}
         </main>

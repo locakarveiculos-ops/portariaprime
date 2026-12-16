@@ -9,6 +9,7 @@ import { json } from '../_lib/http.js';
 import { serviceClient } from '../_lib/supabase.js';
 import { optionalEnv } from '../_lib/env.js';
 import { verifyWebhookSignature } from '../_lib/autentique.js';
+import { syncTerm } from '../billing/_comodato.js';
 import { syncSignature } from '../_lib/contract-sign.js';
 
 const RELEVANT = /^(signature\.(accepted|rejected|updated)|document\.(finished|updated))$/;
@@ -49,7 +50,14 @@ export async function autentiqueWebhook(request: Request): Promise<Response> {
     .update({ status, error: err ? err.slice(0, 500) : null, processed_at: new Date().toISOString() }).eq('event_id', evt.eventId);
   if (!RELEVANT.test(evt.type) || !evt.documentId) { await finish('ignored'); return json({ ok: true }); }
   const { data: acceptance } = await svc.rpc('contract_signature_by_document', { p_document_id: evt.documentId });
-  if (!acceptance) { await finish('ignored', 'documento não pertence a um contrato'); return json({ ok: true }); }
+  if (!acceptance) {
+    // Termo de Comodato do aparelho (mesma conta Autentique): consulta a API e aplica o estado.
+    const { data: device } = await svc.rpc('comodato_term_by_document', { p_document_id: evt.documentId });
+    if (!device) { await finish('ignored', 'documento não pertence a um contrato'); return json({ ok: true }); }
+    try { await Promise.race([syncTerm(svc, device), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000))]); await finish('processed'); }
+    catch (e: any) { await finish('error', String(e?.message || e)); }
+    return json({ ok: true });
+  }
   try {
     await Promise.race([syncSignature(svc, acceptance), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000))]);
     await finish('processed');

@@ -7,6 +7,7 @@ import { brl, CYCLE_LABEL, CYCLE_MONTHS, dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Field, Select, Spinner, useAction } from '../../components/ui';
 import { ContractsCard } from './ContractsCard';
 import { AddonsCard } from './AddonsCard';
+import { ComodatoCard } from './ComodatoCard';
 import { isTier, rangeLabel, tierForUnits, tierPlans, tierRange } from '../../lib/tiers';
 
 const STATUS: Record<string, [string, 'success' | 'warning' | 'danger' | 'accent' | 'neutral']> = {
@@ -109,6 +110,8 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
       </Card>
 
       <ContractsCard />
+
+      <ComodatoCard tenantId={t.tenant.id} tz={tz} />
 
       <AddonsCard tenantId={t.tenant.id} tz={tz} canPay={t.can('billing')} />
 
