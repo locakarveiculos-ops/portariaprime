@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Building2, ChevronRight, HelpCircle, LogOut, Plus, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { Bell, BellOff, Building2, ChevronRight, HelpCircle, LogOut, Palette, Plus, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { AppearancePanel } from '../../components/Appearance';
 import { supabase } from '../../lib/supabase';
 import { rpc } from '../../lib/api';
 import { useSession } from '../../lib/session';
@@ -143,6 +144,10 @@ export function ContaPage() {
             </form>
           ) : <Button variant="secondary" onClick={() => { setAdd(true); setForm({ ...form, unit: p.units[0]?.id || '' }); }}><Plus className="w-4 h-4" aria-hidden /> Adicionar familiar sem conta</Button>}
         </div>
+      </Section>
+
+      <Section id="aparencia" icon={Palette} title="Aparência">
+        <AppearancePanel />
       </Section>
 
       <Section id="notificacoes" icon={Bell} title="Notificações" data-tour="morador-avisos">

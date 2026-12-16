@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { api, rpc } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
-import { applyTheme, contrast, publicLogoUrl } from '../../../lib/theme';
+import { PALETTES, applyTheme, contrast, publicLogoUrl } from '../../../lib/theme';
 import { uploadLogo } from '../../../lib/files';
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner, useAction } from '../../../components/ui';
 
@@ -66,6 +66,19 @@ export function BrandingCard() {
             <input type="color" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} className="h-11 w-full rounded-xl border border-line bg-surface p-1" />
           </Field>
         ))}
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Temas prontos</p>
+        <div role="group" aria-label="Temas prontos" className="flex flex-wrap gap-2">
+          {PALETTES.map((p) => {
+            const on = form.color_primary.toLowerCase() === p.light.primary.toLowerCase() && form.color_secondary.toLowerCase() === p.light.secondary.toLowerCase();
+            return <button key={p.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, color_primary: p.light.primary, color_secondary: p.light.secondary, color_accent: p.light.accent })}
+              className={`flex items-center gap-2 rounded-xl border px-3 min-h-11 text-sm ${on ? 'border-primary ring-2 ring-primary/30' : 'border-line hover:bg-surface-2'}`}>
+              <span className="flex gap-0.5" aria-hidden>{[p.light.primary, p.light.secondary, p.light.accent].map((c) => <span key={c} className="h-4 w-4 rounded-full border-2 border-surface" style={{ background: c }} />)}</span>{p.name}
+            </button>;
+          })}
+        </div>
+        <p className="text-xs text-muted">Define as cores padrão do condomínio. Cada morador e porteiro ainda pode escolher claro/escuro e outra paleta só para si, em Aparência.</p>
       </div>
       {!legible && <Alert tone="warning">Contraste baixo: textos sobre a cor primária ficariam ilegíveis.</Alert>}
       <div className="flex items-center gap-4">

@@ -1,52 +1,61 @@
 /**
- * Tema por condomínio: aplica cores do tenant como variáveis CSS na raiz e
- * restaura o padrão Portaria Prime ao sair/trocar de condomínio.
+ * Tema do app (dentro do condomínio): cores da marca do condomínio + preferências de aparência de cada
+ * pessoa neste aparelho (claro/escuro, paleta e tamanho do texto). Fora do condomínio (site, cadastro,
+ * Admin) volta ao padrão Portaria Prime claro.
  */
 import { supabaseUrl } from './supabase';
+import { Appearance, Branding, paletteById, resolveMode, themeVars } from './theme-core';
 
-export interface Branding {
-  display_name?: string | null;
-  logo_path?: string | null;
-  color_primary?: string | null;
-  color_secondary?: string | null;
-  color_accent?: string | null;
-  theme?: 'light' | 'dark' | 'system';
-  app_icons_version?: number | null;
+export * from './theme-core';
+
+/* Preferências pessoais (neste aparelho). */
+const KEY = 'pp_appearance';
+const DEFAULT: Appearance = { mode: 'condo', palette: 'condo', text: 'normal' };
+let prefs: Appearance = load();
+const listeners = new Set<() => void>();
+function load(): Appearance {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!v || typeof v !== 'object') return { ...DEFAULT };
+    return {
+      mode: ['condo', 'light', 'dark', 'system'].includes(v.mode) ? v.mode : 'condo',
+      palette: v.palette === 'condo' || paletteById(v.palette) ? v.palette : 'condo',
+      text: v.text === 'large' ? 'large' : 'normal',
+    };
+  } catch { return { ...DEFAULT }; }
 }
-
-const HEX = /^#[0-9A-Fa-f]{6}$/;
-
-function luminance(hex: string) {
-  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+export const getAppearance = () => prefs;
+export function setAppearance(p: Partial<Appearance>) {
+  prefs = { ...prefs, ...p };
+  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* aparelho sem armazenamento: vale só nesta sessão */ }
+  render();
+  listeners.forEach((l) => l());
 }
+export function subscribeAppearance(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
-/** Razão de contraste WCAG entre duas cores. */
-export function contrast(a: string, b: string) {
-  const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (l1 + 0.05) / (l2 + 0.05);
-}
+let branding: Branding | null = null;
+let media: MediaQueryList | null = null;
 
-/** Texto legível sobre a cor (branco ou tinta). */
-export function onColor(hex: string) {
-  return contrast(hex, '#FFFFFF') >= contrast(hex, '#18283A') ? '#FFFFFF' : '#18283A';
+const MANAGED = ['--c-primary', '--c-primary-fg', '--c-secondary', '--c-accent', '--c-bg', '--c-surface', '--c-surface-2', '--c-border'];
+
+function render() {
+  const root = document.documentElement;
+  for (const k of MANAGED) root.style.removeProperty(k);
+  if (!branding) { root.dataset.theme = 'light'; root.dataset.text = 'normal'; return; }
+  const mode = resolveMode(branding, prefs, !!media?.matches);
+  root.dataset.theme = mode;
+  root.dataset.text = prefs.text;
+  for (const [k, val] of Object.entries(themeVars(branding, prefs, mode))) root.style.setProperty(k, val);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--c-surface').trim() || '#101F30');
 }
 
 export function applyTheme(b: Branding | null) {
-  const root = document.documentElement;
-  const mode = b?.theme === 'dark' || (b?.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches && b?.theme === 'system')
-    ? 'dark' : 'light';
-  root.dataset.theme = b ? mode : 'light';
-  for (const k of ['--c-primary', '--c-primary-fg', '--c-secondary', '--c-accent']) root.style.removeProperty(k);
-  if (!b) return;
-  // No escuro a primária vira cor clara de destaque; só aplicamos a do tenant no claro.
-  if (mode === 'light' && b.color_primary && HEX.test(b.color_primary)) {
-    root.style.setProperty('--c-primary', b.color_primary);
-    root.style.setProperty('--c-primary-fg', onColor(b.color_primary));
+  branding = b;
+  if (!media && typeof matchMedia !== 'undefined') {
+    media = matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener?.('change', () => render());
   }
-  if (b.color_secondary && HEX.test(b.color_secondary)) root.style.setProperty('--c-secondary', b.color_secondary);
-  if (b.color_accent && HEX.test(b.color_accent)) root.style.setProperty('--c-accent', b.color_accent);
+  render();
 }
 
 export function publicLogoUrl(path: string | null | undefined) {

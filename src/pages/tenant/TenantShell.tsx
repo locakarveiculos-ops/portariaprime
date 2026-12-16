@@ -1,6 +1,7 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { LifeBuoy, BarChart3, Building2, ChevronsLeft, ChevronsRight, CircleUser, HelpCircle, LayoutDashboard, LogOut, Megaphone, Menu, MessagesSquare, Package, Radar, Contact, Settings, Shield, Smartphone, Truck, UserCheck, Users, X } from 'lucide-react';
+import { Building2, ChartNoAxesCombined, ChevronsLeft, ChevronsRight, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound, X } from 'lucide-react';
+import { AppearanceButton } from '../../components/Appearance';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { supabase } from '../../lib/supabase';
@@ -15,7 +16,8 @@ import { useTour } from '../../components/TourGuide';
 import { articleFor } from '../../lib/help';
 import { loadProgress, saveProgress, toursFor } from '../../lib/tours';
 
-interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number }
+const GROUPS = ['Operação', 'Comunidade', 'Gestão'];
+interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number; group?: string }
 
 /** Solicitações de cadastro pendentes (só quem aprova); atualiza com o aviso em tempo real e ao voltar à tela. */
 function usePendingAccess(tenantId: string, enabled: boolean) {
@@ -107,21 +109,22 @@ export function TenantShell({ area, children }: { area: string; children: React.
   const admin = role === 'admin';
   const pending = usePendingAccess(t.tenant.id, t.can('approve'));
   const items: NavItem[] = [
-    { area: 'painel', label: 'Visão geral', icon: LayoutDashboard, show: admin },
-    { area: 'central', label: 'Central da portaria', icon: Radar, show: t.isStaff && t.hasModule('concierge') },
-    { area: 'portaria', label: 'Encomendas', icon: Package, show: t.isStaff, match: ['portaria', 'totem-equipe'] },
-    { area: 'visitantes', label: 'Visitantes', icon: Contact, show: t.isStaff && t.hasModule('visitors') },
-    { area: 'pessoas', label: 'Unidades e moradores', icon: Users, show: t.can('approve') || admin, badge: pending },
-    { area: 'relatorios', label: 'Relatórios', icon: BarChart3, show: admin },
-    { area: 'entregadores', label: 'Entregadores', icon: Truck, show: admin },
-    { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve') },
-    { area: 'conversas', label: 'Conversas do WhatsApp', icon: MessagesSquare, show: t.can('settings') && (DEMO || !!t.overview?.entitlements?.feature_whatsapp) },
-    { area: 'auditoria-portaria', label: 'Auditoria da portaria', icon: UserCheck, show: t.can('team') },
+    // Agrupado por tarefa: operação do dia a dia, comunidade (pessoas e comunicação) e gestão.
+    { area: 'painel', label: 'Visão geral', icon: LayoutDashboard, show: admin, group: 'Operação' },
+    { area: 'central', label: 'Central da portaria', icon: ConciergeBell, show: t.isStaff && t.hasModule('concierge'), group: 'Operação' },
+    { area: 'portaria', label: 'Encomendas', icon: PackageOpen, show: t.isStaff, match: ['portaria', 'totem-equipe'], group: 'Operação' },
+    { area: 'visitantes', label: 'Visitantes', icon: DoorOpen, show: t.isStaff && t.hasModule('visitors'), group: 'Operação' },
+    { area: 'pessoas', label: 'Unidades e moradores', icon: UsersRound, show: t.can('approve') || admin, badge: pending, group: 'Comunidade' },
+    { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve'), group: 'Comunidade' },
+    { area: 'conversas', label: 'Conversas do WhatsApp', icon: MessageCircleMore, show: t.can('settings') && (DEMO || !!t.overview?.entitlements?.feature_whatsapp), group: 'Comunidade' },
+    { area: 'relatorios', label: 'Relatórios', icon: ChartNoAxesCombined, show: admin, group: 'Gestão' },
+    { area: 'entregadores', label: 'Entregadores', icon: Truck, show: admin, group: 'Gestão' },
+    { area: 'auditoria-portaria', label: 'Auditoria da portaria', icon: ShieldCheck, show: t.can('team'), group: 'Gestão' },
   ];
   const bottom: NavItem[] = [
-    { area: 'configuracoes', label: 'Configurações', icon: Settings, show: t.can('settings') || t.can('billing') || t.can('team'), match: ['configuracoes', 'assinatura'] },
-    { area: 'suporte', label: 'Suporte', icon: LifeBuoy, show: t.isStaff },
-    { area: 'ajuda', label: 'Ajuda', icon: HelpCircle, show: true },
+    { area: 'configuracoes', label: 'Configurações', icon: Settings2, show: t.can('settings') || t.can('billing') || t.can('team'), match: ['configuracoes', 'assinatura'] },
+    { area: 'suporte', label: 'Suporte', icon: Headset, show: t.isStaff },
+    { area: 'ajuda', label: 'Ajuda', icon: CircleHelp, show: true },
   ];
   const name = t.branding?.display_name || t.tenant.name;
   const logo = publicLogoUrl(t.branding?.logo_path);
@@ -142,8 +145,9 @@ export function TenantShell({ area, children }: { area: string; children: React.
     return (
       <a key={i.area} href={`${base}/${i.area}`} onClick={(e) => { onLink(e); setOpen(false); }} aria-current={active ? 'page' : undefined}
         title={mini ? i.label : undefined} aria-label={mini || i.badge ? `${i.label}${i.badge ? ` (${i.badge} pendente${i.badge > 1 ? 's' : ''})` : ''}` : undefined}
-        className={`relative flex items-center gap-3 rounded-xl ${mini ? 'justify-center' : 'px-3'} min-h-11 text-sm font-medium transition-colors ${active ? 'bg-primary text-primary-fg' : 'text-text hover:bg-surface-2'}`}>
-        <i.icon className="w-5 h-5 shrink-0" aria-hidden />{!mini && <span className="truncate flex-1">{i.label}</span>}
+        className={`group relative flex items-center gap-3 rounded-xl ${mini ? 'justify-center' : 'px-3'} min-h-11 text-sm font-medium transition-colors ${active ? 'bg-primary/10 text-primary font-semibold' : 'text-muted hover:text-text hover:bg-surface-2'}`}>
+        {active && <span aria-hidden className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-primary" />}
+        <i.icon className={`w-5 h-5 shrink-0 ${active ? '' : 'opacity-80 group-hover:opacity-100'}`} strokeWidth={active ? 2.25 : 1.85} aria-hidden />{!mini && <span className="truncate flex-1">{i.label}</span>}
         {!!i.badge && <span aria-hidden data-testid={`badge-${i.area}`} className={`${mini ? 'absolute top-1 right-1' : ''} min-w-5 h-5 px-1 rounded-full bg-danger text-white text-[11px] font-semibold grid place-items-center`}>{i.badge > 99 ? '99+' : i.badge}</span>}
       </a>
     );
@@ -151,11 +155,20 @@ export function TenantShell({ area, children }: { area: string; children: React.
   const nav = (mini: boolean) => (
     <div className="flex flex-col flex-1 min-h-0">
       <div className={`flex items-center gap-3 min-w-0 ${mini ? 'justify-center' : ''}`} title={mini ? name : undefined}>
-        {logo ? <img src={logo} alt={mini ? name : ''} className="h-10 w-10 rounded-lg object-contain bg-surface-2 shrink-0" />
-          : <span className="h-10 w-10 rounded-lg bg-primary text-primary-fg grid place-items-center shrink-0" aria-label={mini ? name : undefined}><Building2 className="w-5 h-5" /></span>}
+        {logo ? <img src={logo} alt={mini ? name : ''} className="h-10 w-10 rounded-xl object-contain bg-surface-2 ring-1 ring-line shrink-0" />
+          : <span className="h-10 w-10 rounded-xl bg-primary text-primary-fg grid place-items-center shrink-0 shadow-soft" aria-label={mini ? name : undefined}><Building2 className="w-5 h-5" /></span>}
         {!mini && <div className="min-w-0"><p className="font-semibold truncate" title={name}>{name}</p><p className="text-xs text-muted">{admin ? 'Administração' : role === 'porteiro' ? 'Portaria' : 'Morador'}</p></div>}
       </div>
-      <nav aria-label="Principal" className="mt-6 space-y-1 overflow-y-auto flex-1 min-h-0">{items.filter((i) => i.show).map((i) => link(i, mini))}</nav>
+      <nav aria-label="Principal" className="mt-5 overflow-y-auto flex-1 min-h-0 space-y-4">
+        {GROUPS.map((g) => {
+          const list = items.filter((i) => i.show && i.group === g);
+          if (!list.length) return null;
+          return <div key={g} className="space-y-1" role="group" aria-label={g}>
+            {mini ? <hr className="border-line mx-2" aria-hidden /> : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">{g}</p>}
+            {list.map((i) => link(i, mini))}
+          </div>;
+        })}
+      </nav>
       <div className="pt-3 mt-3 border-t border-line space-y-1">{bottom.filter((i) => i.show).map((i) => link(i, mini))}
         {!mini && <p className="text-[11px] text-muted pt-2 px-3">Tecnologia Portaria Prime</p>}</div>
     </div>
@@ -179,10 +192,12 @@ export function TenantShell({ area, children }: { area: string; children: React.
         </div>
       )}
       <div className="min-w-0 flex flex-col" inert={open ? true : undefined}>
-        <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-line bg-surface px-2 sm:px-4 min-h-14 pt-[env(safe-area-inset-top)]">
+        <div className="pp-brandbar h-1" aria-hidden />
+        <header className="pp-glass sticky top-0 z-30 flex items-center gap-1 border-b border-line px-2 sm:px-4 min-h-14 pt-[env(safe-area-inset-top)]">
           <button ref={menuBtn} onClick={() => setOpen(true)} aria-label="Abrir menu" className="lg:hidden min-h-11 min-w-11 grid place-items-center"><Menu /></button>
-          <p className="font-semibold truncate flex-1 px-1">{TITLES[area] || name}</p>
+          <p className="font-semibold tracking-tight truncate flex-1 px-1">{TITLES[area] || name}</p>
           <ShiftCountdown />
+          <AppearanceButton />
           <NotificationBell />
           <AccountMenu base={base} />
         </header>

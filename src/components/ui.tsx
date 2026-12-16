@@ -9,8 +9,8 @@ type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent';
 const btnBase =
   'inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-11 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 const btnVariants: Record<BtnVariant, string> = {
-  primary: 'bg-primary text-primary-fg hover:opacity-90',
-  secondary: 'bg-surface text-text border border-line hover:bg-surface-2',
+  primary: 'bg-primary text-primary-fg shadow-soft hover:opacity-90 active:scale-[0.99]',
+  secondary: 'bg-surface text-text border border-line shadow-soft hover:bg-surface-2',
   ghost: 'text-text hover:bg-surface-2',
   danger: 'bg-danger text-white hover:opacity-90',
   accent: 'bg-secondary text-white hover:opacity-90',
@@ -50,7 +50,7 @@ export function Select({ className = '', ...p }: React.SelectHTMLAttributes<HTML
 }
 
 export function Card({ className = '', ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...p} className={`rounded-2xl border border-line bg-surface p-4 sm:p-5 ${className}`} />;
+  return <div {...p} className={`rounded-2xl border border-line bg-surface shadow-card p-4 sm:p-5 ${className}`} />;
 }
 
 export function Alert({ tone = 'info', children }: { tone?: 'info' | 'warning' | 'danger' | 'success'; children: React.ReactNode }) {
@@ -137,7 +137,7 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
       // Passo a passo não fecha com toque fora: evita perder o que já foi preenchido.
       onMouseDown={(e) => !footer && e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
-        className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} ${footer ? 'h-full sm:h-auto' : 'max-h-[92dvh] rounded-t-2xl'} sm:max-h-[92dvh] flex flex-col sm:rounded-2xl bg-surface border border-line`}>
+        className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} ${footer ? 'h-full sm:h-auto' : 'max-h-[92dvh] rounded-t-2xl'} sm:max-h-[92dvh] flex flex-col sm:rounded-2xl bg-surface border border-line shadow-float`}>
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <h2 className="font-semibold text-text">{title}{step && <span className="block text-xs font-normal text-muted" aria-live="polite">{step}</span>}</h2>
           <button type="button" onClick={onClose} className="min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-surface-2" aria-label="Fechar"><X className="w-5 h-5" /></button>

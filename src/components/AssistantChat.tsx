@@ -74,7 +74,7 @@ export function AssistantChat() {
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#075E54] text-white px-4 py-3">
         <p className="font-semibold flex items-center gap-2"><Bot className="w-5 h-5" aria-hidden /> Portaria Prime IA · simulação</p>
         <label className="text-sm flex items-center gap-2">Nível
-          <select value={level} onChange={(e) => setLevel(e.target.value as Level)} className="rounded-lg text-text bg-white px-2 py-1 min-h-9">
+          <select value={level} onChange={(e) => setLevel(e.target.value as Level)} className="rounded-lg text-[#111] bg-white px-2 py-1 min-h-9">
             {(Object.keys(LEVELS) as Level[]).map((k) => <option key={k} value={k}>{LEVELS[k].title}</option>)}
           </select>
         </label>

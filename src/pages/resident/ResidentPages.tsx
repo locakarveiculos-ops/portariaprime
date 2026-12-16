@@ -59,12 +59,15 @@ export function InicioPage() {
   const nm = firstName(r.name);
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-sm text-muted">{greeting(t.tenant.timezone)}{nm ? `, ${nm}` : ''}</p>
-        <h1 className="text-2xl font-semibold mt-0.5" data-tour="morador-aguardando">
-          {n === 0 ? 'Nenhuma encomenda aguardando retirada' : n === 1 ? 'Você tem 1 encomenda para retirar' : `Você tem ${n} encomendas para retirar`}
-        </h1>
-      </div>
+      <section className="pp-hero rounded-3xl p-5 sm:p-6 shadow-card" aria-labelledby="inicio-h">
+        <p className="text-sm opacity-85">{greeting(t.tenant.timezone)}{nm ? `, ${nm}` : ''}</p>
+        <div className="mt-1 flex items-end justify-between gap-4">
+          <h1 id="inicio-h" className="text-2xl font-semibold tracking-tight" data-tour="morador-aguardando">
+            {n === 0 ? 'Nenhuma encomenda aguardando retirada' : n === 1 ? 'Você tem 1 encomenda para retirar' : `Você tem ${n} encomendas para retirar`}
+          </h1>
+          {n > 0 && <span aria-hidden className="shrink-0 grid place-items-center h-14 w-14 rounded-2xl bg-current/10 ring-1 ring-current/25 text-2xl font-bold">{n}</span>}
+        </div>
+      </section>
       {error && <Alert tone="warning">Não foi possível atualizar agora. Mostrando a última consulta.</Alert>}
 
       {n > 0 ? (

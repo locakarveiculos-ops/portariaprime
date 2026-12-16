@@ -47,7 +47,7 @@ export function TenantProvider({ link, children }: { link: TenantLink; children:
       const result = await loadTenantInfo(supabase, () => rpc('subscription_overview', { p_tenant: link.tenant_id }), link.tenant_id);
       if (generation.current !== current) return;
       setInfo(result);
-      applyTheme(result.branding);
+      applyTheme(result.branding || {}); // sem marca cadastrada: padrão Prime, mas com a aparência pessoal
     } catch (e: any) {
       if (generation.current === current) setError(e.message);
     }
