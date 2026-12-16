@@ -26,7 +26,12 @@ async function gql(body: BodyInit, json: boolean) {
   const r = await fetch(URL_API, { method: 'POST', body, signal: AbortSignal.timeout(30000),
     headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) } });
   const d: any = await r.json().catch(() => null);
-  if (!r.ok || !d || d.errors?.length) throw new Error(`Autentique HTTP ${r.status}: ${String(d?.errors?.[0]?.message || d?.message || 'resposta inválida').slice(0, 200)}`);
+  if (!r.ok || !d || d.errors?.length) {
+    // "validation" traz o detalhe por campo em extensions.validation (ex.: {"signers.0.email":["invalid"]}); só nomes de campo e códigos.
+    const v = d?.errors?.[0]?.extensions?.validation;
+    const detail = v && typeof v === 'object' ? ` ${JSON.stringify(v).replace(/[^\w.:,\[\]{}"-]/g, '').slice(0, 300)}` : '';
+    throw new Error(`Autentique HTTP ${r.status}: ${String(d?.errors?.[0]?.message || d?.message || 'resposta inválida').slice(0, 200)}${detail}`);
+  }
   return d.data;
 }
 
