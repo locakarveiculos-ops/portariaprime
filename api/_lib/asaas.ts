@@ -32,8 +32,11 @@ export async function createAsaasCheckout(i: { orderNsu: string; amountCents: nu
   canonical.searchParams.set('id', id);
   if (d.link == null) return { id, url: canonical.href };
   let url: URL; try { url = new URL(d.link); } catch { throw new ProviderError('Link Asaas inválido.', true); }
-  const queryForm = url.pathname === '/checkoutSession/show' && url.search === `?id=${id}`;
-  const pathForm = url.pathname === `/checkoutSession/show/${id}` && !url.search;
+  // O Asaas passou a devolver um prefixo numérico de conta no caminho (ex.: /000/checkoutSession/show/<id>, visto em produção
+  // em 16/12/2026). Aceita só esse prefixo de dígitos; domínio e id continuam conferidos.
+  const path = url.pathname.replace(/^\/\d{1,6}(?=\/checkoutSession\/)/, '');
+  const queryForm = path === '/checkoutSession/show' && url.search === `?id=${id}`;
+  const pathForm = path === `/checkoutSession/show/${id}` && !url.search;
   if (![origin, canonical.origin].includes(url.origin) || url.username || url.password || url.hash || !(queryForm || pathForm)) throw new ProviderError('Checkout Asaas não confirmado.', true);
   return { id, url: url.href };
 }

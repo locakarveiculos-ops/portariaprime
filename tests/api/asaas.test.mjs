@@ -208,7 +208,12 @@ test('checkout: resposta só com UUID ou com link por parâmetro produz URL ofic
       checkoutResponse = response;
       assert.deepEqual(await create(), {id:CHK_ID,url});
     }
-    for (const response of [{id:'-'.repeat(36)},{id:CHK_ID,link:'https://example.invalid/'},{id:CHK_ID,link:url.replace(CHK_ID,crypto.randomUUID())}]) {
+    // Formato real de produção (16/12/2026): prefixo numérico antes de /checkoutSession.
+    const prefixed = `https://sandbox.asaas.com/000/checkoutSession/show/${CHK_ID}`;
+    checkoutResponse = { id: CHK_ID, link: prefixed };
+    assert.deepEqual(await create(), { id: CHK_ID, url: prefixed });
+    for (const response of [{id:'-'.repeat(36)},{id:CHK_ID,link:'https://example.invalid/'},{id:CHK_ID,link:url.replace(CHK_ID,crypto.randomUUID())},
+      {id:CHK_ID,link:`https://sandbox.asaas.com/x/checkoutSession/show/${CHK_ID}`},{id:CHK_ID,link:`https://sandbox.asaas.com/000/outra/checkoutSession/show/${CHK_ID}`}]) {
       checkoutResponse = response;
       await assert.rejects(create(), e => e.ambiguous === true);
     }
