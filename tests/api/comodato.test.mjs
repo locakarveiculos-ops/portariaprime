@@ -102,3 +102,10 @@ test('aceite com Autentique recusa e-mail com "+" antes de registrar (a Autentiq
   assert.equal(parseAcceptInput(ok).representativeEmail, 'maria@exemplo.invalid');
   assert.throws(() => parseAcceptInput({ ...ok, representativeEmail: 'maria+condominio@exemplo.invalid' }), /sinal "\+"/);
 });
+
+test('painel do síndico: erro técnico da Autentique vira orientação clara', async () => {
+  const { signError } = await import('../../src/lib/sign-error.ts');
+  assert.match(signError('Autentique HTTP 200: validation {"signers.0.email":["format_is_invalid"]}'), /sinal "\+"/);
+  assert.match(signError('Autentique HTTP 500: erro'), /Atualizar status/);
+  assert.equal(signError('Documento recusado pelo síndico'), 'Documento recusado pelo síndico');
+});

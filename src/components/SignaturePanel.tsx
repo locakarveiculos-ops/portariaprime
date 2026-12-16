@@ -1,4 +1,5 @@
 // Situação das duas assinaturas (Autentique), botão para assinar, "Já assinei / Atualizar status" e PDF assinado.
+import { signError } from '../lib/sign-error';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, rpc } from '../lib/api';
 import { dateTime } from '../lib/format';
@@ -25,7 +26,7 @@ export function SignatureRow({ s, onChange }: { s: SigRow; onChange?: () => void
     <div className="flex flex-wrap items-center gap-2"><Badge tone={tone}>{label}</Badge>{s.sandbox && <Badge tone="neutral">teste (sandbox)</Badge>}</div>
     <ul className="text-sm space-y-1" aria-live="polite">{check(s.contractor_signed_at, 'Assinatura do Condomínio (Síndico)')}{check(s.owner_signed_at, 'Assinatura da Portaria Prime (Contratada)')}</ul>
     {s.rejected_reason && <Alert tone="danger">Recusado: {s.rejected_reason}. Fale com a Portaria Prime para gerar uma nova via.</Alert>}
-    {s.last_error && <Alert tone="warning">{s.last_error}</Alert>}
+    {s.last_error && <Alert tone="warning">{signError(s.last_error)}</Alert>}
     <div className="flex flex-wrap gap-2">
       {s.sign_url && <a href={s.sign_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 min-h-11 bg-primary text-primary-fg font-semibold">✍️ Assinar contrato agora na Autentique</a>}
       {s.contract_status !== 'fully_signed' && s.contract_status !== 'rejected' && <Button variant="secondary" loading={busy} onClick={sync}>🔄 Já assinei / Atualizar status</Button>}
@@ -43,3 +44,4 @@ export function SignaturePanel({ acceptanceId, tenantId }: { acceptanceId: strin
   useEffect(() => { void load(); const id = setInterval(load, 15000); return () => clearInterval(id); }, [load]);
   return row ? <SignatureRow s={row} onChange={load} /> : <Spinner />;
 }
+
