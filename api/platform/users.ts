@@ -1,6 +1,7 @@
 import { appUrl } from '../_lib/env.js';
 import { handler, HttpError, isUuid, json, readJson } from '../_lib/http.js';
-import { requireUser, rpcError } from '../_lib/supabase.js';
+import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
+import { sendPasswordRecovery } from '../_lib/password-recovery.js';
 
 /** Recuperação oficial: nunca gera nem devolve links/tokens administrativos. */
 export const POST = handler(async (request) => {
@@ -17,10 +18,10 @@ export const POST = handler(async (request) => {
   });
   if (error) rpcError(error);
   if (!data?.email) throw new HttpError(409, 'Conta sem endereço disponível para recuperação.');
-  const { error: sendError } = await client.auth.resetPasswordForEmail(data.email, { redirectTo });
-  if (sendError) {
-    console.error('[platform.password_reset]', sendError.status || 'provider_error');
-    throw new HttpError(sendError.status === 429 ? 429 : 502, 'O provedor não confirmou o envio. Aguarde e tente novamente; nenhuma senha foi alterada.');
+  const r = await sendPasswordRecovery(serviceClient(), data.email, { redirectTo, source: 'platform' });
+  if (r.outcome !== 'sent') {
+    console.error('[platform.password_reset]', r.outcome, r.error || '');
+    throw new HttpError(r.outcome === 'limited' ? 429 : 502, 'O provedor não confirmou o envio. Aguarde e tente novamente; nenhuma senha foi alterada.');
   }
   return json({ ok: true, message: 'Solicitação aceita pelo provedor. A entrega do e-mail depende do canal configurado.' });
 });

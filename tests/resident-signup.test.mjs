@@ -5,18 +5,17 @@ import { maskPhone, phoneE164, validate, validEmail, validFullName, blocksOf, un
 
 import { requestPasswordReset } from '../src/lib/password-recovery.ts';
 
-test('recuperação: normaliza e-mail, usa o destino do app e não revela conta inexistente', async () => {
+test('recuperação: normaliza e-mail e pede ao servidor (que não revela conta inexistente)', async () => {
   const args = [];
-  const ok = await requestPasswordReset('  Teste@EXAMPLE.invalid ', 'https://app.invalid', async (...v) => { args.push(v); return { error: null }; });
+  const ok = await requestPasswordReset('  Teste@EXAMPLE.invalid ', async (v) => { args.push(v); return { ok: true }; });
   assert.equal(ok, null);
-  assert.deepEqual(args, [['teste@example.invalid', {redirectTo:'https://app.invalid/nova-senha'}]]);
-  assert.equal(await requestPasswordReset('x@example.invalid','https://app.invalid',async()=>({error:{code:'user_not_found'}})),ok);
+  assert.deepEqual(args, ['teste@example.invalid']);
 });
-test('recuperação: recusa SMTP, limite e rede não viram confirmação de envio', async () => {
-  const run = fn => requestPasswordReset('teste@example.invalid','https://app.invalid',fn);
-  assert.match(await run(async()=>({error:{status:500,message:'SMTP 550 daily email sending quota'}})),/Não foi possível confirmar o envio/);
-  assert.match(await run(async()=>({error:{status:429}})),/Aguarde/);
-  assert.match(await run(async()=>{throw new Error('rede')}),/conexão/);
+test('recuperação: falha do envio, limite e rede não viram confirmação', async () => {
+  const fail = (status) => async () => { const e = new Error('x'); e.status = status; throw e; };
+  assert.match(await requestPasswordReset('teste@example.invalid', fail(502)), /Não foi possível enviar o e-mail agora/);
+  assert.match(await requestPasswordReset('teste@example.invalid', fail(429)), /Aguarde/);
+  assert.match(await requestPasswordReset('teste@example.invalid', async () => { throw new Error('rede'); }), /conexão/);
 });
 
 test('celular: máscara enquanto digita e E.164 (mesma regra do banco)', () => {

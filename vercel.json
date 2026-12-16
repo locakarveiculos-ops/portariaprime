@@ -17,6 +17,7 @@
     { "source": "/api/funnel", "destination": "/api/public/funnel?a=funnel" },
     { "source": "/api/quote", "destination": "/api/public/quote?a=quote" },
     { "source": "/api/plan-request", "destination": "/api/public/plan-request?a=plan-request" },
+    { "source": "/api/password-recover", "destination": "/api/public/password-recover?a=password-recover" },
     { "source": "/c/demonstracao", "destination": "/index.html" },
     { "source": "/c/demonstracao/:path*", "destination": "/index.html" },
     { "source": "/demonstracao", "destination": "/index.html" },

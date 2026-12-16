@@ -27,18 +27,33 @@ test('recuperação administrativa usa Auth oficial, autorização persistente e
       cooldown = true;
       return res.end(JSON.stringify({ email: 'target@example.invalid' }));
     }
-    if (req.url.startsWith('/auth/v1/recover')) {
-      sent++;
-      assert.equal(body.email, 'target@example.invalid');
-      assert.match(req.url, /redirect_to=http%3A%2F%2F127.0.0.1%3A3017%2Fnova-senha/);
-      res.statusCode = fail ? 429 : 200;
-      return res.end(JSON.stringify(fail ? { msg: 'rate limited' } : {}));
+    if (req.url === '/rest/v1/rpc/password_recovery_allow') {
+      assert.equal(body.p_source, 'platform'); assert.match(body.p_email_hash, /^[0-9a-f]{64}$/);
+      return res.end('true');
+    }
+    if (req.url.startsWith('/auth/v1/admin/generate_link')) {
+      assert.equal(body.type, 'recovery'); assert.equal(body.email, 'target@example.invalid');
+      assert.equal(body.redirect_to ?? body.options?.redirectTo ?? new URL(req.url, 'http://x').searchParams.get('redirect_to'), 'http://127.0.0.1:3017/nova-senha');
+      const link = 'https://ref.supabase.co/auth/v1/verify?token=t&type=recovery';
+      return res.end(JSON.stringify({ action_link: link, properties: { action_link: link } }));
     }
     res.statusCode = 404; res.end('{}');
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const previous = { SUPABASE_URL: process.env.SUPABASE_URL, SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY, APP_URL: process.env.APP_URL };
-  Object.assign(process.env, { SUPABASE_URL: `http://127.0.0.1:${server.address().port}`, SUPABASE_ANON_KEY: 'public-test', APP_URL: 'http://127.0.0.1:3017' });
+  // E-mail (Resend) simulado: o link oficial sai pelo envio dos avisos, nunca na resposta.
+  const fetch0 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).includes('api.resend.com')) return fetch0(url, init);
+    sent++;
+    const mail = JSON.parse(init.body);
+    assert.deepEqual([].concat(mail.to), ['target@example.invalid']);
+    return fail ? Response.json({ name: 'rate_limit_exceeded', message: 'rate limited' }, { status: 429 }) : Response.json({ id: '00000000-0000-4000-8000-000000000002' });
+  };
+  const keys = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'APP_URL', 'RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'BREVO_API_KEY'];
+  const previous = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, { SUPABASE_URL: `http://127.0.0.1:${server.address().port}`, SUPABASE_ANON_KEY: 'public-test', SUPABASE_SERVICE_ROLE_KEY: 'service-test', APP_URL: 'http://127.0.0.1:3017',
+    RESEND_API_KEY: 're_test', RESEND_FROM_EMAIL: 'Portaria Prime <avisos@portariaprime.com.br>' });
+  delete process.env.BREVO_API_KEY;
   try {
     assert.equal((await POST(request(null))).status, 401);
     assert.equal((await POST(request('fixture'))).status, 403);
@@ -53,8 +68,9 @@ test('recuperação administrativa usa Auth oficial, autorização persistente e
     assert.equal((await POST(request('fixture'))).status, 409);
     assert.equal(sent, 1, 'cooldown impede segundo envio');
     cooldown = false; fail = true;
-    assert.equal((await POST(request('fixture'))).status, 429);
+    assert.equal((await POST(request('fixture'))).status, 502, 'provedor recusou: não vira sucesso');
   } finally {
+    globalThis.fetch = fetch0;
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }

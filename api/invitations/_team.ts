@@ -9,6 +9,7 @@
 import { json, readJson, isUuid, HttpError } from '../_lib/http.js';
 import { requireUser, serviceClient, rpcError } from '../_lib/supabase.js';
 import { appUrl } from '../_lib/env.js';
+import { sendPasswordRecovery } from '../_lib/password-recovery.js';
 
 const PERMS = new Set(['team', 'approve', 'settings', 'billing']);
 
@@ -31,8 +32,11 @@ export async function team(request: Request, action: string) {
     const { client } = await requireUser(request);
     const { data, error } = await client.rpc('resident_password_reset_check', { p_tenant: b.tenantId, p_user: b.userId });
     if (error) rpcError(error);
-    const { error: se } = await client.auth.resetPasswordForEmail(data.email, { redirectTo: `${appUrl()}/nova-senha` });
-    if (se) throw new HttpError(se.status === 429 ? 429 : 502, se.status === 429 ? 'Muitos envios seguidos. Aguarde alguns minutos.' : 'O provedor de e-mail não confirmou o envio. Tente novamente.');
+    // Link oficial gerado no servidor e e-mail pelo envio dos avisos (Resend com Brevo de reserva).
+    const r = await sendPasswordRecovery(serviceClient(), data.email, { redirectTo: `${appUrl()}/nova-senha`, source: 'tenant_admin', context: data.tenant_name || null });
+    if (r.outcome === 'limited') throw new HttpError(429, 'Muitos envios seguidos para este morador. Aguarde alguns minutos.');
+    if (r.outcome === 'no_user') throw new HttpError(404, 'Conta do morador não encontrada para envio.');
+    if (r.outcome === 'failed') { console.error('[resident-reset] envio', r.error); throw new HttpError(502, 'O provedor de e-mail não confirmou o envio. Tente novamente.'); }
     return json({ ok: true, email: data.email_masked });
   }
 

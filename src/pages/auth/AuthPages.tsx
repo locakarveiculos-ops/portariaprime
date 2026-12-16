@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { friendly, rpc } from '../../lib/api';
+import { api, friendly, rpc } from '../../lib/api';
 import { navigate, onLink, query } from '../../lib/router';
 import { useSession } from '../../lib/session';
 import { Alert, Button, Field, Input, Spinner } from '../../components/ui';
@@ -170,7 +170,7 @@ export function RecoverPage() {
     setBusy(true);
     setError(null);
     try {
-      const message = await requestPasswordReset(email, origin(), (address, options) => supabase.auth.resetPasswordForEmail(address, options));
+      const message = await requestPasswordReset(email, (address) => api('/api/password-recover', { email: address }));
       if (message) setError(message);
       else setSent(true);
     } finally { setBusy(false); }
