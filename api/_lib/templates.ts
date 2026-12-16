@@ -221,6 +221,20 @@ case 'resident_invite': {
         intro: `A cobrança de ${brl(payload.amount_cents)} (plano ${payload.plan_name}, ${CYCLE[payload.cycle] || payload.cycle}) está disponível.`,
         lines: [], cta: ['Pagar assinatura', billingLink],
       };
+    case 'plan_reclassified': {
+      const when = payload.effective === 'now' ? 'agora, durante o mês grátis, sem cobrança' : `a partir do próximo ciclo (${fmt(payload.effective_at, ctx.timezone)})`;
+      return {
+        subject: `Plano reenquadrado: ${payload.to_name} — ${ctx.tenant_name}`,
+        intro: `O ${ctx.tenant_name} tem ${payload.units} unidades ativas, acima do limite do ${payload.from_name}. O plano passa a ser ${payload.to_name}, ${when}: ${brl(payload.amount_cents)} (${CYCLE[payload.cycle] || payload.cycle}). Nenhuma cobrança já emitida foi alterada e nada é cobrado retroativamente.`,
+        lines: [], cta: ['Ver assinatura', billingLink],
+      };
+    }
+    case 'addon_paid':
+      return {
+        subject: 'Serviço adicional confirmado — Portaria Prime',
+        intro: `Recebemos o pagamento de ${brl(payload.amount_cents)} referente a: ${payload.items}. É um pagamento único, separado da mensalidade. Nossa equipe entrará em contato para agendar.`,
+        lines: [], cta: ['Ver assinatura', billingLink],
+      };
     case 'billing_paid':
       return {
         subject: 'Pagamento confirmado — Portaria Prime',

@@ -4,7 +4,38 @@ Migrations: `20261023000200_commercial.sql` (custos, simulação, preço em rasc
 `20261023000201_quotes.sql` (orçamentos, propostas, link público, outbox `quote_sent`).
 Testes: `tests/db/commercial.test.mjs`, `tests/api/quote.test.mjs`.
 
-## Catálogo e versões de preço
+## Tabela por faixa de unidades (vigente desde 16/12/2026)
+
+Migrations `20261216000100_faixas_comerciais.sql` e `20261216000200_contrato_v1_1.sql` (contrato v1.1).
+Testes: `tests/db/faixas-comerciais.test.mjs`, `tests/api/tiers.test.mjs`.
+
+| Plano | Unidades | Mensal | Trimestral | Anual | Por unidade (teto) | Portarias | OCR/WhatsApp mês |
+|---|---|---|---|---|---|---|---|
+| PLANO 100 | 1–100 | R$ 149,90 | R$ 427,00 | R$ 1.528,00 | R$ 1,50 | 1 | 1.000 |
+| PLANO 200 | 101–200 | R$ 199,90 | R$ 569,00 | R$ 2.038,00 | R$ 1,00 | 1 | 2.000 |
+| PLANO 300 | 201–300 | R$ 249,90 | R$ 712,00 | R$ 2.548,00 | R$ 0,83 | 1 | 3.000 |
+| PLANO 400 | 301–400 | R$ 299,90 | R$ 854,00 | R$ 3.058,00 | R$ 0,75 | 2 | 4.000 |
+| PLANO 500 | 401–500 | R$ 349,90 | R$ 997,00 | R$ 3.568,00 | R$ 0,70 | 2 | 5.000 |
+| PLANO 600 | 501–600 | R$ 399,90 | R$ 1.139,00 | R$ 4.078,00 | R$ 0,67 | 3 | 6.000 |
+| PLANO 700 | 601–700 | R$ 449,90 | R$ 1.282,00 | R$ 4.588,00 | R$ 0,64 | 3 | 7.000 |
+| PLANO 800 | 701–800 | R$ 499,90 | R$ 1.424,00 | R$ 5.098,00 | R$ 0,62 | 4 | 8.000 |
+| PLANO 900 | 801–900 | R$ 549,90 | R$ 1.567,00 | R$ 5.608,00 | R$ 0,61 | 4 | 9.000 |
+| PLANO 1000 | 901–1.000 | R$ 599,90 | R$ 1.709,00 | R$ 6.118,00 | R$ 0,60 | 5 | 10.000 |
+| Acima de 1.000 | — | sob orçamento (`sob-medida`) | | | | | |
+
+- Trimestral = piso(mensal × 3 × 0,95) em reais; anual = piso(mensal × 12 × 0,85) em reais.
+- Todas as faixas: sistema completo (OCR, WhatsApp, totem, relatórios ampliados). Kiosk Android opcional, sem equipamento.
+- Planos legados (`essencial`, `profissional`, `prime`) seguem `published` (assinantes atuais pagam e renovam pelo valor
+  contratado) mas `sellable = false`: `provision_tenant`, `change_plan`, `platform_change_plan` e `contract_terms`
+  só aceitam plano vendável ou o plano atual da própria assinatura (`app.plan_sellable`).
+- Reenquadramento: plano por faixa permite cadastrar unidades acima do teto (`app.enforce_unit_limit`); o cron
+  (`public.tier_reclassify_tick`) troca na hora no mês grátis ou agenda `next_plan` para o próximo ciclo, notifica o
+  síndico (e-mail `plan_reclassified` + aviso no app) e audita `subscription.tier_reclassified`. Pedidos já emitidos não mudam.
+- Serviços adicionais (`addon_services`): implantação inicial e treinamento presencial R$ 250,00 cada (pagamento único,
+  `addon_orders`, checkout Asaas `/api/billing/addon_checkout`, conferência em `apply_verified_addon_payment`, nunca toca a
+  assinatura); personalização, integrações e migração de dados sob orçamento (`addon_interest_register` → `contact_requests`).
+
+## Catálogo e versões de preço (histórico dos planos legados)
 
 | Plano | Mensal | Unidades | Portarias | OCR/mês | WhatsApp/mês |
 |---|---|---|---|---|---|

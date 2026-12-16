@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** before: aplica só as migrations anteriores a esse nome (simula dados criados antes dela; use applyMigration depois). */
-export async function createDb({ seed = false, before = null } = {}) {
+export async function createDb({ seed = false, before = null, legacyPlans = true } = {}) {
   const db = new PGlite();
   await db.exec(readFileSync(join(root, 'tests/db/supabase-shim.sql'), 'utf8').replace(/\r\n/g, '\n'));
   const dir = join(root, 'supabase/migrations');
@@ -21,6 +21,8 @@ export async function createDb({ seed = false, before = null } = {}) {
     }
   }
   await db.exec(`insert into app.config values ('test_clock', 'on')`);
+  // Cenários antigos provisionam nos planos legados (fora da venda desde 20261216000100); legacyPlans:false testa a regra real.
+  if (legacyPlans) await db.exec(`insert into app.config values ('test_legacy_plans', 'on') on conflict do nothing`);
   if (seed) await db.exec(readFileSync(join(root, 'supabase/seed/demo.sql'), 'utf8'));
   return wrap(db);
 }

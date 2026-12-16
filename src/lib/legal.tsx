@@ -31,7 +31,8 @@ export const DRAFT_KINDS = Object.keys(RAW) as LegalKind[];
 const CLIENT_FIELD: Record<string, string> = {
   CONDOMINIO_NOME: 'nome do condomínio', CONDOMINIO_CNPJ: 'CNPJ/CPF do condomínio', CONDOMINIO_ENDERECO: 'endereço do condomínio',
   SINDICO_NOME: 'nome do síndico', SINDICO_CPF: 'CPF do síndico', SINDICO_EMAIL: 'e-mail do síndico', SINDICO_TELEFONE: 'WhatsApp do síndico',
-  PLANO_NOME: 'plano escolhido', PLANO_VALOR_MENSAL: 'valor mensal', PLANO_VALOR_EXTENSO: 'valor por extenso', PLANO_LIMITE_DESCRICAO: 'limites do plano',
+  PLANO_NOME: 'plano escolhido', PLANO_VALOR_MENSAL: 'valor mensal', PLANO_VALOR_EXTENSO: 'valor por extenso', PLANO_LIMITE_DESCRICAO: 'limites do plano', PLANO_FAIXA_UNIDADES: 'faixa de unidades', PLANO_CUSTO_UNIDADE: 'custo por unidade',
+  TREINAMENTO_PRESENCIAL_DESCRICAO: 'treinamento presencial',
   TAXA_IMPLANTACAO_DESCRICAO: 'taxa de implantação', DATA_INICIO_TRIAL: 'início do teste', DATA_FIM_TRIAL: 'fim do teste', DIA_VENCIMENTO: 'dia de vencimento',
   DATA_EXTENSO_CONTRATO: 'data da contratação', AUTENTIQUE_DOCUMENT_ID: 'ID na Autentique', CONTRACT_SHA256_HASH: 'hash do documento',
 };

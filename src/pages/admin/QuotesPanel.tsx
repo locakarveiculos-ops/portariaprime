@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { TIER_CODES } from '../../lib/tiers';
 import { api, friendly, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { brl, CYCLE_LABEL, dateTime } from '../../lib/format';
@@ -86,7 +87,7 @@ function Detail({ id, can, onChanged }: { id: string; can: (c: string) => boolea
             act('Criar rascunho de proposta', 'proposal_draft', { plan: f.get('plan'), cycle: f.get('cycle'), amount_cents: cents,
               valid_days: Number(f.get('valid_days')), conditions: String(f.get('conditions') || '') });
           }}>
-            <Field label="Plano"><Select name="plan" defaultValue={s.plan || 'profissional'}>{['essencial', 'profissional', 'prime', 'sob-medida'].map(c => <option key={c} value={c}>{c}</option>)}</Select></Field>
+            <Field label="Plano"><Select name="plan" defaultValue={s.plan || 'sob-medida'}>{[...TIER_CODES, 'sob-medida'].map(c => <option key={c} value={c}>{c}</option>)}</Select></Field>
             <Field label="Ciclo"><Select name="cycle" defaultValue={s.cycle || 'monthly'}>{Object.entries(CYCLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Preço total por ciclo (R$)"><Input name="amount" required inputMode="decimal" defaultValue={s.suggested_cents ? (s.suggested_cents / 100).toFixed(2).replace('.', ',') : ''} /></Field>
             <Field label="Validade (dias)"><Input name="valid_days" type="number" min={1} max={90} defaultValue={15} /></Field>

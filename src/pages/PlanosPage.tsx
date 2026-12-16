@@ -7,7 +7,9 @@ import { PortariaPrimeLogo } from '../components/Brand';
 import { Alert, Badge, Button, Field, Input, Select, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { KioskPlanNote } from '../components/KioskPilotForm';
-import { featureList, loadCatalog, PlanRow } from '../lib/catalog';
+import { AddonService, loadAddons, loadCatalog, PlanRow } from '../lib/catalog';
+import { TierPricing } from '../components/TierPricing';
+import { perUnitCents, rangeLabel, tierForUnits, tierPlans, tierRange } from '../lib/tiers';
 import { KIOSK } from '../lib/kiosk-offer';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { track } from '../lib/funnel';
@@ -31,12 +33,16 @@ async function sha256(text: string) {
 }
 
 /** Contrato com os dados desta contratação no lugar dos campos do contratante (só na tela; o documento base não muda). */
-function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: Cycle, amount: number | null) {
+function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: Cycle, amount: number | null, tiers: PlanRow[]) {
+  const monthly = amount != null ? Math.round(amount / CYCLE_MONTHS[cycle]) : null;
+  const unit = plan ? perUnitCents(plan) : null;
   const v: Record<string, string> = {
     CONDOMINIO_NOME: f.condoName, CONDOMINIO_CNPJ: f.cnpj, CONDOMINIO_ENDERECO: f.city ? `${f.city}${f.uf ? `/${f.uf}` : ''}` : '',
     SINDICO_NOME: f.repName, SINDICO_EMAIL: f.repEmail, SINDICO_TELEFONE: f.repPhone,
     PLANO_NOME: plan ? `${plan.name} (${CYCLE_LABEL[cycle].toLowerCase()})` : '',
-    PLANO_VALOR_MENSAL: amount != null ? brl(Math.round(amount / CYCLE_MONTHS[cycle])).replace(/^R\$\s?/, '') : '',
+    PLANO_VALOR_MENSAL: monthly != null ? brl(monthly).replace(/^R\$\s?/, '') : '',
+    PLANO_FAIXA_UNIDADES: plan ? `de ${rangeLabel(tierRange(plan, tiers))}` : '',
+    PLANO_CUSTO_UNIDADE: unit != null ? brl(unit) : '',
     PLANO_LIMITE_DESCRICAO: plan?.ent ? `até ${plan.ent.max_units} unidades e ${plan.ent.max_concierges} portaria(s)` : '',
   };
   return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (v[k]?.trim() ? `**${v[k].trim()}**` : m));
@@ -46,22 +52,24 @@ export default function PlanosPage() {
   const { session } = useSession();
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [catalogError, setCatalogError] = useState(false);
-  const [planCode, setPlanCode] = useState(query('plano') || 'profissional');
+  const [units, setUnits] = useState(() => Math.max(1, Number(query('unidades')) || Number(query('plano')?.match(/^plano_(\d+)$/)?.[1]) || 120));
+  const [addons, setAddons] = useState<AddonService[]>([]);
   const [cycle, setCycle] = useState<Cycle>(((['monthly', 'quarterly', 'yearly'] as const).find((c) => c === query('ciclo'))) || 'yearly');
-  const [f, setF] = useState(empty);
+  const [f, setF] = useState(() => ({ ...empty, units: query('unidades')?.replace(/\D/g, '').slice(0, 5) || '' }));
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ protocol: string; plan: string; cycle: Cycle; amount_cents: number } | null>(null);
   const legal = useLegalDoc('contrato_saas');
 
-  useEffect(() => { document.title = 'Planos e contrato · Portaria Prime'; loadCatalog().then(setPlans).catch(() => setCatalogError(true)); }, []);
-  const selectable = (plans || []).filter((p) => p.published && !p.is_custom && p.prices.length);
-  const plan = selectable.find((p) => p.code === planCode) || null;
+  useEffect(() => { document.title = 'Planos e contrato · Portaria Prime'; loadCatalog().then(setPlans).catch(() => setCatalogError(true)); loadAddons().then(setAddons); }, []);
+  const selectable = useMemo(() => tierPlans(plans || []), [plans]);
+  const plan = tierForUnits(units, selectable);
+  const planCode = plan?.code || '';
   const price = (p: PlanRow | null, c: Cycle) => p?.prices.find((x) => x.cycle === c)?.amount_cents ?? null;
   const amount = price(plan, cycle);
   const monthly = price(plan, 'monthly');
-  const filled = useMemo(() => (legal?.doc ? fillContract(legal.doc.content_md, f, plan, cycle, amount) : ''), [legal, f, plan, cycle, amount]);
+  const filled = useMemo(() => (legal?.doc ? fillContract(legal.doc.content_md, f, plan, cycle, amount, selectable) : ''), [legal, f, plan, cycle, amount, selectable]);
   const toc = useMemo(() => (legal?.doc ? headings(legal.doc.content_md) : []), [legal]);
   const set = (k: keyof typeof empty, mask?: (v: string) => string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: mask ? mask(e.target.value) : e.target.value }));
@@ -89,7 +97,10 @@ export default function PlanosPage() {
       setDone({ protocol: r.protocol, plan: plan!.name, cycle, amount_cents: r.amount_cents });
     } catch (err: any) { setError(err.message || 'Não foi possível enviar agora. Tente de novo.'); } finally { setBusy(false); }
   };
-  const startTrial = () => navigate(session ? `/onboarding?plano=${planCode}&ciclo=${cycle}` : `/cadastro?next=${encodeURIComponent(`/onboarding?plano=${planCode}&ciclo=${cycle}`)}`);
+  const startTrial = () => {
+    const q = `/onboarding?plano=${planCode}&ciclo=${cycle}&unidades=${units}`;
+    navigate(session ? q : `/cadastro?next=${encodeURIComponent(q)}`);
+  };
 
   const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => (
     <section aria-labelledby={`etapa-${n}`} className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4 print:border-0 print:p-0">
@@ -112,7 +123,7 @@ export default function PlanosPage() {
           <p className="text-muted mt-2 max-w-3xl">Escolha o plano e o ciclo, preencha os dados do condomínio e leia o contrato já montado com essas informações. Em seguida, envie o pedido ou comece direto pelo mês grátis.</p>
         </div>
 
-        <Step n={1} title="Escolha o plano">
+        <Step n={1} title="Simule pelo número de unidades">
           <div role="radiogroup" aria-label="Ciclo de pagamento" className="inline-grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
             {(['monthly', 'quarterly', 'yearly'] as const).map((c) => {
               const ref = selectable[0];
@@ -123,27 +134,19 @@ export default function PlanosPage() {
             })}
           </div>
           {catalogError ? <Alert tone="danger">Não foi possível carregar os planos. Recarregue a página.</Alert> : !plans ? <Spinner /> : (
-            <div role="radiogroup" aria-label="Plano" className="grid md:grid-cols-3 gap-3">
-              {selectable.map((p) => {
-                const total = price(p, cycle); const m = price(p, 'monthly');
-                const pct = total && m && cycle !== 'monthly' ? discountPct(m, total, CYCLE_MONTHS[cycle]) : 0;
-                const on = p.code === planCode;
-                return (
-                  <button key={p.code} type="button" role="radio" aria-checked={on} onClick={() => setPlanCode(p.code)}
-                    className={`text-left rounded-2xl border p-4 flex flex-col gap-2 min-h-11 ${on ? 'border-secondary ring-2 ring-secondary bg-surface' : 'border-line bg-bg hover:bg-surface'}`}>
-                    <span className="flex items-center justify-between gap-2"><span className="text-lg font-semibold">{p.name}</span>{on && <Check className="w-5 h-5 text-secondary" aria-hidden />}</span>
-                    {total != null ? <>
-                      <span><span className="text-2xl font-semibold">{brl(total)}</span> <span className="text-sm text-muted">{cycle === 'monthly' ? 'por mês' : `a cada ${CYCLE_MONTHS[cycle]} meses`}</span></span>
-                      {cycle !== 'monthly' && m && <span className="text-sm">equivale a <strong>{brl(Math.round(total / CYCLE_MONTHS[cycle]))}/mês</strong>{pct > 0 && <Badge tone="success">economia de {brl(m * CYCLE_MONTHS[cycle] - total)} ({pct}%)</Badge>}</span>}
-                    </> : <span className="text-sm text-muted">Ciclo indisponível.</span>}
-                    <ul className="text-sm space-y-1 mt-1">{[...featureList(p).slice(0, 5), KIOSK.feature].map((x) => <li key={x} className="flex gap-2"><Check className="w-4 h-4 mt-0.5 text-success shrink-0" aria-hidden />{x}</li>)}</ul>
-                    <KioskPlanNote />
-                  </button>
-                );
-              })}
-            </div>
+            <TierPricing tiers={selectable} addons={addons} cycle={cycle} units={units} onUnits={(n) => { setUnits(n); setF((x) => ({ ...x, units: String(n) })); }}
+              cta={(p) => <div className="flex flex-col sm:flex-row gap-2">
+                <Button onClick={startTrial}>Contratar {p.name} (Começar 1 Mês Grátis)</Button>
+                <a href="#etapa-2" className="min-h-11 px-4 rounded-xl border border-line inline-flex items-center justify-center font-semibold hover:bg-surface-2">Preencher dados e ver contrato</a>
+              </div>}
+              quoteCta={SALES_WHATSAPP
+                ? <a href={`https://wa.me/${SALES_WHATSAPP}?text=${encodeURIComponent(`Olá! Quero um orçamento do Portaria Prime para um condomínio com ${units} unidades.`)}`} target="_blank" rel="noopener" className="inline-flex items-center gap-2 rounded-xl px-4 min-h-11 bg-midnight text-porcelain font-semibold"><MessageCircle className="w-4 h-4" aria-hidden />Solicitar orçamento</a>
+                : <a href="/#contato" className="inline-flex items-center rounded-xl px-4 min-h-11 bg-midnight text-porcelain font-semibold">Solicitar orçamento</a>}
+              addonAction={(a) => a.pricing === 'quote' && SALES_WHATSAPP
+                ? <a href={`https://wa.me/${SALES_WHATSAPP}?text=${encodeURIComponent(`Olá! Quero um orçamento de ${a.name} para o Portaria Prime.`)}`} target="_blank" rel="noopener" className="inline-flex items-center justify-center rounded-xl px-3 min-h-11 border border-line text-sm font-semibold">Solicitar orçamento</a>
+                : <p className="text-xs text-muted">{a.pricing === 'quote' ? 'Peça na área do síndico, em Plano e assinatura.' : 'Opcional: escolha no cadastro do condomínio ou em Plano e assinatura.'}</p>} />
           )}
-          <p className="text-xs text-muted">Valores após o mês grátis. Ciclo trimestral ou anual é pago de uma vez, por link (Pix ou cartão), sem débito automático. Preços valem para novas contratações; contratos existentes não são reajustados automaticamente.</p>
+          <p className="text-xs text-muted">Preços valem para novas contratações; contratos e assinaturas existentes mantêm as condições pactuadas.</p>
         </Step>
 
         <form onSubmit={submit} className="space-y-6">
@@ -151,7 +154,7 @@ export default function PlanosPage() {
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="Nome do condomínio"><Input required maxLength={200} value={f.condoName} onChange={set('condoName')} autoComplete="organization" /></Field>
               <Field label="CNPJ do condomínio (opcional)"><Input inputMode="numeric" value={f.cnpj} onChange={set('cnpj', maskCnpj)} placeholder="00.000.000/0000-00" /></Field>
-              <Field label="Número de unidades (opcional)"><Input inputMode="numeric" value={f.units} onChange={set('units', (v) => v.replace(/\D/g, '').slice(0, 5))} /></Field>
+              <Field label="Número de unidades (opcional)"><Input inputMode="numeric" value={f.units} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 5); setF((x) => ({ ...x, units: v })); if (Number(v) > 0) setUnits(Number(v)); }} /></Field>
               <div className="grid grid-cols-[1fr_6rem] gap-3">
                 <Field label="Cidade (opcional)"><Input maxLength={120} value={f.city} onChange={set('city')} autoComplete="address-level2" /></Field>
                 <Field label="UF"><Select value={f.uf} onChange={set('uf')}><option value="">—</option>{UFS.map((u) => <option key={u}>{u}</option>)}</Select></Field>

@@ -3,8 +3,8 @@ import { api } from '../lib/api';
 import { Alert, Button, Field, Input } from './ui';
 
 /** Formulário de contato real: só confirma depois que o servidor gravou. Honeypot contra robôs. */
-export function ContactForm({ context = 'landing' }: { context?: string }) {
-  const [f, setF] = useState({ name: '', email: '', phone: '', message: '', website: '' });
+export function ContactForm({ context = 'landing', initialMessage = '' }: { context?: string; initialMessage?: string }) {
+  const [f, setF] = useState({ name: '', email: '', phone: '', message: initialMessage, website: '' });
   const [state, setState] = useState<'idle' | 'busy' | 'ok'>('idle');
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });

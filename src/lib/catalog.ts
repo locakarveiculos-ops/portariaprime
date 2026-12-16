@@ -9,6 +9,8 @@ export interface PlanRow {
   sort_order: number;
   is_custom: boolean;
   published: boolean;
+  /** false = fora da venda nova (planos legados mantidos só para quem já assina). */
+  sellable?: boolean;
   prices: { id: string; cycle: 'monthly' | 'quarterly' | 'yearly'; amount_cents: number; version: number; active: boolean }[];
   ent: {
     max_units: number; max_concierges: number; ocr_monthly: number; whatsapp_monthly: number; storage_mb: number;
@@ -29,6 +31,15 @@ export async function loadCatalog(): Promise<PlanRow[]> {
     prices: (prices || []).filter((x: any) => x.plan_id === p.id),
     ent: (ents || []).find((e: any) => e.plan_id === p.id) || null,
   }));
+}
+
+export interface AddonService { code: string; name: string; description: string | null; pricing: 'fixed' | 'quote'; amount_cents: number | null; sort_order: number }
+
+/** Serviços adicionais opcionais (valor fixo ou sob orçamento), do catálogo no banco. */
+export async function loadAddons(): Promise<AddonService[]> {
+  const { data, error } = await supabase.from('addon_services').select('code, name, description, pricing, amount_cents, sort_order').order('sort_order');
+  if (error) return [];
+  return (data || []) as AddonService[];
 }
 
 /** Campanha pública de cobertura de orçamento (só existe quando ativada pelo Admin Master, com critérios). */

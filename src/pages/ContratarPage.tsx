@@ -23,12 +23,18 @@ type Quote = {
   active: { id: string; document_version: string; accepted_at: string } | null;
 };
 
+/** Faixa por unidades (mesma regra do servidor: plano_N cobre de N-99 a N; PLANO 100 começa em 1). */
+const tierRange = (code: string, max?: number) => {
+  const n = Number(code?.match(/^plano_(\d+)$/)?.[1]);
+  return n ? `de ${n === 100 ? 1 : n - 99} a ${n.toLocaleString('pt-BR')} unidades` : max ? `até ${max} unidades` : '';
+};
+
 /** Prévia na tela com os dados digitados (o texto oficial é preenchido de novo no servidor, com os dados do banco). */
 function previewContract(md: string, f: Record<string, string>, t: Quote['terms']) {
   const v: Record<string, string> = {
     CONDOMINIO_NOME: f.contractorName, CONDOMINIO_CNPJ: f.contractorDocument, CONDOMINIO_ENDERECO: f.contractorAddress,
     SINDICO_NOME: f.representativeName, SINDICO_CPF: f.representativeCpf, SINDICO_EMAIL: f.representativeEmail, SINDICO_TELEFONE: f.representativePhone,
-    PLANO_NOME: t.plan_name, PLANO_VALOR_MENSAL: (t.amount_cents / 100 / ({ monthly: 1, quarterly: 3, yearly: 12 } as Record<string, number>)[t.cycle]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
+    PLANO_NOME: t.plan_name, PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, t.limits?.max_units), PLANO_VALOR_MENSAL: (t.amount_cents / 100 / ({ monthly: 1, quarterly: 3, yearly: 12 } as Record<string, number>)[t.cycle]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
   };
   return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (v[k]?.trim() ? `**${v[k].trim()}**` : m));
 }
@@ -119,7 +125,7 @@ export default function ContratarPage() {
               <p className="text-sm text-muted"><strong className="text-text">{KIOSK.feature}</strong> — {KIOSK.included} {KIOSK.requirement} {KIOSK.pilot}</p>
               {inTrial
                 ? <Alert>O mês grátis segue até <strong>{dateTime(t!.trial_ends_at)}</strong>. Contratar agora <strong>não encurta o teste</strong> e não cobra nada: o primeiro link de pagamento só é gerado ao fim do teste. Pagar antes não é possível pelo sistema.</Alert>
-                : <Alert>O aceite do contrato <strong>não é pagamento</strong>. Depois do aceite, você segue para o pagamento pelo link da InfinitePay; a assinatura só é ativada quando a InfinitePay confirmar o pagamento.</Alert>}
+                : <Alert>O aceite do contrato <strong>não é pagamento</strong>. Depois do aceite, você segue para o pagamento pelo link do provedor (Asaas: Pix ou cartão); a assinatura só é ativada quando o pagamento for confirmado.</Alert>}
               <p className="text-sm text-muted">Cancelamento: pelo próprio sistema, a qualquer momento, sem falar com o comercial. O acesso continua até o fim do período já liberado; depois fica restrito a consulta e exportação. Atraso não apaga provas de entrega.</p>
               {quote.active && <Alert tone="warning">Este condomínio já tem contrato vigente (versão {quote.active.document_version}, aceito em {dateTime(quote.active.accepted_at)}). Um novo aceite será registrado como aditivo, ligado ao anterior.</Alert>}
             </Card>

@@ -1,12 +1,12 @@
 ---
 kind: contrato_saas
-version: 1.0
-summary: Contrato oficial do Portaria Prime (versão 1.0). Os dados do condomínio, do síndico e do plano são preenchidos automaticamente na contratação; o contrato é assinado eletronicamente pelas duas partes na Autentique. Um mês de teste grátis; depois, mensalidade do plano escolhido via InfinitePay.
+version: 1.1
+summary: Contrato oficial do Portaria Prime (versão 1.1). Preços por faixa de unidades (PLANO 100 a PLANO 1000), reenquadramento automático de faixa no ciclo seguinte e serviços adicionais opcionais (implantação inicial e treinamento presencial com pagamento único; demais sob orçamento). Dados do condomínio, do síndico e do plano preenchidos automaticamente; assinatura eletrônica das duas partes na Autentique. Um mês de teste grátis. Contratos assinados em versões anteriores mantêm as condições pactuadas.
 ---
 
 # CONTRATO DE LICENCIAMENTO DE SOFTWARE (SaaS), PRESTAÇÃO DE SERVIÇOS DE TECNOLOGIA E TRATAMENTO DE DADOS PESSOAIS – PORTARIA PRIME
 
-**VERSÃO OFICIAL 1.0 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
+**VERSÃO OFICIAL 1.1 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
 
 Pelo presente instrumento particular, de um lado:
 
@@ -78,7 +78,7 @@ X – Módulo opcional 'Modo Portaria Exclusiva (Kiosk Android)' em caráter pil
 
 4.1. Ao aderir à Plataforma na página de planos, os dados informados pela CONTRATANTE no formulário eletrônico preenchem automaticamente este contrato e o Anexo I, seguindo para assinatura eletrônica das Partes via plataforma Autentique.
 
-4.2. PERÍODO DE TESTE GRATUITO (1 MÊS GRÁTIS): Salvo disposição diversa na oferta comercial selecionada, a CONTRATANTE fará jus a 1 (um) mês-calendário (30 dias corridos) de teste gratuito a contar da data de criação da conta do condomínio, sem cobrança de taxa de implantação nos planos autogeridos.
+4.2. PERÍODO DE TESTE GRATUITO (1 MÊS GRÁTIS): Salvo disposição diversa na oferta comercial selecionada, a CONTRATANTE fará jus a 1 (um) mês-calendário (30 dias corridos) de teste gratuito a contar da data de criação da conta do condomínio. A implantação inicial assistida e o treinamento presencial são serviços adicionais opcionais, contratados e pagos à parte, nos termos da Cláusula 11ª; a ausência deles não impede o uso da Plataforma.
 
 4.3. Durante o Período de Teste Gratuito, qualquer das Partes poderá encerrar o uso e rescindir o presente instrumento imediatamente, diretamente pelo painel ou por comunicação escrita, sem incidência de qualquer multa, aviso prévio ou cobrança de mensalidade.
 
@@ -164,17 +164,29 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 10.2. Os prazos estimados para primeira resposta em horário comercial são: (I) Incidente Crítico (sistema totalmente inacessível): até 4 horas úteis; (II) Incidente Alto: até 1 dia útil; (III) Dúvidas e Solicitações Comuns: até 3 dias úteis.
 
-## CLÁUSULA 11ª – PREÇOS, FATURAMENTO E PAGAMENTO (INFINITEPAY / PIX / CARTÃO)
+## CLÁUSULA 11ª – PREÇOS POR FAIXA DE UNIDADES, SERVIÇOS ADICIONAIS, FATURAMENTO E PAGAMENTO
 
-11.1. Após o término do Período de Teste Gratuito de 30 (trinta) dias previsto na Cláusula 4.2, pela licença de uso e serviços objeto deste contrato, a CONTRATANTE pagará à CONTRATADA a mensalidade correspondente ao plano contratado e especificado no Quadro Resumo do Anexo I.
+11.1. Após o término do Período de Teste Gratuito previsto na Cláusula 4.2, pela licença de uso e pelos serviços objeto deste contrato, a CONTRATANTE pagará à CONTRATADA a mensalidade da faixa de unidades contratada, especificada no Quadro Resumo do Anexo I.
 
-11.2. Os pagamentos serão processados por meio da plataforma parceira InfinitePay (via PIX, link de pagamento, cartão de crédito) ou outro meio oficial disponibilizado pela CONTRATADA no painel financeiro do condomínio.
+11.2. FAIXAS DE UNIDADES: o preço é definido pelo número de unidades ativas cadastradas na Plataforma, conforme a tabela de referência do Anexo I (PLANO 100 a PLANO 1000). Todas as faixas incluem o sistema completo descrito na Cláusula 3ª; as franquias mensais de leitura de etiquetas (OCR) e de avisos por WhatsApp e o número de portarias são proporcionais à faixa. Condomínios com mais de 1.000 (mil) unidades são atendidos sob orçamento, mediante proposta comercial específica.
 
-11.3. A mensalidade é devida pela disponibilização da Plataforma no ciclo mensal, independentemente do volume efetivo de encomendas registradas pela CONTRATANTE no período.
+11.3. O custo por unidade indicado no Anexo I é apenas referência, calculado no limite superior da faixa. A mensalidade é o valor fixo da faixa, independentemente do número exato de unidades dentro dela.
 
-11.4. O atraso no pagamento sujeitará o valor devido à incidência automática de multa moratória de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês calculados pro rata die e atualização monetária pelo IPCA.
+11.4. REENQUADRAMENTO: se o número de unidades ativas ultrapassar o limite superior da faixa contratada, a Plataforma continuará permitindo o cadastro e a CONTRATANTE será notificada por e-mail e pelo painel. A faixa correspondente passará a valer a partir do ciclo de cobrança seguinte, sem cobrança retroativa e sem alteração de cobranças já emitidas. Durante o Período de Teste Gratuito, o reenquadramento é imediato e sem cobrança. A redução de faixa pode ser solicitada pela CONTRATANTE no painel de assinatura e vale a partir do ciclo seguinte, desde que as unidades ativas caibam na nova faixa.
 
-11.5. Os valores dos planos serão reajustados anualmente, ou na menor periodicidade permitida em lei, pela variação positiva do IPCA (IBGE) acumulada no período, ou outro índice oficial que venha a substituí-lo.
+11.5. CICLOS: a mensalidade pode ser paga por ciclo mensal, trimestral (desconto de 5% sobre três mensalidades) ou anual (desconto de 15% sobre doze mensalidades), sempre de uma vez no início do ciclo, por link de pagamento, sem débito automático.
+
+11.6. SERVIÇOS ADICIONAIS OPCIONAIS: (I) Implantação inicial assistida — R$ 250,00 (duzentos e cinquenta reais), pagamento único; (II) Treinamento presencial — R$ 250,00 (duzentos e cinquenta reais), pagamento único. Esses serviços são contratados apenas por escolha expressa da CONTRATANTE, cobrados em pedido separado, não recorrente e independente da mensalidade e do Período de Teste Gratuito, e constam como contratados ou não contratados no Anexo I. (III) Personalização do sistema, integrações externas e migração de dados são prestados sob orçamento, mediante proposta específica aceita por escrito.
+
+11.7. Os pagamentos serão processados por plataforma parceira de pagamento indicada no painel financeiro do condomínio (atualmente Asaas, por PIX ou cartão de crédito), ou outro meio oficial disponibilizado pela CONTRATADA.
+
+11.8. A mensalidade é devida pela disponibilização da Plataforma no ciclo contratado, independentemente do volume efetivo de encomendas registradas pela CONTRATANTE no período.
+
+11.9. O atraso no pagamento sujeitará o valor devido à incidência automática de multa moratória de 2% (dois por cento), juros de mora de 1% (um por cento) ao mês calculados pro rata die e atualização monetária pelo IPCA.
+
+11.10. Os valores das faixas serão reajustados anualmente, ou na menor periodicidade permitida em lei, pela variação positiva do IPCA (IBGE) acumulada no período, ou outro índice oficial que venha a substituí-lo.
+
+11.11. O Modo Portaria Exclusiva (Kiosk Android) é opcional, em acesso piloto, e não inclui equipamentos, que são de responsabilidade da CONTRATANTE.
 
 ## CLÁUSULA 12ª – INADIMPLEMENTO E SUSPENSÃO DE ACESSO
 
@@ -212,7 +224,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 ## CLÁUSULA 16ª – SUBOPERADORES E INFRAESTRUTURA EM NUVEM
 
-16.1. A CONTRATANTE autoriza a utilização, pela CONTRATADA, de suboperadores de tecnologia de primeira linha necessários à execução do SaaS, incluindo provedores de banco de dados e storage em nuvem (Supabase/AWS), rede de entrega e segurança (Cloudflare/Vercel), processamento de OCR por Inteligência Artificial (Google Gemini API), envio de e-mails transacionais (Resend), assinatura digital (Autentique) e processamento de pagamentos (InfinitePay), inclusive quando envolverem servidores situados no exterior sob padrões internacionais de segurança (art. 33 da LGPD).
+16.1. A CONTRATANTE autoriza a utilização, pela CONTRATADA, de suboperadores de tecnologia de primeira linha necessários à execução do SaaS, incluindo provedores de banco de dados e storage em nuvem (Supabase/AWS), rede de entrega e segurança (Cloudflare/Vercel), processamento de OCR por Inteligência Artificial (Google Gemini API), envio de e-mails transacionais (Resend), assinatura digital (Autentique) e processamento de pagamentos (Asaas e InfinitePay), inclusive quando envolverem servidores situados no exterior sob padrões internacionais de segurança (art. 33 da LGPD).
 
 ## CLÁUSULA 17ª – SEGURANÇA DA INFORMAÇÃO E AUDITORIA
 
@@ -299,15 +311,36 @@ Dispensa legal de testemunhas conforme Art. 784, § 4º do Código de Processo C
 - Endereço do Empreendimento: {{CONDOMINIO_ENDERECO}}
 - Responsável / Síndico(a): {{SINDICO_NOME}} (CPF: {{SINDICO_CPF}} | E-mail: {{SINDICO_EMAIL}} | WhatsApp: {{SINDICO_TELEFONE}})
 - Plano Escolhido: {{PLANO_NOME}}
+- Faixa de Unidades: {{PLANO_FAIXA_UNIDADES}}
 - Limite do Plano: {{PLANO_LIMITE_DESCRICAO}} (e teto técnico de até 20 dispositivos ativos no módulo Kiosk)
 - Valor da Mensalidade: R$ {{PLANO_VALOR_MENSAL}} ({{PLANO_VALOR_EXTENSO}})
-- Taxa de Implantação: {{TAXA_IMPLANTACAO_DESCRICAO}} (Isenta nos planos autogeridos)
+- Custo de Referência por Unidade: {{PLANO_CUSTO_UNIDADE}} por unidade/mês (calculado no limite superior da faixa)
+- Implantação Inicial (serviço adicional opcional): {{TAXA_IMPLANTACAO_DESCRICAO}}
+- Treinamento Presencial (serviço adicional opcional): {{TREINAMENTO_PRESENCIAL_DESCRICAO}}
 - Período de Teste Gratuito (Free Trial): 30 (trinta) dias corridos gratuitos — Início em {{DATA_INICIO_TRIAL}} e término em {{DATA_FIM_TRIAL}}
-- Vencimento das Mensalidades (pós-teste): Dia {{DIA_VENCIMENTO}} de cada mês, via InfinitePay (PIX, Cartão ou Link de Pagamento)
+- Vencimento das Mensalidades (pós-teste): Dia {{DIA_VENCIMENTO}} de cada mês do ciclo contratado, por link de pagamento (PIX ou cartão)
 - Módulos Incluídos no Plano: Cadastro vertical/horizontal de unidades e moradores; importação de planilhas CSV/XLSX; recebimento de encomendas com OCR de etiquetas por IA e pop-up de confirmação; cadastro de entregadores com OCR de CNH; login de porteiros com verificação facial (turno de 12h); notificações a moradores; baixa por QR Code com assinatura digital, foto e comprovante PDF; palavra-chave de entrega; recusa pelo morador; gestão de morador não identificado; e acesso opcional ao Modo Portaria Exclusiva (Kiosk Android em acesso piloto para aparelhos compatíveis).
 - Canais e Horário de Suporte: E-mail (avisos@portariaprime.com.br) e WhatsApp comercial oficial, de segunda a sexta-feira, das 09h às 18h (exceto feriados nacionais).
 - SLA de Primeira Resposta: Incidente crítico: até 4h úteis | Incidente alto: até 1 dia útil | Solicitação comum: até 3 dias úteis.
 - Disponibilidade-Alvo: 99,0% ao mês, observadas as exclusões da Cláusula 9ª.
+
+- Tabela de Referência de Faixas (valores mensais vigentes nesta versão):
+
+| Plano | Faixa de unidades | Mensalidade | Custo de referência por unidade/mês |
+| --- | --- | --- | --- |
+| PLANO 100 | 1 a 100 | R$ 149,90 | R$ 1,50 |
+| PLANO 200 | 101 a 200 | R$ 199,90 | R$ 1,00 |
+| PLANO 300 | 201 a 300 | R$ 249,90 | R$ 0,83 |
+| PLANO 400 | 301 a 400 | R$ 299,90 | R$ 0,75 |
+| PLANO 500 | 401 a 500 | R$ 349,90 | R$ 0,70 |
+| PLANO 600 | 501 a 600 | R$ 399,90 | R$ 0,67 |
+| PLANO 700 | 601 a 700 | R$ 449,90 | R$ 0,64 |
+| PLANO 800 | 701 a 800 | R$ 499,90 | R$ 0,62 |
+| PLANO 900 | 801 a 900 | R$ 549,90 | R$ 0,61 |
+| PLANO 1000 | 901 a 1.000 | R$ 599,90 | R$ 0,60 |
+| Acima de 1.000 unidades | — | Sob orçamento | — |
+
+- Serviços Adicionais (opcionais): Implantação inicial — R$ 250,00 (pagamento único); Treinamento presencial — R$ 250,00 (pagamento único); Personalização do sistema, Integrações externas e Migração de dados — sob orçamento.
 
 ## ANEXO II – ACORDO DE TRATAMENTO DE DADOS PESSOAIS (DPA – LGPD)
 
@@ -317,5 +350,5 @@ Dispensa legal de testemunhas conforme Art. 784, § 4º do Código de Processo C
 - Categorias de Dados Tratados (Autorizados pela Controladora): (1) Dados cadastrais: nome completo, bloco/quadra/rua, apartamento/lote/casa, telefone/WhatsApp e e-mail; (2) Dados de encomendas: fotos da embalagem e etiqueta, transportadora, código de rastreio, palavra-chave de recebimento, assinatura digital em tela e comprovante de retirada; (3) Dados de entregadores: nome, CPF, número e foto da CNH/documento lidos por OCR na portaria e histórico de entregas no condomínio; (4) Dados de porteiros/funcionários: nome, documento, foto e biometria facial para autenticação de turno de 12h e logs de auditoria.
 - Bases Legais Aplicáveis (definidas pela Controladora): Execução de contrato e procedimentos preliminares (art. 7º, V da LGPD), legítimo interesse do condomínio e dos moradores na recepção segura de encomendas (art. 7º, IX da LGPD), cumprimento de obrigação legal/auditoria e, quanto à biometria facial de porteiros e documentos de acesso, prevenção à fraude e segurança do titular e do condomínio (art. 11, II, 'a' e 'g' da LGPD).
 - Prazo de Retenção e Descarte: Durante a vigência contratual e por até 30 (trinta) dias após o encerramento para exportação pela CONTRATANTE, sendo eliminados após esse prazo, salvo dever legal de guarda ou exercício regular de direitos (art. 16 da LGPD).
-- Suboperadores Autorizados: Supabase Inc. / AWS (Banco de dados e Storage criptografado), Vercel Inc. e Cloudflare Inc. (Hospedagem e segurança de borda), Google LLC (API Gemini Vision para OCR estrito sem treinamento público), Resend Inc. (E-mails transacionais), Autentique LTDA (Assinatura eletrônica de contratos) e InfinitePay / CloudWalk (Processamento de pagamentos).
+- Suboperadores Autorizados: Supabase Inc. / AWS (Banco de dados e Storage criptografado), Vercel Inc. e Cloudflare Inc. (Hospedagem e segurança de borda), Google LLC (API Gemini Vision para OCR estrito sem treinamento público), Resend Inc. (E-mails transacionais), Autentique LTDA (Assinatura eletrônica de contratos) Asaas Gestão Financeira e InfinitePay / CloudWalk (Processamento de pagamentos).
 - Canais de Privacidade (Encarregado / DPO): Pela CONTRATADA: avisos@portariaprime.com.br | Pela CONTRATANTE: {{SINDICO_EMAIL}}.

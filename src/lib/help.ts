@@ -145,7 +145,7 @@ export const ARTICLES: Article[] = [
     before: ['Lista das unidades (bloco e número).'],
     steps: ['Abra Unidades e moradores › Unidades.', 'Para uma unidade: toque em “Nova unidade”, preencha Bloco/Torre (opcional) e Unidade e toque em Adicionar unidade.', 'Para várias: toque em Importar CSV e escolha o arquivo com as colunas bloco e unidade.', 'Confira a prévia e confirme.', 'Para desativar ou reativar, use o menu (⋮) na linha da unidade.'],
     result: 'As unidades aparecem na lista e podem receber encomendas.', confirm: 'O contador “unidades ativas de N no plano” aumenta.',
-    problems: [['Erro ao importar CSV', 'Salve a planilha como CSV (separado por vírgula ou ponto e vírgula), com cabeçalho na primeira linha. Linhas repetidas são ignoradas.'], ['Limite do plano atingido', 'O plano tem um número máximo de unidades. Troque de plano em Configurações › Plano e assinatura ou desative unidades que não existem.']],
+    problems: [['Erro ao importar CSV', 'Salve a planilha como CSV (separado por vírgula ou ponto e vírgula), com cabeçalho na primeira linha. Linhas repetidas são ignoradas.'], ['Limite do plano atingido', 'Nos planos por faixa (PLANO 100 a PLANO 1000), o cadastro continua liberado acima do teto e o plano é reenquadrado no ciclo seguinte, com aviso por e-mail. Em planos antigos ou propostas negociadas, troque de plano em Configurações › Plano e assinatura ou desative unidades que não existem.']],
     next: ['moradores-e-convites'],
   },
   {
@@ -251,9 +251,9 @@ export const ARTICLES: Article[] = [
     slug: 'plano-e-pagamento', title: 'Mês grátis, plano, pagamento e cancelamento', category: 'Plano, teste e cobrança', roles: ['admin'], areas: ['assinatura'], tour: 'assinatura', screen: 'assinatura', keywords: 'teste gratis trial pagar boleto pix cartão cancelar plano preço',
     forWho: 'Administrador com permissão de faturamento.', when: 'Durante e depois do mês grátis.',
     before: [],
-    steps: ['Abra Configurações › Plano e assinatura para ver início e fim do mês grátis e o valor depois do teste.', 'Para trocar de plano, escolha plano e ciclo e confirme.', 'Ao fim do teste, toque em “Pagar assinatura” para ir ao link seguro da InfinitePay (Pix ou cartão).', 'Para cancelar, toque em “Cancelar assinatura”.'],
-    result: 'O período pago começa depois da confirmação do pagamento pela InfinitePay.', confirm: 'Plano e assinatura mostra “Período pago até…”.',
-    problems: [['Paguei e ainda aparece pendente', 'A confirmação é verificada com a InfinitePay e pode levar alguns minutos. Voltar do checkout não confirma o pagamento sozinho.'], ['Teste terminou', 'Há 7 dias de carência. Depois, novos recebimentos ficam bloqueados até o pagamento; consultas e retiradas continuam.'], ['Débito automático', 'Não existe. Cada renovação é paga por link.']],
+    steps: ['Abra Configurações › Plano e assinatura para ver início e fim do mês grátis e o valor depois do teste.', 'Para trocar de plano, escolha a faixa pelo número de unidades e o ciclo e confirme.', 'Serviços adicionais (implantação inicial e treinamento presencial, R$ 250,00 cada, pagamento único) são contratados no mesmo painel, em pedido separado, inclusive no mês grátis.', 'Ao fim do teste, toque em “Pagar assinatura” para ir ao link seguro do Asaas (Pix ou cartão).', 'Para cancelar, toque em “Cancelar assinatura”.'],
+    result: 'O período pago começa depois da confirmação do pagamento pelo provedor (Asaas).', confirm: 'Plano e assinatura mostra “Período pago até…”.',
+    problems: [['Paguei e ainda aparece pendente', 'A confirmação é verificada com o provedor de pagamento e pode levar alguns minutos. Voltar do checkout não confirma o pagamento sozinho.'], ['Teste terminou', 'Há 7 dias de carência. Depois, novos recebimentos ficam bloqueados até o pagamento; consultas e retiradas continuam.'], ['Débito automático', 'Não existe. Cada renovação é paga por link.']],
     next: [],
   },
   {

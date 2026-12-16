@@ -106,3 +106,53 @@ export const POST = handler(async (request) => {
   await finish('ready', url, asaasId);
   return json({ orderId: order.order_id, checkoutUrl: url, provider, reused: false });
 });
+
+/**
+ * POST /api/billing/addon_checkout  { tenantId, codes: string[] }
+ * Serviços adicionais de valor fixo (implantação, treinamento): pedido avulso imediato, separado da
+ * mensalidade e permitido no mês grátis. Valor e itens vêm do catálogo (addon_services) no banco.
+ * Só Asaas (meio padrão de checkouts novos); o pagamento é conferido no Asaas e nunca mexe na assinatura.
+ */
+export const POST_ADDON = handler(async (request) => {
+  const { tenantId, codes } = await readJson(request, 2048);
+  if (!isUuid(tenantId)) throw new HttpError(400, 'Condomínio inválido.');
+  if (!Array.isArray(codes) || codes.length < 1 || codes.length > 10 || !codes.every((c) => typeof c === 'string' && /^[a-z0-9_]{3,40}$/.test(c))) {
+    throw new HttpError(400, 'Escolha ao menos um serviço adicional.');
+  }
+  const { providers } = await billingProviders();
+  if (!providers.includes('asaas')) throw new HttpError(503, 'Pagamento de serviços adicionais indisponível no momento. Fale com o suporte.');
+  const { client } = await requireUser(request);
+  const { data: order, error } = await client.rpc('addon_order_prepare', { p_tenant: tenantId, p_codes: codes });
+  if (error) rpcError(error);
+
+  const svc = serviceClient();
+  const attempt = crypto.randomUUID();
+  const { data: claim, error: claimError } = await svc.rpc('addon_checkout_claim', { p_order: order.order_id, p_attempt: attempt });
+  if (claimError) throw new Error(claimError.message);
+  if (!claim.claimed) {
+    if (claim.reason === 'ready' && claim.checkout_url) return json({ orderId: order.order_id, checkoutUrl: claim.checkout_url, reused: true });
+    return json({ orderId: order.order_id, error: BUSY[claim.reason] || 'Tente novamente em instantes.' }, 409);
+  }
+  const finish = async (state: 'ready' | 'failed' | 'ambiguous', url: string | null = null, asaasId: string | null = null) => {
+    const { data: ok, error: e } = await svc.rpc('addon_checkout_finish', { p_order: order.order_id, p_attempt: attempt, p_state: state, p_url: url, p_asaas_checkout: asaasId });
+    if (e || ok !== true) throw new Error(`Falha ao registrar link (${state}): ${e?.message || 'tentativa substituída'}`);
+  };
+  try {
+    const created = await createAsaasCheckout({
+      orderNsu: order.order_nsu,
+      amountCents: order.amount_cents,
+      description: order.description,
+      itemName: 'Serviços adicionais',
+      redirectUrl: `${appUrl()}/c/${encodeURIComponent(order.slug)}/configuracoes?m=plano&adicional=${order.order_id}`,
+    });
+    await finish('ready', created.url, created.id);
+    return json({ orderId: order.order_id, checkoutUrl: created.url, reused: false });
+  } catch (e) {
+    if (e instanceof ProviderError) {
+      await finish(e.ambiguous ? 'ambiguous' : 'failed');
+      return json({ orderId: order.order_id, error: e.ambiguous ? BUSY.ambiguous : e.message }, 502);
+    }
+    await finish('ambiguous').catch(() => undefined);
+    throw e;
+  }
+});

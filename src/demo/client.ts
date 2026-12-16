@@ -63,10 +63,25 @@ const TABLES: Record<string, () => Table> = {
   audit_logs: () => ro(() => []),
   device_enrollments: () => ro(() => []),
   billing_orders: () => ro(() => []),
-  plans: () => ro(() => []),
-  plan_prices: () => ro(() => []),
-  plan_entitlements: () => ro(() => []),
+  plans: () => ro(() => DEMO_TIERS.map(({ n, id }) => ({ id, code: `plano_${n}`, name: `PLANO ${n}`, description: null, sort_order: 100 + n / 100, is_custom: false, published: true, sellable: true }))),
+  plan_prices: () => ro(() => DEMO_TIERS.flatMap(({ id, m }) => [['monthly', m], ['quarterly', Math.floor(m * 3 * 0.95 / 100) * 100], ['yearly', Math.floor(m * 12 * 0.85 / 100) * 100]]
+    .map(([cycle, amount_cents]) => ({ id: `${id}-${cycle}`, plan_id: id, cycle, amount_cents, version: 1, active: true })))),
+  plan_entitlements: () => ro(() => DEMO_TIERS.map(({ n, id }) => ({ plan_id: id, max_units: n, max_concierges: Math.max(1, Math.floor(n / 200)), ocr_monthly: n * 10,
+    whatsapp_monthly: n * 10, storage_mb: Math.max(5120, n * 25), feature_ocr: true, feature_whatsapp: true, feature_totem: true, feature_reports_plus: true }))),
+  addon_services: () => ro(() => DEMO_ADDONS),
+  addon_orders: () => ro(() => []),
 };
+
+// Catálogo fictício espelhando a tabela comercial (a demonstração não lê o banco real).
+const DEMO_TIERS = [14990, 19990, 24990, 29990, 34990, 39990, 44990, 49990, 54990, 59990]
+  .map((m, i) => ({ n: (i + 1) * 100, m, id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}` }));
+const DEMO_ADDONS = [
+  { code: 'implantacao_inicial', name: 'Implantação inicial', description: 'Configuração assistida do condomínio. Pagamento único.', pricing: 'fixed', amount_cents: 25000, sort_order: 1 },
+  { code: 'treinamento_presencial', name: 'Treinamento presencial', description: 'Treinamento da equipe no condomínio. Pagamento único.', pricing: 'fixed', amount_cents: 25000, sort_order: 2 },
+  { code: 'personalizacao_sistema', name: 'Personalização do sistema', description: null, pricing: 'quote', amount_cents: null, sort_order: 3 },
+  { code: 'integracoes_externas', name: 'Integrações externas', description: null, pricing: 'quote', amount_cents: null, sort_order: 4 },
+  { code: 'migracao_dados', name: 'Migração de dados', description: null, pricing: 'quote', amount_cents: null, sort_order: 5 },
+];
 
 const cmp = (a: any, b: any) => (a == null ? (b == null ? 0 : -1) : b == null ? 1 : a < b ? -1 : a > b ? 1 : 0);
 const pick = (r: Row, cols: string) => {

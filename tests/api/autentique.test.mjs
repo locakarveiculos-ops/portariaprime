@@ -20,8 +20,8 @@ const data = { id: ACC, tenant_id: T, accepted_at: '2026-11-11T15:00:00Z', timez
   terms: { source: 'catalog', plan_name: 'Profissional', plan_code: 'profissional', cycle: 'monthly', amount_cents: 16900, limits: { max_units: 400, max_concierges: 2 } },
   trial_started_at: '2026-11-11T15:00:00Z', trial_ends_at: '2026-12-11T15:00:00Z' };
 
-test('contrato v1.0 oficial: 24 cláusulas, 2 anexos, contratada real, sem "minuta"', () => {
-  assert.equal(meta.version, '1.0');
+test('contrato v1.1 oficial: 24 cláusulas, 2 anexos, contratada real, sem "minuta"', () => {
+  assert.equal(meta.version, '1.1');
   assert.equal((body.match(/^## CLÁUSULA \d+ª/gm) || []).length, 24);
   assert.match(body, /## ANEXO I –/); assert.match(body, /## ANEXO II –/);
   assert.match(body, /59\.760\.458\/0001-91 MARCO ANTONIO BOGGIAN/);

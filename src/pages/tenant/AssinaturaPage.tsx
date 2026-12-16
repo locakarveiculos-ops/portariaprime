@@ -6,6 +6,8 @@ import { loadCatalog, PlanRow } from '../../lib/catalog';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS, dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Field, Select, Spinner, useAction } from '../../components/ui';
 import { ContractsCard } from './ContractsCard';
+import { AddonsCard } from './AddonsCard';
+import { isTier, rangeLabel, tierForUnits, tierPlans, tierRange } from '../../lib/tiers';
 
 const STATUS: Record<string, [string, 'success' | 'warning' | 'danger' | 'accent' | 'neutral']> = {
   trialing: ['Mês grátis', 'accent'], active: ['Ativa', 'success'], pending_payment: ['Aguardando pagamento', 'warning'],
@@ -40,7 +42,11 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
   if (!ov) return <Spinner />;
   const [label, tone] = STATUS[ov.status] || [ov.status, 'neutral'];
   const trialActive = ov.status === 'trialing' && new Date(ov.now) < new Date(ov.trial_ends_at);
-  const selectable = (plans || []).filter((p) => p.published && !p.is_custom);
+  const tiers = tierPlans(plans || []);
+  // Venda nova só nas faixas; o plano atual (legado) continua na lista para trocar de ciclo sem perder o valor.
+  const current = (plans || []).find((p) => p.code === ov.plan?.code && !p.is_custom && !isTier(p.code));
+  const selectable = current ? [...tiers, current] : tiers;
+  const suggested = tierForUnits(ov.usage?.units || 0, tiers);
   const sel = selectable.find((p) => p.code === plan);
   const selPrice = sel?.prices.find((x) => x.cycle === cycle);
 
@@ -104,14 +110,18 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
 
       <ContractsCard />
 
+      <AddonsCard tenantId={t.tenant.id} tz={tz} canPay={t.can('billing')} />
+
       <Card className="space-y-3" data-tour="assinatura-troca">
         <p className="font-semibold">Trocar de plano</p>
         <p className="text-sm text-muted">{trialActive ? 'Durante o teste, a troca vale na hora e o término do teste não muda.' : 'A troca vale a partir do próximo ciclo (sem cobrança proporcional). Nenhum dado é apagado.'}</p>
+        {suggested && <p className="text-sm">Com {ov.usage.units} unidades ativas, a faixa indicada é <strong>{suggested.name}</strong>. Se o condomínio passar do teto da faixa, o cadastro continua liberado e o plano é reenquadrado automaticamente no ciclo seguinte, com aviso por e-mail.</p>}
+        {current && <p className="text-xs text-muted">Seu plano atual ({current.name}) e o valor contratado continuam valendo enquanto você não trocar. As faixas por unidades valem para novas contratações e trocas.</p>}
         {!plans ? <Spinner /> : (
           <div className="grid sm:grid-cols-3 gap-3 items-end">
-            <Field label="Plano"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{selectable.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</Select></Field>
+            <Field label="Plano"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{selectable.map((p) => <option key={p.code} value={p.code}>{p.name}{isTier(p.code) ? ` — ${rangeLabel(tierRange(p, tiers))}` : ' (plano atual, fora da venda)'}</option>)}</Select></Field>
             <Field label="Ciclo"><Select value={cycle} onChange={(e) => setCycle(e.target.value)}>{sel?.prices.map((p) => <option key={p.cycle} value={p.cycle}>{CYCLE_LABEL[p.cycle]} — {brl(p.amount_cents)}</option>)}</Select></Field>
-            <Button variant="secondary" disabled={!selPrice || (plan === ov.plan.code && cycle === ov.cycle)} loading={busy}
+            <Button variant="secondary" className="min-h-11" disabled={!selPrice || (plan === ov.plan.code && cycle === ov.cycle)} loading={busy}
               onClick={() => run(async () => { await rpc('change_plan', { p_tenant: t.tenant.id, p_plan_code: plan, p_cycle: cycle }); await t.reload(); }, 'Plano atualizado.')}>Confirmar troca</Button>
           </div>
         )}

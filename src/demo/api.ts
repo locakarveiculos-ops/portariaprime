@@ -20,6 +20,9 @@ export async function demoApi<T = any>(path: string, body: any = {}): Promise<T>
   switch (path) {
     case '/api/billing/providers':
       return { providers: ['asaas'], defaultProvider: 'asaas' } as T;
+    case '/api/billing/addon_checkout':
+      // Sem cobrança real: a demonstração nunca cria link de pagamento.
+      return { error: 'Na demonstração nenhum pagamento é gerado. No condomínio real, você seria levado ao checkout do Asaas.' } as T;
     case '/api/ocr/analyze-label':
       if (role === 'morador') fail('Sem permissão.');
       // CNH fictícia; a foto (opt-in) não sai do navegador na demonstração.

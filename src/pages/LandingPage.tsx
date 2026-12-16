@@ -6,7 +6,9 @@ import { KioskPilotForm, KioskPlanNote } from '../components/KioskPilotForm';
 import { KIOSK } from '../lib/kiosk-offer';
 import { QuoteForm, QUOTE_POLICY_SUMMARY } from '../components/QuoteForm';
 import { Button, Card } from '../components/ui';
-import { featureList, loadCatalog, loadQuotePolicy, PlanRow } from '../lib/catalog';
+import { AddonService, loadAddons, loadCatalog, loadQuotePolicy, PlanRow } from '../lib/catalog';
+import { tierPlans } from '../lib/tiers';
+import { TierPricing } from '../components/TierPricing';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { track } from '../lib/funnel';
 import { navigate, onLink } from '../lib/router';
@@ -95,6 +97,9 @@ export default function LandingPage() {
   const [catalogError, setCatalogError] = useState(false);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [cycle, setCycle] = useState<Cycle>('monthly');
+  const [units, setUnits] = useState(120);
+  const [addons, setAddons] = useState<AddonService[]>([]);
+  const [contact, setContact] = useState({ msg: '', key: 0 });
   const [menu, setMenu] = useState(false);
   const [zoom, setZoom] = useState<Screen | null>(null);
   const [step, setStep] = useState(0);
@@ -112,6 +117,7 @@ export default function LandingPage() {
   useEffect(() => {
     track('landing_view');
     loadCatalog().then(setPlans).catch(() => setCatalogError(true));
+    loadAddons().then(setAddons);
     loadQuotePolicy().then(setPolicy).catch(() => setPolicy(null));
   }, []);
   useEffect(() => {
@@ -133,8 +139,11 @@ export default function LandingPage() {
     const q = plan ? `?plano=${plan}&ciclo=${cycle}` : '';
     navigate(session ? `/onboarding${q}` : `/cadastro?next=${encodeURIComponent(`/onboarding${q}`)}`);
   };
-  const selectable = (plans || []).filter((p) => p.published && !p.is_custom && p.prices.length);
-  const custom = (plans || []).find((p) => p.is_custom);
+  const tiers = tierPlans(plans || []);
+  const askQuote = (msg: string) => {
+    setContact({ msg, key: Date.now() });
+    requestAnimationFrame(() => document.getElementById('contato')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const nav: [string, string][] = [['#como-funciona', 'Como funciona'], ['#seguranca', 'Segurança'], ['#assistente', 'IA no WhatsApp'], ['/demonstracao', 'Ver demonstração'], ['#portaria-exclusiva', 'Portaria Exclusiva'], ['/tutoriais', 'Tutoriais'], ['/planos', 'Planos e contrato']];
   // /demonstracao precisa de carga completa da página (o modo demonstração é decidido antes do cliente existir).
   const navLink = ([h, l]: [string, string], extra = '') => h.startsWith('/') && h !== '/demonstracao'
@@ -416,39 +425,30 @@ export default function LandingPage() {
         {/* Planos */}
         <section id="planos" ref={pricingRef} className="bg-surface border-y border-line" aria-labelledby="planos-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
-            <h2 id="planos-h" className="text-3xl font-semibold">Planos</h2>
-            <p className="text-muted mt-2">Todo condomínio novo começa com um mês de calendário grátis, sem cartão. Depois, o pagamento é por link a cada ciclo (Pix ou cartão), sem débito automático.</p>
+            <h2 id="planos-h" className="text-3xl font-semibold">Planos por número de unidades</h2>
+            <p className="text-muted mt-2">Sistema completo em todas as faixas; você paga conforme o tamanho do condomínio. Todo condomínio novo começa com um mês de calendário grátis, sem cartão. Depois, o pagamento é por link a cada ciclo (Pix ou cartão), sem débito automático.</p>
             <div className="mt-6 inline-grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1" role="radiogroup" aria-label="Ciclo de pagamento">
-              {(['monthly', 'quarterly', 'yearly'] as const).map((c) => <button key={c} role="radio" aria-checked={cycle === c} onClick={() => setCycle(c)} className={`min-h-11 px-4 rounded-lg text-sm font-medium ${cycle === c ? 'bg-surface shadow text-text' : 'text-muted'}`}>{CYCLE_LABEL[c]}{(() => { const ref = selectable[0]; const m = ref?.prices.find((x) => x.cycle === 'monthly')?.amount_cents; const t = ref?.prices.find((x) => x.cycle === c)?.amount_cents;
+              {(['monthly', 'quarterly', 'yearly'] as const).map((c) => <button key={c} role="radio" aria-checked={cycle === c} onClick={() => setCycle(c)} className={`min-h-11 px-4 rounded-lg text-sm font-medium ${cycle === c ? 'bg-surface shadow text-text' : 'text-muted'}`}>{CYCLE_LABEL[c]}{(() => { const ref = tiers[0]; const m = ref?.prices.find((x) => x.cycle === 'monthly')?.amount_cents; const t = ref?.prices.find((x) => x.cycle === c)?.amount_cents;
                 const pct = c !== 'monthly' && m && t ? Math.round((1 - t / (m * CYCLE_MONTHS[c])) * 100) : 0; return pct > 0 && <span className="ml-1 text-success text-xs font-semibold">−{pct}%</span>; })()}</button>)}
             </div>
             {catalogError ? <p className="mt-6 text-sm">Não foi possível carregar os planos agora. Recarregue a página ou fale com a gente pelo formulário abaixo.</p>
               : !plans ? <p className="mt-6 text-sm text-muted" role="status">Carregando planos…</p>
-              : selectable.length === 0 ? <p className="mt-6 text-sm">Os planos estão em revisão e serão publicados em breve. Deixe seu contato abaixo para receber os valores.</p>
+              : tiers.length === 0 ? <p className="mt-6 text-sm">Os planos estão em revisão e serão publicados em breve. Deixe seu contato abaixo para receber os valores.</p>
               : (
-              <div className="mt-8 grid md:grid-cols-3 gap-4">
-                {selectable.map((p) => {
-                  const pr = p.prices.find((x) => x.cycle === cycle);
-                  return (
-                    <Card key={p.code} className={`flex flex-col ${p.code === 'profissional' ? 'ring-2 ring-secondary' : ''}`}>
-                      <h3 className="text-xl font-semibold">{p.name}</h3>
-                      {p.description && <p className="text-sm text-muted mt-1">{p.description}</p>}
-                      {pr ? <p className="mt-4"><span className="text-3xl font-semibold">{brl(pr.amount_cents)}</span> <span className="text-sm text-muted">{cycle === 'monthly' ? 'por mês' : `cobrado a cada ciclo ${CYCLE_LABEL[cycle].toLowerCase()}`}</span></p> : <p className="mt-4 text-sm text-muted">Ciclo indisponível neste plano.</p>}
-                      {pr && cycle !== 'monthly' && (() => { const m = p.prices.find((x) => x.cycle === 'monthly')?.amount_cents; const pct = m ? Math.round((1 - pr.amount_cents / (m * CYCLE_MONTHS[cycle])) * 100) : 0;
-                        return <p className="text-xs text-muted">equivale a {brl(Math.round(pr.amount_cents / CYCLE_MONTHS[cycle]))}/mês{pct > 0 && <strong className="text-success"> · {pct}% de desconto</strong>}; o valor total é cobrado de uma vez no início do ciclo</p>; })()}
-                      <p className="text-xs text-muted mt-1">Valor após o mês grátis.</p>
-                      <ul className="mt-4 space-y-2 text-sm flex-1">{featureList(p).map((x) => <li key={x} className="flex gap-2"><Check className="w-4 h-4 mt-0.5 text-success shrink-0" aria-hidden />{x}</li>)}</ul>
-                      <KioskPlanNote className="mt-3" />
-                      <Button className="mt-6 w-full" onClick={() => trial(p.code)} disabled={!pr}>Testar grátis por 1 mês</Button>
-                      <a href={`/planos?plano=${p.code}&ciclo=${cycle}`} onClick={onLink} className="mt-2 text-center text-sm font-semibold underline min-h-11 inline-flex items-center justify-center">Ver contrato e contratar</a>
-                    </Card>
-                  );
-                })}
+              <div className="mt-8">
+                <TierPricing tiers={tiers} addons={addons} cycle={cycle} units={units} onUnits={setUnits}
+                  cta={(p) => <div className="flex flex-col sm:flex-row gap-2">
+                    <Button className="w-full sm:w-auto" onClick={() => trial(p.code)}>Contratar {p.name} (Começar 1 Mês Grátis)</Button>
+                    <a href={`/planos?plano=${p.code}&ciclo=${cycle}&unidades=${units}`} onClick={onLink} className="min-h-11 px-4 rounded-xl border border-line inline-flex items-center justify-center font-semibold hover:bg-surface-2">Ver contrato</a>
+                  </div>}
+                  quoteCta={<Button onClick={() => askQuote(`Orçamento para condomínio com ${units} unidades.`)}>Solicitar orçamento</Button>}
+                  addonAction={(a) => a.pricing === 'quote'
+                    ? <button type="button" onClick={() => askQuote(`Orçamento de serviço adicional: ${a.name}.`)} className="min-h-11 px-3 rounded-xl border border-line text-sm font-semibold hover:bg-surface-2">Solicitar orçamento</button>
+                    : <p className="text-xs text-muted">Contratação opcional no cadastro ou em Plano e assinatura.</p>} />
               </div>
             )}
             <p className="mt-6 text-sm">Quer ver antes de contratar? <a href="/demonstracao" className="font-semibold underline">Ver demonstração</a> com dados fictícios, sem cadastro.</p>
             <p className="mt-2 text-sm"><strong>{KIOSK.name}:</strong> {KIOSK.included} {KIOSK.pilot} <a href="#ativacao-piloto" className="underline">{KIOSK.cta}</a>.</p>
-            {custom && <p className="mt-2 text-sm"><strong>{custom.name}:</strong> {custom.description} <a href="#contato" className="underline">Fale com a gente</a>.</p>}
             <p className="mt-2 text-sm"><strong>Administradoras:</strong> carteira de condomínios com acesso consolidado e vínculo aprovado por cada síndico. Valor sob proposta, conforme número de condomínios, unidades e consumo. <a href="#proposta" className="underline">Pedir proposta</a>.</p>
             <p className="mt-4 text-xs text-muted">Franquias de leitura de etiqueta e WhatsApp são mensais e contam mensagens aceitas pelo provedor por destinatário; falhas e repetições não contam. Ao esgotar, a digitação manual e os avisos no app continuam; nada é cobrado a mais sem contratação. Contrato, termos e privacidade: <a href="/contrato" onClick={onLink} className="underline">contrato</a>, <a href="/termos" onClick={onLink} className="underline">termos</a>, <a href="/privacidade" onClick={onLink} className="underline">privacidade</a>.</p>
           </div>
@@ -508,10 +508,12 @@ export default function LandingPage() {
           <div className="mt-6 space-y-2">
             {[
               ['Como funciona o mês grátis?', 'O teste começa ao cadastrar o condomínio e vai até o mesmo dia do mês seguinte (ou o último dia do mês, quando esse dia não existir). Não pedimos cartão. É um teste por condomínio.'],
-              ['Como é a cobrança depois? Posso cancelar?', 'No fim do teste é gerado um link de pagamento da InfinitePay (Pix ou cartão) para o ciclo escolhido. Não há débito automático. Cancelar interrompe as próximas cobranças e mantém o acesso até o fim do período pago; os comprovantes não são apagados.'],
+              ['Quanto custa?', 'O preço depende do número de unidades: do PLANO 100 (até 100 unidades, R$ 149,90/mês) ao PLANO 1000 (901 a 1.000 unidades, R$ 599,90/mês). Todas as faixas têm o sistema completo. Acima de 1.000 unidades, sob orçamento. Implantação inicial e treinamento presencial são opcionais, de R$ 250,00 cada, pagos uma única vez.'],
+              ['E se o condomínio passar do limite da faixa?', 'O cadastro de unidades continua liberado. O síndico recebe um aviso e o plano passa para a faixa correta a partir do próximo ciclo, sem cobrança retroativa. No mês grátis, a troca é imediata e sem custo.'],
+              ['Como é a cobrança depois? Posso cancelar?', 'No fim do teste é gerado um link de pagamento (Pix ou cartão, pelo Asaas) para o ciclo escolhido. Não há débito automático. Cancelar interrompe as próximas cobranças e mantém o acesso até o fim do período pago; os comprovantes não são apagados.'],
               ['Preciso comprar equipamento?', 'Não. O sistema funciona no navegador de celular, tablet ou computador. Leitor de código de barras USB e câmera são opcionais. O Modo Portaria Exclusiva, opcional, usa um Android compatível do próprio condomínio: equipamento não incluso.'],
               ['É aplicativo de loja?', 'Não está na App Store nem na Play Store. É um aplicativo web que pode ser instalado na tela inicial, com a marca do condomínio, conforme o navegador. O app Android do Modo Portaria Exclusiva é instalado na configuração inicial do aparelho, pelo QR gerado no painel.'],
-              ['O aviso é automático mesmo?', 'Sim. Ao registrar a encomenda, os avisos entram em uma fila no servidor e são enviados sem depender da tela da portaria, com novas tentativas em caso de falha. WhatsApp depende do plano e da conexão do condomínio.'],
+              ['O aviso é automático mesmo?', 'Sim. Ao registrar a encomenda, os avisos entram em uma fila no servidor e são enviados sem depender da tela da portaria, com novas tentativas em caso de falha. WhatsApp está em todas as faixas e depende da conexão do número do condomínio.'],
               ['O que acontece quando a franquia acaba?', 'A leitura de etiqueta volta à digitação manual e o WhatsApp deixa de ser enviado até o mês seguinte; o aviso no app e o e-mail continuam. Nada é cobrado a mais sem contratação.'],
               ['Quantos moradores por unidade?', 'Vários. Todos os moradores autorizados da unidade são avisados; o limite por unidade é configurado pela administração.'],
               ['Como contrato?', 'Em Configurações › Plano e assinatura: escolha o plano e informe os dados do condomínio e do síndico. O contrato oficial é preenchido com esses dados e assinado eletronicamente pelas duas partes na Autentique; o PDF assinado fica no painel. Assinar não é pagar: o pagamento segue por link.'],
@@ -546,7 +548,7 @@ export default function LandingPage() {
               <p className="text-muted mt-2">Cadastre o condomínio, configure a marca e registre a primeira encomenda hoje.</p>
               <Button className="mt-6" onClick={() => trial()}>Testar grátis por 1 mês</Button>
             </div>
-            <Card><h3 className="font-semibold mb-3">Prefere falar com a gente?</h3><ContactForm context="landing" /></Card>
+            <Card><h3 className="font-semibold mb-3">Prefere falar com a gente?</h3><ContactForm key={contact.key} context={contact.msg ? 'landing:orcamento' : 'landing'} initialMessage={contact.msg} /></Card>
           </div>
         </section>
       </main>
@@ -562,7 +564,7 @@ export default function LandingPage() {
             <a href="/termos" onClick={onLink} className="hover:text-porcelain">Termos de uso</a>
             <a href="/privacidade" onClick={onLink} className="hover:text-porcelain">Privacidade</a>
           </nav>
-          <p className="w-full text-xs text-porcelain/50">© Portaria Prime · Pagamentos por InfinitePay. Dados legais da contratada constam no contrato publicado.</p>
+          <p className="w-full text-xs text-porcelain/50">© Portaria Prime · Pagamentos por Asaas. Dados legais da contratada constam no contrato publicado.</p>
           <p className="w-full border-t border-porcelain/10 pt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-porcelain/60">
             <span>Desenvolvido por <a href="https://www.codigobase.com.br/" target="_blank" rel="noopener noreferrer" className="font-semibold text-porcelain/80 hover:text-porcelain">Código Base</a></span>
             <a href="https://wa.me/5511986262240" target="_blank" rel="noopener noreferrer" className="hover:text-porcelain">+55 11 98626-2240</a>

@@ -33,8 +33,8 @@ export const POST = handler(async (request) => {
 
   const svc = serviceClient();
   // Preço SEMPRE do catálogo ativo (nunca do navegador).
-  const { data: p } = await svc.from('plans').select('id, name, code, published, is_custom').eq('code', plan).maybeSingle();
-  if (!p || !p.published || p.is_custom) throw new HttpError(400, 'Plano indisponível.');
+  const { data: p } = await svc.from('plans').select('id, name, code, published, is_custom, sellable').eq('code', plan).maybeSingle();
+  if (!p || !p.published || p.is_custom || p.sellable === false) throw new HttpError(400, 'Plano indisponível.');
   const { data: price } = await svc.from('plan_prices').select('amount_cents, version').eq('plan_id', p.id).eq('cycle', cycle).eq('active', true).maybeSingle();
   if (!price) throw new HttpError(400, 'Ciclo indisponível para este plano.');
 

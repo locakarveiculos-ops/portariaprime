@@ -39,7 +39,10 @@ export async function verifyAndApplyAsaas(
   if (p.deleted || ASAAS_TERMINAL.has(p.status)) return { result: 'ignored' };
   if (!ASAAS_PAID.has(p.status)) return { result: 'pending' };
   const cents = typeof p.value === 'number' && Number.isFinite(p.value) ? Math.round(p.value * 100) : 0;
-  const { data, error } = await svc.rpc('apply_verified_asaas_payment', {
+  // Serviços adicionais (pedido avulso "ad-"): conferidos à parte e nunca tocam a assinatura.
+  // A referência vem do próprio Asaas (cobrança consultada acima), não do webhook.
+  const rpcName = /^ad-[0-9a-f]{32}$/.test(p.externalReference || '') ? 'apply_verified_addon_payment' : 'apply_verified_asaas_payment';
+  const { data, error } = await svc.rpc(rpcName, {
     p_checkout_id: p.checkoutSession || null,
     p_order_nsu: p.externalReference || null,
     p_payment_id: p.id,

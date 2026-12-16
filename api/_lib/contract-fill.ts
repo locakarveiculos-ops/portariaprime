@@ -1,5 +1,5 @@
 /**
- * Preenchimento do contrato v1.0 a partir do aceite (dados do banco, nunca do navegador).
+ * Preenchimento do contrato (v1.0 e v1.1) a partir do aceite (dados do banco, nunca do navegador).
  * Puro e testável: recebe o JSON de contract_fill_data e devolve o texto preenchido.
  */
 import { createHash } from 'node:crypto';
@@ -46,8 +46,28 @@ const CYCLE: Record<string, string> = { monthly: 'mensal', quarterly: 'trimestra
 export interface FillData {
   id: string; accepted_at: string; timezone?: string; contractor_name: string; contractor_document: string; contractor_address?: string | null;
   representative_name: string; representative_cpf?: string | null; representative_email: string; representative_phone?: string | null;
-  terms: { source?: string; plan_name?: string; plan_code?: string; cycle?: string; amount_cents?: number; limits?: Record<string, any> };
+  terms: { source?: string; plan_name?: string; plan_code?: string; cycle?: string; amount_cents?: number; limits?: Record<string, any>;
+    addons?: { code: string; name?: string; amount_cents?: number | null; status?: string }[] };
   trial_started_at?: string | null; trial_ends_at?: string | null; document_md: string;
+}
+
+const units = (n: number) => n.toLocaleString('pt-BR');
+
+/** Faixa do plano por unidades: plano_N cobre de N-99 a N (PLANO 100 começa em 1). */
+export function tierRange(planCode?: string, maxUnits?: number): string {
+  const n = Number(planCode?.match(/^plano_(\d+)$/)?.[1]);
+  if (n) return `de ${units(n === 100 ? 1 : n - 99)} a ${units(n)} unidades`;
+  return maxUnits ? `até ${units(maxUnits)} unidades` : 'conforme proposta comercial';
+}
+
+/** Situação de um adicional de valor fixo no aceite (evidência em terms.addons). */
+function addonText(t: FillData['terms'], code: string): string {
+  const a = (t.addons || []).find((x) => x.code === code);
+  if (!a) return t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Não contratado (serviço opcional)';
+  const value = a.amount_cents ? `R$ ${brl(a.amount_cents)} (${reaisExtenso(a.amount_cents)}), pagamento único` : 'valor conforme pedido';
+  if (a.status === 'contratado') return `Contratado — ${value}, cobrado em pedido separado`;
+  if (a.status === 'pedido_pendente') return `Pedido aberto, aguardando pagamento — ${value}, cobrado em pedido separado`;
+  return `Não contratado (opcional: ${value})`;
 }
 
 export function contractVars(d: FillData): Record<string, string> {
@@ -72,7 +92,10 @@ export function contractVars(d: FillData): Record<string, string> {
     PLANO_VALOR_MENSAL: brl(monthly),
     PLANO_VALOR_EXTENSO: reaisExtenso(monthly) + (months > 1 ? ', equivalente mensal' : ''),
     PLANO_LIMITE_DESCRICAO: [lim.max_units && `até ${lim.max_units} unidades`, lim.max_concierges && `${lim.max_concierges} portaria(s)`].filter(Boolean).join(' e ') || 'conforme plano',
-    TAXA_IMPLANTACAO_DESCRICAO: t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Isenta',
+    PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, lim.max_units),
+    PLANO_CUSTO_UNIDADE: lim.max_units ? `R$ ${brl(Math.round(monthly / lim.max_units))}` : 'conforme proposta comercial',
+    TAXA_IMPLANTACAO_DESCRICAO: t.addons ? addonText(t, 'implantacao_inicial') : t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Isenta',
+    TREINAMENTO_PRESENCIAL_DESCRICAO: addonText(t, 'treinamento_presencial'),
     DATA_INICIO_TRIAL: day(start, tz),
     DATA_FIM_TRIAL: day(end, tz),
     DIA_VENCIMENTO: String(Number(new Date(end).toLocaleDateString('en-CA', { timeZone: tz }).slice(8, 10))),

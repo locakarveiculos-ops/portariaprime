@@ -84,6 +84,9 @@ async function run(request: Request) {
   const { data: billing, error: be } = await svc.rpc('billing_tick');
   if (be) throw new Error(be.message);
   report.billing = billing;
+  // Faixas comerciais: unidades acima do teto reenquadram (teste: na hora; pago: próximo ciclo).
+  const { data: tiers, error: te } = await svc.rpc('tier_reclassify_tick');
+  report.tiers = te ? { error: te.message } : tiers;
 
   const { data: events } = await svc.rpc('claim_payment_events', { p_limit: 20 });
   report.payments = 0;
@@ -93,7 +96,7 @@ async function run(request: Request) {
       const r = p.provider === 'asaas'
         ? await verifyAndApplyAsaas(svc, String(p.payment_id || ''))
         : await verifyAndApply(svc, { orderNsu: p.order_nsu, transactionNsu: p.transaction_nsu, slug: p.invoice_slug, receiptUrl: p.receipt_url });
-      const st = r.result === 'activated' || r.result === 'duplicate_ignored' ? 'processed'
+      const st = r.result === 'activated' || r.result === 'paid' || r.result === 'duplicate_ignored' ? 'processed'
         : r.result === 'review' ? 'review' : r.result === 'ignored' ? 'ignored' : 'error';
       await svc.rpc('finish_payment_event', { p_event: ev.id, p_status: st, p_error: st === 'error' ? r.result : null });
       report.payments++;
@@ -243,7 +246,7 @@ async function run(request: Request) {
       }
       if (job.channel === 'email') {
         // Avisos do condomínio saem com o nome dele; cobrança, suporte e contrato são da Portaria Prime.
-        const own = !/^(trial_reminder|billing_order|billing_paid|support_reply|quote_sent|contract_copy|contract_signed)$/.test(job.event);
+        const own = !/^(trial_reminder|billing_order|billing_paid|plan_reclassified|addon_paid|support_reply|quote_sent|contract_copy|contract_signed)$/.test(job.event);
         const started = performance.now();
         const pacedEmail = PACED.has(job.event);
         let token: string | null = null;

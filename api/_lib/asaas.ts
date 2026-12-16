@@ -21,10 +21,10 @@ async function call(path: string, body?: object) {
   if (!r.ok) throw new ProviderError(`Asaas não confirmou a operação (HTTP ${r.status}).`, r.status >= 500 || r.status === 408);
   try { return await r.json(); } catch { throw new ProviderError('Resposta incompleta do Asaas.', true); }
 }
-export async function createAsaasCheckout(i: { orderNsu: string; amountCents: number; description: string; redirectUrl: string }) {
+export async function createAsaasCheckout(i: { orderNsu: string; amountCents: number; description: string; redirectUrl: string; itemName?: string }) {
   if (!Number.isSafeInteger(i.amountCents) || i.amountCents <= 0) throw new ProviderError('Valor do pedido inválido.');
   const d = await call('/checkouts', { billingTypes: ['PIX','CREDIT_CARD'], chargeTypes: ['DETACHED'], minutesToExpire: 1440, externalReference: i.orderNsu,
-    callback: { successUrl: i.redirectUrl, cancelUrl: i.redirectUrl, expiredUrl: i.redirectUrl }, items: [{ name: 'Assinatura Portaria Prime', description: i.description.slice(0, 150), quantity: 1, value: i.amountCents / 100, imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=' }] });
+    callback: { successUrl: i.redirectUrl, cancelUrl: i.redirectUrl, expiredUrl: i.redirectUrl }, items: [{ name: (i.itemName || 'Assinatura Portaria Prime').slice(0, 30), description: i.description.slice(0, 150), quantity: 1, value: i.amountCents / 100, imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=' }] });
   const id = d?.id;
   if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new ProviderError('Checkout Asaas sem ID válido.', true);
   const origin = config()!.site;

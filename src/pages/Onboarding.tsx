@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft } from 'lucide-react';
-import { friendly, rpc } from '../lib/api';
-import { loadCatalog, featureList, PlanRow } from '../lib/catalog';
+import { api, friendly, rpc } from '../lib/api';
+import { AddonService, loadAddons, loadCatalog, featureList, PlanRow } from '../lib/catalog';
+import { fmtUnits, maxTierUnits, perUnitCents, rangeLabel, tierForUnits, tierPlans, tierRange } from '../lib/tiers';
 import { brl, CYCLE_LABEL, dateTime } from '../lib/format';
 import { navigate, onLink, query } from '../lib/router';
 import { useSession } from '../lib/session';
@@ -16,7 +17,7 @@ const slugify = (s: string) =>
 const TIMEZONES = ['America/Sao_Paulo', 'America/Manaus', 'America/Cuiaba', 'America/Belem', 'America/Fortaleza', 'America/Recife', 'America/Bahia', 'America/Porto_Velho', 'America/Rio_Branco', 'America/Noronha'];
 const STEPS = ['Condomínio', 'Plano', 'Revisão', 'Pronto'];
 type Cycle = 'monthly' | 'quarterly' | 'yearly';
-type Draft = { name: string; slug: string; document: string; phone: string; timezone: string; plan: string; cycle: Cycle };
+type Draft = { name: string; slug: string; document: string; phone: string; timezone: string; plan: string; cycle: Cycle; units: string; addons: string };
 type Tenant = { tenant_id: string; slug: string; name: string; plan: string; cycle: Cycle; status: string; trial_started_at: string; trial_ends_at: string };
 type State = { draft: { step: number; data: Partial<Draft>; request_id: string; updated_at: string } | null; tenant: Tenant | null; now: string; trial_end_preview: string };
 
@@ -41,7 +42,10 @@ export function OnboardingPage() {
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [state, setState] = useState<State | null>(null);
   const [step, setStep] = useState(1);
-  const [f, setF] = useState<Draft>({ name: '', slug: '', document: '', phone: '', timezone: 'America/Sao_Paulo', plan: query('plano') || 'profissional', cycle: (query('ciclo') as Cycle) || 'monthly' });
+  const [f, setF] = useState<Draft>({ name: '', slug: '', document: '', phone: '', timezone: 'America/Sao_Paulo', plan: query('plano') || '', cycle: (query('ciclo') as Cycle) || 'monthly',
+    units: (query('unidades') || query('plano')?.match(/^plano_(\d+)$/)?.[1] || '').replace(/\D/g, '').slice(0, 5), addons: '' });
+  const [addons, setAddons] = useState<AddonService[]>([]);
+  const [addonPay, setAddonPay] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugFree, setSlugFree] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +60,7 @@ export function OnboardingPage() {
     setError(null);
     try {
       let [p, s] = await Promise.all([loadCatalog(), rpc<State>('onboarding_state', { p_timezone: f.timezone })]);
+      loadAddons().then(setAddons);
       // Rascunho novo; o condomínio já criado não é tocado.
       if (s.tenant && another) { await rpc('onboarding_reset'); s = await rpc<State>('onboarding_state', { p_timezone: f.timezone }); }
       if (query('novo')) history.replaceState(null, '', '/onboarding');
@@ -77,9 +82,21 @@ export function OnboardingPage() {
     return () => clearTimeout(t);
   }, [f.slug]);
 
-  const selectable = useMemo(() => (plans || []).filter((p) => p.published && !p.is_custom && p.prices.length), [plans]);
-  const chosen = selectable.find((p) => p.code === f.plan) || selectable[0];
+  const selectable = useMemo(() => tierPlans(plans || []), [plans]);
+  const unitsN = Number(f.units) || 0;
+  // A faixa segue as unidades informadas; sem número, vale o plano da URL (ou a primeira faixa).
+  const chosen = (unitsN > 0 ? tierForUnits(unitsN, selectable) : selectable.find((p) => p.code === f.plan) || selectable[0]) || null;
+  const overTiers = unitsN > maxTierUnits(selectable);
   const price = chosen?.prices.find((p) => p.cycle === f.cycle);
+  const picked = (f.addons || '').split(',').filter(Boolean);
+  const fixedPicked = addons.filter((a) => a.pricing === 'fixed' && picked.includes(a.code));
+  const quotePicked = addons.filter((a) => a.pricing === 'quote' && picked.includes(a.code));
+  const addonsTotal = fixedPicked.reduce((t, a) => t + (a.amount_cents || 0), 0);
+  const toggleAddon = (code: string) => setF((x) => {
+    const set = new Set((x.addons || '').split(',').filter(Boolean));
+    if (set.has(code)) set.delete(code); else set.add(code);
+    return { ...x, addons: [...set].join(',') };
+  });
 
   if (ctx && !ctx.email_verified) {
     return <Shell step={1}><Alert tone="warning">Confirme seu e-mail pelo link enviado e entre novamente para cadastrar o condomínio.</Alert></Shell>;
@@ -113,6 +130,8 @@ export function OnboardingPage() {
       });
       // Aceite dos termos do TESTE (não é contrato de compra). Falha aqui não desfaz o condomínio.
       await rpc('record_trial_consent', { p_tenant: r.tenant_id }).catch((e) => console.warn('consentimento', e));
+      // Serviços sob orçamento: pedido à equipe comercial (falha aqui não desfaz o condomínio).
+      if (quotePicked.length) await rpc('addon_interest_register', { p_tenant: r.tenant_id, p_codes: quotePicked.map((a) => a.code), p_note: null }).catch((e) => console.warn('orçamento', e));
       if (!r.replayed) track('trial_started', chosen.code);
       await refresh();
       const s = await rpc<State>('onboarding_state', { p_timezone: f.timezone });
@@ -124,7 +143,16 @@ export function OnboardingPage() {
 
   if (error && !state) return <Shell step={step}><Alert tone="danger">{error}</Alert><Button className="mt-4" onClick={() => load()}>Tentar novamente</Button></Shell>;
   if (!plans || !state) return <Shell step={step}><Skeleton /></Shell>;
-  if (step === 4 && state.tenant) return <Shell step={4}><Success t={state.tenant} /></Shell>;
+  const payAddons = async (tenantId: string) => {
+    setAddonPay({ busy: true, error: null });
+    try {
+      const r = await api<{ checkoutUrl?: string; error?: string }>('/api/billing/addon_checkout', { tenantId, codes: fixedPicked.map((a) => a.code) });
+      if (r.checkoutUrl) { location.href = r.checkoutUrl; return; }
+      setAddonPay({ busy: false, error: r.error || 'Não foi possível gerar o pagamento agora.' });
+    } catch (e: any) { setAddonPay({ busy: false, error: friendly(e) }); }
+  };
+  if (step === 4 && state.tenant) return <Shell step={4}><Success t={state.tenant} addons={fixedPicked} total={addonsTotal} quotes={quotePicked}
+    paying={addonPay.busy} payError={addonPay.error} onPay={() => payAddons(state.tenant!.tenant_id)} /></Shell>;
   const admin = ctx?.tenants.find((t) => t.role === 'admin' && t.tenant_status === 'active');
   if (admin && !state.draft && !fresh) return (
     <Shell step={1}><Card className="max-w-xl space-y-3">
@@ -139,8 +167,16 @@ export function OnboardingPage() {
   const back = () => { setError(null); setStep(step - 1); window.scrollTo(0, 0); };
   const summary = chosen && price && (
     <Card className="space-y-2 text-sm">
-      <p className="font-semibold">{chosen.name} · {CYCLE_LABEL[f.cycle]}</p>
-      <p>Primeiro mês grátis; depois <strong>{brl(price.amount_cents)}</strong> por ciclo {CYCLE_LABEL[f.cycle].toLowerCase()}.</p>
+      <p className="font-semibold">Resumo financeiro</p>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+        <dt>{chosen.name} · {CYCLE_LABEL[f.cycle]} <span className="block text-xs text-muted">{rangeLabel(tierRange(chosen, selectable))}</span></dt>
+        <dd className="text-right font-semibold">{brl(price.amount_cents)}<span className="block text-xs font-normal text-muted">{f.cycle === 'monthly' ? 'por mês' : 'por ciclo'}</span></dd>
+        <dt className="text-muted">Mensalidade hoje (mês grátis)</dt><dd className="text-right">{brl(0)}</dd>
+        {fixedPicked.map((a) => <React.Fragment key={a.code}><dt>{a.name} <span className="block text-xs text-muted">pagamento único, pedido separado</span></dt><dd className="text-right">{brl(a.amount_cents || 0)}</dd></React.Fragment>)}
+        {fixedPicked.length > 0 && <><dt className="font-semibold border-t border-line pt-1">Serviços adicionais (pagar agora)</dt><dd className="text-right font-semibold border-t border-line pt-1">{brl(addonsTotal)}</dd></>}
+        {quotePicked.map((a) => <React.Fragment key={a.code}><dt>{a.name}</dt><dd className="text-right text-muted">sob orçamento</dd></React.Fragment>)}
+      </dl>
+      <p>Mensalidade só depois do mês grátis: <strong>{brl(price.amount_cents)}</strong> por ciclo {CYCLE_LABEL[f.cycle].toLowerCase()}{perUnitCents(chosen) ? ` (apenas ${brl(perUnitCents(chosen)!)} por unidade/mês no teto da faixa)` : ''}.</p>
       <p className="text-muted">Teste até <strong>{dateTime(state.trial_end_preview, f.timezone)}</strong> (um mês de calendário contado pelo servidor no momento da ativação).</p>
       <p className="text-muted">Sem cartão e sem cobrança durante o teste. Ao final, geramos o link de pagamento — sem débito automático. Cancele quando quiser em Assinatura.</p>
       <ul className="pt-2 space-y-1">{featureList(chosen).map((x) => <li key={x} className="flex gap-2"><Check className="w-4 h-4 text-success shrink-0 mt-0.5" />{x}</li>)}</ul>
@@ -190,20 +226,26 @@ export function OnboardingPage() {
                     className={`min-h-10 rounded-lg text-sm font-medium ${f.cycle === c ? 'bg-surface shadow text-text' : 'text-muted'}`}>{CYCLE_LABEL[c]}</button>
                 ))}
               </div>
-              {selectable.map((p) => {
-                const pr = p.prices.find((x) => x.cycle === f.cycle);
-                return (
-                  <label key={p.code} className={`flex gap-3 rounded-xl border p-3 cursor-pointer ${chosen?.code === p.code ? 'border-secondary ring-1 ring-secondary' : 'border-line'}`}>
-                    <input type="radio" name="plan" className="mt-1" checked={chosen?.code === p.code} onChange={() => setF({ ...f, plan: p.code })} />
-                    <span className="flex-1">
-                      <span className="flex justify-between font-semibold"><span>{p.name}</span><span>{pr ? brl(pr.amount_cents) : '—'}</span></span>
-                      <span className="block text-xs text-muted">{p.ent ? `Até ${p.ent.max_units} unidades · ${p.ent.max_concierges} portaria(s)` : ''}{f.cycle !== 'monthly' && pr ? ` · total do ciclo ${CYCLE_LABEL[f.cycle].toLowerCase()}` : ''}</span>
-                    </span>
-                  </label>
-                );
-              })}
+              <Field label="Número de unidades do condomínio" hint="A faixa do plano é definida pelas unidades ativas. Se passar do teto, o cadastro continua e o plano é reenquadrado no ciclo seguinte.">
+                <Input required type="number" inputMode="numeric" min={1} max={99999} value={f.units} onChange={(e) => setF({ ...f, units: e.target.value.replace(/\D/g, '').slice(0, 5) })} />
+              </Field>
+              <div role="group" aria-label="Faixas" className="flex flex-wrap gap-2">
+                {selectable.map((p) => <button key={p.code} type="button" aria-pressed={chosen?.code === p.code} onClick={() => setF({ ...f, units: String(p.ent!.max_units), plan: p.code })}
+                  className={`min-h-11 min-w-11 px-3 rounded-xl border text-sm font-semibold ${chosen?.code === p.code ? 'bg-midnight text-porcelain border-midnight' : 'border-line hover:bg-surface-2'}`}>{fmtUnits(p.ent!.max_units)}</button>)}
+              </div>
+              <p aria-live="polite" className="text-sm">{overTiers
+                ? <>Acima de {fmtUnits(maxTierUnits(selectable))} unidades o plano é <strong>sob orçamento</strong>. <a className="underline" href="/#contato">Fale com a equipe comercial</a>.</>
+                : chosen && price ? <>Plano indicado: <strong>{chosen.name}</strong> ({rangeLabel(tierRange(chosen, selectable))}) — {brl(price.amount_cents)} {f.cycle === 'monthly' ? 'por mês' : `por ciclo ${CYCLE_LABEL[f.cycle].toLowerCase()}`}.</> : 'Informe o número de unidades.'}</p>
+              {addons.length > 0 && <fieldset className="space-y-2 pt-2 border-t border-line">
+                <legend className="font-semibold pt-2">Serviços adicionais (opcionais)</legend>
+                <p className="text-xs text-muted">Os de valor fixo são cobrados uma única vez, em pedido separado da mensalidade, logo após a ativação. Os sob orçamento viram um pedido para a equipe comercial.</p>
+                {addons.map((a) => <label key={a.code} className="flex gap-3 items-start min-h-11 text-sm cursor-pointer">
+                  <input type="checkbox" className="mt-1 w-5 h-5 shrink-0" checked={picked.includes(a.code)} onChange={() => toggleAddon(a.code)} />
+                  <span><strong>{a.name}</strong> — {a.pricing === 'fixed' && a.amount_cents ? `${brl(a.amount_cents)}, pagamento único` : 'sob orçamento (tenho interesse)'}{a.description && <span className="block text-muted">{a.description}</span>}</span>
+                </label>)}
+              </fieldset>}
               {error && <Alert tone="danger">{error}</Alert>}
-              <Nav saving={saving} next="Revisar e ativar" onBack={back} disabled={!chosen || !price} />
+              <Nav saving={saving} next="Revisar e ativar" onBack={back} disabled={!chosen || !price || overTiers} />
             </Card>
           </div>
           <aside>{summary}</aside>
@@ -218,7 +260,8 @@ export function OnboardingPage() {
             <Card className="mt-6 space-y-4">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                 {([['Condomínio', f.name], ['Endereço', `${location.host}/c/${f.slug}`], ['Documento', f.document], ['Responsável', ctx?.email], ['Telefone', f.phone || '—'], ['Fuso horário', f.timezone],
-                  ['Plano', chosen.name], ['Periodicidade', CYCLE_LABEL[f.cycle]], ['Duração do teste', 'Um mês de calendário, sem cartão']] as [string, string | undefined][])
+                  ['Plano', `${chosen.name} (${rangeLabel(tierRange(chosen, selectable))})`], ['Unidades informadas', f.units || '—'], ['Periodicidade', CYCLE_LABEL[f.cycle]], ['Duração do teste', 'Um mês de calendário, sem cartão'],
+                  ['Serviços adicionais', [...fixedPicked, ...quotePicked].map((a) => a.name).join(', ') || 'Nenhum']] as [string, string | undefined][])
                   .map(([k, v]) => <React.Fragment key={k}><dt className="text-muted">{k}</dt><dd className="font-medium break-words">{v}</dd></React.Fragment>)}
               </dl>
               <label className="flex gap-3 items-start text-sm">
@@ -251,7 +294,7 @@ function Nav({ saving, next, onBack, disabled }: { saving: string; next: string;
   );
 }
 
-function Success({ t }: { t: Tenant }) {
+function Success({ t, addons, total, quotes, paying, payError, onPay }: { t: Tenant; addons: AddonService[]; total: number; quotes: AddonService[]; paying: boolean; payError: string | null; onPay: () => void }) {
   const url = `${location.origin}/c/${t.slug}`;
   return (
     <div className="max-w-2xl mx-auto text-center">
@@ -264,6 +307,15 @@ function Success({ t }: { t: Tenant }) {
             .map(([k, v]) => <React.Fragment key={k}><dt className="text-muted">{k}</dt><dd className="font-medium break-all">{v}</dd></React.Fragment>)}
         </dl>
       </Card>
+      {addons.length > 0 && <Card className="mt-3 text-left text-sm space-y-2">
+        <p className="font-semibold">Serviços adicionais escolhidos</p>
+        <ul>{addons.map((a) => <li key={a.code} className="flex justify-between gap-2"><span>{a.name}</span><span>{brl(a.amount_cents || 0)}</span></li>)}</ul>
+        <p>Total (pagamento único, separado da mensalidade e do mês grátis): <strong>{brl(total)}</strong>.</p>
+        <Button onClick={onPay} loading={paying}>Pagar serviços adicionais ({brl(total)})</Button>
+        <p className="text-xs text-muted">Você será levado ao checkout seguro do Asaas (Pix ou cartão). Também é possível pagar depois em Configurações › Plano e assinatura.</p>
+        {payError && <Alert tone="warning">{payError}</Alert>}
+      </Card>}
+      {quotes.length > 0 && <Card className="mt-3 text-left text-sm"><p>Pedido de orçamento enviado à equipe comercial: <strong>{quotes.map((a) => a.name).join(', ')}</strong>.</p></Card>}
       <Card className="mt-3 text-left text-sm">
         <p className="font-semibold">Próximos passos recomendados</p>
         <ol className="mt-2 list-decimal pl-5 space-y-1 text-muted">
