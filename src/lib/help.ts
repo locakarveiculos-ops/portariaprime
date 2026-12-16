@@ -253,7 +253,7 @@ export const ARTICLES: Article[] = [
     before: [],
     steps: ['Abra Configurações › Plano e assinatura para ver início e fim do mês grátis e o valor depois do teste.', 'Para trocar de plano, escolha a faixa pelo número de unidades e o ciclo e confirme.', 'Serviços adicionais (implantação inicial e treinamento presencial, R$ 250,00 cada, pagamento único) são contratados no mesmo painel, em pedido separado, inclusive no mês grátis.', 'Ao fim do teste, toque em “Pagar assinatura” para ir ao link seguro do Asaas (Pix ou cartão).', 'Para cancelar, toque em “Cancelar assinatura”.'],
     result: 'O período pago começa depois da confirmação do pagamento pelo provedor (Asaas).', confirm: 'Plano e assinatura mostra “Período pago até…”.',
-    problems: [['Paguei e ainda aparece pendente', 'A confirmação é verificada com o provedor de pagamento e pode levar alguns minutos. Voltar do checkout não confirma o pagamento sozinho.'], ['Teste terminou', 'Há 7 dias de carência. Depois, novos recebimentos ficam bloqueados até o pagamento; consultas e retiradas continuam.'], ['Débito automático', 'Não existe. Cada renovação é paga por link.']],
+    problems: [['Paguei e ainda aparece pendente', 'A confirmação é verificada com o provedor de pagamento e pode levar alguns minutos. Voltar do checkout não confirma o pagamento sozinho.'], ['Teste terminou', 'Há 7 dias de carência. Depois, novos recebimentos ficam bloqueados até o pagamento; consultas e retiradas continuam.'], ['Débito automático', 'Não existe. Cada renovação é paga por link.'], ['Como funciona o celular incluso no plano?', 'O celular é cedido em comodato, sem custo extra na mensalidade, para uso exclusivo da portaria enquanto o contrato estiver ativo. Continua sendo da Portaria Prime e é devolvido em até 10 dias em caso de cancelamento. Chip SIM, dados, Wi-Fi e aparelhos adicionais são do condomínio.'], ['E se o celular quebrar ou sofrer mau uso?', 'Defeito de fabricação é coberto pela Portaria Prime. Queda, tela quebrada, líquido, mau uso, furto, roubo ou extravio são cobrados pelo valor atual de mercado de um aparelho novo igual ou equivalente, conforme a Cláusula 7ª-A do contrato.']],
     next: [],
   },
   {
@@ -290,9 +290,9 @@ export const ARTICLES: Article[] = [
   {
     slug: 'portaria-exclusiva', title: 'Modo Portaria Exclusiva: o que é e como ativar', category: 'Síndico', roles: ['admin'], areas: ['configuracoes'], screen: 'quiosqueRecebimento',
     keywords: 'quiosque kiosk tablet android dispositivo dedicado bloqueio piloto pwa iphone ipad formatar restauração de fábrica compatível',
-    forWho: 'Síndico ou administrador.', when: 'Para usar um Android do condomínio como terminal dedicado à portaria.',
+    forWho: 'Síndico ou administrador.', when: 'Para usar o celular em comodato da Portaria Prime (ou outro Android compatível do condomínio) como terminal dedicado à portaria.',
     before: ['Recurso incluído em todos os planos, de uso opcional e sem cobrança de ativação, em acesso piloto: a liberação depende de validação de compatibilidade.',
-      'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Equipamento não incluso.',
+      'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Todos os planos incluem 1 celular da Portaria Prime em comodato, que pode ser usado aqui; aparelhos adicionais são do condomínio.',
       'Não funciona em iPhone ou iPad. O app instalado pelo navegador (PWA) dá acesso ao sistema, mas não bloqueia o aparelho.'],
     steps: ['Peça a ativação piloto na página inicial do Portaria Prime (“Solicitar ativação piloto”), informando marca, modelo e versão do Android.',
       'Com a liberação, prepare o aparelho: a configuração oficial pelo QR acontece na tela inicial do Android e exige restauração de fábrica, que apaga os dados. Faça backup e remova contas pessoais.',

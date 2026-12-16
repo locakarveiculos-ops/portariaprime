@@ -1,12 +1,12 @@
 ---
 kind: contrato_saas
-version: 1.1
-summary: Contrato oficial do Portaria Prime (versão 1.1). Preços por faixa de unidades (PLANO 100 a PLANO 1000), reenquadramento automático de faixa no ciclo seguinte e serviços adicionais opcionais (implantação inicial e treinamento presencial com pagamento único; demais sob orçamento). Dados do condomínio, do síndico e do plano preenchidos automaticamente; assinatura eletrônica das duas partes na Autentique. Um mês de teste grátis. Contratos assinados em versões anteriores mantêm as condições pactuadas.
+version: 1.2
+summary: Contrato oficial do Portaria Prime (versão 1.2). Todos os planos (PLANO 100 a PLANO 1000) incluem 01 (um) aparelho celular da Portaria Prime em comodato para uso exclusivo na portaria (Cláusula 7ª-A), com devolução no encerramento e cobrança pelo valor atual de mercado em caso de mau uso, quebra, sinistro ou não devolução. Mantém os preços por faixa de unidades, o reenquadramento no ciclo seguinte e os serviços adicionais opcionais da versão 1.1. Contratos assinados em versões anteriores mantêm as condições pactuadas.
 ---
 
-# CONTRATO DE LICENCIAMENTO DE SOFTWARE (SaaS), PRESTAÇÃO DE SERVIÇOS DE TECNOLOGIA E TRATAMENTO DE DADOS PESSOAIS – PORTARIA PRIME
+# CONTRATO DE LICENCIAMENTO DE SOFTWARE (SaaS), COMODATO DE EQUIPAMENTO, PRESTAÇÃO DE SERVIÇOS DE TECNOLOGIA E TRATAMENTO DE DADOS PESSOAIS – PORTARIA PRIME
 
-**VERSÃO OFICIAL 1.1 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
+**VERSÃO OFICIAL 1.2 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
 
 Pelo presente instrumento particular, de um lado:
 
@@ -14,7 +14,7 @@ CONTRATADA: 59.760.458/0001-91 MARCO ANTONIO BOGGIAN, empresário individual enq
 
 CONTRATANTE: {{CONDOMINIO_NOME}}, inscrito no CNPJ/CPF sob nº {{CONDOMINIO_CNPJ}}, situado em {{CONDOMINIO_ENDERECO}}, neste ato representado por seu síndico(a) ou administrador(a) legal {{SINDICO_NOME}}, inscrito(a) no CPF sob nº {{SINDICO_CPF}}, e-mail {{SINDICO_EMAIL}} e telefone/WhatsApp {{SINDICO_TELEFONE}}, doravante denominado(a) simplesmente CONTRATANTE;
 
-CONTRATADA e CONTRATANTE, conjuntamente denominadas Partes, resolvem celebrar o presente Contrato de Licenciamento de Software, Prestação de Serviços de Tecnologia e Tratamento de Dados Pessoais, que se regerá pela legislação brasileira aplicável (em especial a Lei nº 9.609/1998, o Código Civil, o art. 784, § 4º do Código de Processo Civil e a Lei nº 13.709/2018 – LGPD) e pelas cláusulas e condições seguintes.
+CONTRATADA e CONTRATANTE, conjuntamente denominadas Partes, resolvem celebrar o presente Contrato de Licenciamento de Software, Comodato de Equipamento, Prestação de Serviços de Tecnologia e Tratamento de Dados Pessoais, que se regerá pela legislação brasileira aplicável (em especial a Lei nº 9.609/1998, os arts. 579 a 585 e demais disposições do Código Civil, o art. 784, § 4º do Código de Processo Civil e a Lei nº 13.709/2018 – LGPD) e pelas cláusulas e condições seguintes.
 
 ## CLÁUSULA 1ª – DEFINIÇÕES
 
@@ -34,21 +34,23 @@ VI – Modo Portaria Exclusiva (Kiosk Android): módulo complementar e opcional,
 
 VII – Incidente de Segurança: evento confirmado que comprometa a confidencialidade, integridade ou disponibilidade de Dados Pessoais tratados sob responsabilidade direta da CONTRATADA;
 
-VIII – Indisponibilidade: período em que as funções essenciais de registro e baixa de encomendas da Plataforma não puderem ser acessadas por falha exclusivamente atribuível à infraestrutura sob controle direto da CONTRATADA, excluídas as hipóteses da Cláusula 9ª.
+VIII – Indisponibilidade: período em que as funções essenciais de registro e baixa de encomendas da Plataforma não puderem ser acessadas por falha exclusivamente atribuível à infraestrutura sob controle direto da CONTRATADA, excluídas as hipóteses da Cláusula 9ª;
+
+IX – Equipamento em Comodato: 01 (um) aparelho celular (smartphone) de propriedade exclusiva da CONTRATADA, acompanhado de seus acessórios originais de fornecimento, cedido gratuitamente em regime de comodato à CONTRATANTE durante a vigência ativa do plano contratado, exclusivamente para operação da Plataforma na portaria do condomínio, nos termos da Cláusula 7ª-A.
 
 ## CLÁUSULA 2ª – OBJETO
 
-2.1. O presente contrato tem por objeto: (I) a concessão de licença de uso temporária, não exclusiva, não sublicenciável, revogável nas hipóteses contratuais e intransferível da Plataforma Portaria Prime; e (II) a prestação de serviços tecnológicos de disponibilização em nuvem, manutenção corretiva/evolutiva, suporte remoto e tratamento de dados necessários à execução da Plataforma.
+2.1. O presente contrato tem por objeto: (I) a concessão de licença de uso temporária, não exclusiva, não sublicenciável, revogável nas hipóteses contratuais e intransferível da Plataforma Portaria Prime; (II) a prestação de serviços tecnológicos de disponibilização em nuvem, manutenção corretiva/evolutiva, suporte remoto e tratamento de dados necessários à execução da Plataforma; e (III) a cessão gratuita, em regime de comodato (arts. 579 a 585 do Código Civil), de 01 (um) aparelho celular (smartphone) de propriedade da CONTRATADA para uso exclusivo na portaria do condomínio, conforme a Cláusula 7ª-A e o Anexo I.
 
 2.2. A Plataforma destina-se exclusivamente ao apoio tecnológico na gestão de encomendas, correspondências, identificação cadastral de entregadores, autenticação de turno de portaria e comunicação com moradores no empreendimento da CONTRATANTE.
 
 2.3. O objeto deste contrato NÃO compreende, em nenhuma hipótese, a prestação física de serviços de portaria, vigilância, segurança patrimonial ou pessoal, custódia, depósito, transporte, seguro de cargas, conferência de conteúdo de pacotes ou substituição dos empregados, prepostos e procedimentos físicos da CONTRATANTE.
 
-2.4. A licença contratada não implica cessão ou transferência de código-fonte, algoritmos, propriedade intelectual, marcas, segredos de negócio, arquitetura de banco de dados ou qualquer ativo imaterial da CONTRATADA.
+2.4. A licença contratada não implica cessão ou transferência de código-fonte, algoritmos, propriedade intelectual, marcas, segredos de negócio, arquitetura de banco de dados ou qualquer ativo imaterial da CONTRATADA, tampouco transfere a propriedade do Equipamento em Comodato.
 
 ## CLÁUSULA 3ª – ESCOPO FUNCIONAL E MÓDULOS DO SISTEMA
 
-3.1. Conforme o plano contratado no Anexo I, a Plataforma poderá disponibilizar os seguintes módulos e funcionalidades:
+3.1. Conforme o plano contratado no Anexo I, a Plataforma disponibilizará os seguintes módulos, funcionalidades e benefício de equipamento:
 
 I – Suporte a condomínios verticais e horizontais (configuração flexível de Bloco/Apartamento, Torre/Unidade, Quadra/Lote, Rua/Casa ou nomenclatura personalizada);
 
@@ -68,11 +70,13 @@ VIII – Gestão de encomendas com 'Morador Não Identificado' (por ausência de
 
 IX – Baixa de entrega mediante leitura de QR Code ou confirmação manual, coleta de assinatura digital na tela, fotografia do pacote/retirada e emissão de comprovante digital auditável em PDF;
 
-X – Módulo opcional 'Modo Portaria Exclusiva (Kiosk Android)' em caráter piloto para dispositivos Android compatíveis e homologados.
+X – Módulo opcional 'Modo Portaria Exclusiva (Kiosk Android)' em caráter piloto para dispositivos Android compatíveis e homologados;
+
+XI – Fornecimento, em regime de comodato gratuito vinculado à vigência do contrato, de 01 (um) aparelho celular (smartphone) de propriedade da CONTRATADA para uso exclusivo na portaria, observadas integralmente as regras de guarda, responsabilidade por danos e devolução da Cláusula 7ª-A.
 
 3.2. Somente estarão incluídos os módulos, franquias e limites correspondentes ao plano selecionado pela CONTRATANTE no ato da contratação e descritos no Anexo I.
 
-3.3. Não estão incluídos no preço do software o fornecimento de celulares, tablets, totens, computadores, câmeras, impressoras, chips de telefonia, planos de internet ou serviços presenciais.
+3.3. Com exceção exclusiva de 01 (um) aparelho celular cedido em regime de comodato na forma da Cláusula 7ª-A, não estão incluídos no preço do software o fornecimento de celulares adicionais, tablets, totens, computadores, câmeras, impressoras, chips de telefonia (SIM card), planos de internet Wi-Fi/dados móveis ou serviços presenciais.
 
 ## CLÁUSULA 4ª – CADASTRO, PERÍODO DE TESTE GRATUITO (FREE TRIAL) E IMPLANTAÇÃO
 
@@ -80,7 +84,7 @@ X – Módulo opcional 'Modo Portaria Exclusiva (Kiosk Android)' em caráter pil
 
 4.2. PERÍODO DE TESTE GRATUITO (1 MÊS GRÁTIS): Salvo disposição diversa na oferta comercial selecionada, a CONTRATANTE fará jus a 1 (um) mês-calendário (30 dias corridos) de teste gratuito a contar da data de criação da conta do condomínio. A implantação inicial assistida e o treinamento presencial são serviços adicionais opcionais, contratados e pagos à parte, nos termos da Cláusula 11ª; a ausência deles não impede o uso da Plataforma.
 
-4.3. Durante o Período de Teste Gratuito, qualquer das Partes poderá encerrar o uso e rescindir o presente instrumento imediatamente, diretamente pelo painel ou por comunicação escrita, sem incidência de qualquer multa, aviso prévio ou cobrança de mensalidade.
+4.3. Durante o Período de Teste Gratuito, qualquer das Partes poderá encerrar o uso e rescindir o presente instrumento imediatamente, diretamente pelo painel ou por comunicação escrita, sem incidência de multa ou cobrança de mensalidade, permanecendo integralmente obrigatória a devolução do Equipamento em Comodato (caso já entregue à CONTRATANTE), no prazo e sob as penalidades da Cláusula 7ª-A.
 
 4.4. Não havendo manifestação de cancelamento até o término do Período de Teste Gratuito e sendo confirmado o pagamento da primeira mensalidade do plano escolhido, o contrato prosseguirá em plena vigência regular pelo prazo da Cláusula 13ª.
 
@@ -102,13 +106,15 @@ V – Comunicar à CONTRATANTE eventuais incidentes relevantes de segurança con
 
 VI – Permitir a exportação dos dados cadastrais e operacionais básicos da CONTRATANTE nos formatos disponibilizados pelo sistema (CSV/PDF);
 
-VII – Manter sigilo sobre os Dados da CONTRATANTE.
+VII – Manter sigilo sobre os Dados da CONTRATANTE;
+
+VIII – Fornecer em comodato 01 (um) aparelho celular (smartphone) em perfeitas condições de uso na forma da Cláusula 7ª-A, providenciando reparo ou substituição sem custo adicional exclusivamente nos casos de defeito de fabricação ou desgaste natural não atribuível a mau uso.
 
 ## CLÁUSULA 6ª – OBRIGAÇÕES E DECLARAÇÕES DA CONTRATANTE
 
 6.1. São obrigações exclusivas da CONTRATANTE:
 
-I – Efetuar pontualmente o pagamento das mensalidades após o período de teste gratuito;
+I – Efetuar pontualmente o pagamento das mensalidades após o período de teste gratuito, bem como eventuais cobranças de serviços adicionais ou reposição de equipamento previstas neste instrumento;
 
 II – Fornecer dados cadastrais reais, exatos e atualizados do condomínio e de seu representante legal;
 
@@ -122,7 +128,9 @@ VI – Revogar imediatamente no painel do síndico o acesso de funcionários des
 
 VII – Manter a guarda física segura de todas as encomendas na portaria e conferir presencialmente a identidade do recebedor no ato da entrega;
 
-VIII – Manter livro ou protocolo manual de contingência na portaria para uso imediato em caso de queda de energia elétrica, queda de internet local ou manutenção técnica.
+VIII – Manter livro ou protocolo manual de contingência na portaria para uso imediato em caso de queda de energia elétrica, queda de internet local ou manutenção técnica;
+
+IX – Zelar pela guarda, conservação, uso exclusivo na portaria e devolução integral do Equipamento em Comodato fornecido pela CONTRATADA, ressarcindo prontamente seu valor atual de mercado em caso de mau uso, quebra, avaria, extravio, furto, roubo ou não devolução, nos termos da Cláusula 7ª-A.
 
 6.2. A CONTRATANTE é a única e exclusiva responsável pela veracidade dos dados inseridos por seus síndicos, porteiros e moradores, bem como pelo uso das credenciais vinculadas ao seu condomínio.
 
@@ -136,13 +144,33 @@ VIII – Manter livro ou protocolo manual de contingência na portaria para uso 
 
 7.4. LOGIN FACIAL DE PORTEIROS E TURNOS DE 12 HORAS: O reconhecimento facial de funcionários da portaria e a expiração automática de sessão a cada 12 (doze) horas visam auxiliar a rastreabilidade de turnos da CONTRATANTE, cabendo ao síndico auditar periodicamente os registros de acesso e orientar sua equipe a não compartilhar terminais abertos.
 
-7.5. MODO PORTARIA EXCLUSIVA (KIOSK ANDROID / MDM – ACESSO PILOTO): O módulo de gerenciamento e trava de dispositivos Android é de ativação estritamente opcional e fornecido em caráter piloto ('no estado em que se encontra' / as-is), compatível apenas com aparelhos Android previamente homologados:
+7.5. MODO PORTARIA EXCLUSIVA (KIOSK ANDROID / MDM – ACESSO PILOTO): O módulo de gerenciamento e trava de dispositivos Android é de ativação opcional e fornecido em caráter piloto ('no estado em que se encontra' / as-is), compatível apenas com aparelhos Android homologados (podendo ser pré-configurado no Equipamento em Comodato fornecido pela CONTRATADA):
 
-a) A CONTRATANTE declara ciência de que o provisionamento técnico do Android como Device Owner pode exigir a RESTAURAÇÃO DE FÁBRICA (formatação completa) do aparelho, apagando todos os dados anteriores nele contidos;
+a) Caso a CONTRATANTE opte por ativar o Modo Kiosk em aparelhos próprios adicionais, declara ciência de que o provisionamento técnico como Device Owner pode exigir a RESTAURAÇÃO DE FÁBRICA (formatação completa) do aparelho, apagando todos os dados anteriores nele contidos;
 
-b) É obrigação exclusiva da CONTRATANTE utilizar aparelho dedicado somente à portaria, realizar backup prévio de quaisquer dados antes da ativação e guardar em local seguro o código de manutenção e recuperação do síndico;
+b) É obrigação exclusiva da CONTRATANTE realizar backup prévio de quaisquer dados em aparelhos próprios antes da ativação e guardar em local seguro o código de manutenção e recuperação do síndico;
 
-c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais do aparelho, incompatibilidades de fabricantes (Samsung, Xiaomi, Motorola, Positivo etc.), atualizações do sistema operacional Android ou necessidade de formatação física via modo recovery.
+c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais em aparelhos próprios da CONTRATANTE, incompatibilidades de fabricantes, atualizações do sistema operacional Android ou necessidade de formatação física via modo recovery.
+
+## CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO DE APARELHO CELULAR (SMARTPHONE PORTARIA PRIME)
+
+7A.1. INCLUSÃO EM TODOS OS PLANOS E REGIME DE COMODATO: Todos os planos comerciais vigentes do Portaria Prime (PLANO 100 a PLANO 1000) incluem a cessão gratuita, em regime de comodato (arts. 579 a 585 do Código Civil), de 01 (um) aparelho celular (smartphone) de propriedade exclusiva da CONTRATADA, destinado exclusivamente à operação da Plataforma na portaria do condomínio. A cessão não transfere a propriedade do equipamento à CONTRATANTE em nenhuma hipótese.
+
+7A.2. CONDIÇÕES DE ENTREGA, REGISTRO E TERMO DE COMODATO: A entrega física ou envio do smartphone pela CONTRATADA ocorrerá após a assinatura eletrônica deste contrato e validação cadastral da CONTRATANTE, podendo a CONTRATADA condicionar a remessa à confirmação da primeira mensalidade (após o período de teste) ou à assinatura de Termo de Recebimento/Comodato com registro de marca, modelo, número de série/IMEI, acessórios entregues e fotos do estado de conservação. A marca e o modelo do smartphone serão definidos pela CONTRATADA dentre aparelhos compatíveis com a operação da Plataforma.
+
+7A.3. DEVER DE GUARDA, CONSERVAÇÃO E USO EXCLUSIVO: A CONTRATANTE recebe o Equipamento em Comodato na qualidade de fiel depositária/comodatária, obrigando-se a mantê-lo exclusivamente nas dependências da portaria do condomínio e a conservá-lo em perfeito estado de funcionamento e aparência. É expressamente vedado à CONTRATANTE e a seus prepostos: (I) vender, emprestar, alugar, penhorar, doar ou transferir o aparelho a terceiros ou a outro condomínio; (II) remover, fraudar ou desabilitar controles de gerenciamento (Modo Kiosk/MDM), efetuar desbloqueio de bootloader, root, formatação não autorizada ou vincular contas pessoais/Google que bloqueiem o aparelho (FRP); (III) instalar aplicativos pessoais ou não relacionados à operação da portaria.
+
+7A.4. COBRANÇA PELO VALOR ATUAL DE MERCADO EM CASO DE MAU USO, QUEBRA OU SINISTRO: Caso o Equipamento em Comodato sofra qualquer dano decorrente de mau uso, negligência, imprudência, queda, quebra ou trinca de tela, quebra de carcaça ou câmera, contato com líquidos, umidade ou oxidação, sobrecarga elétrica, violação física/técnica, ou ainda em caso de extravio, perda, furto ou roubo nas dependências da CONTRATANTE ou sob sua guarda, a CONTRATANTE obriga-se a indenizar a CONTRATADA pelo VALOR ATUAL DE MERCADO DO APARELHO NOVO vigente na data do evento ou da cobrança, correspondente à mesma marca e modelo fornecido (ou modelo equivalente/sucessor de especificações técnicas semelhantes disponível no varejo nacional, caso o modelo original tenha sido descontinuado), apurado mediante nota fiscal de reposição ou média de até 3 (três) cotações em revendedores oficiais.
+
+7A.5. REPARO PARCIAL E PRAZO DE PAGAMENTO: A critério exclusivo da CONTRATADA, quando o dano por mau uso for tecnicamente reparável sem perda da integridade do aparelho, poderá ser cobrado o valor integral do orçamento de reparo em assistência técnica autorizada em vez do valor de um aparelho novo. O valor devido (reposição pelo valor atual de mercado ou reparo autorizado) será cobrado via link de pagamento (Asaas – PIX, boleto ou cartão) com vencimento em até 10 (dez) dias corridos, incidindo, em caso de atraso, multa moratória de 2%, juros de 1% ao mês pro rata die e correção pelo IPCA. O fornecimento de aparelho substituto pela CONTRATADA fica condicionado à quitação integral da cobrança.
+
+7A.6. DEFEITO DE FABRICAÇÃO E DESGASTE NATURAL: Eventuais vícios ocultos, defeitos exclusivamente de fabricação ou desgaste natural da bateria/componentes não decorrentes de queda, impacto, mau uso, umidade ou violação técnica serão reparados ou substituídos pela CONTRATADA sem cobrança do valor do aparelho, mediante devolução prévia do equipamento defeituoso para laudo técnico.
+
+7A.7. DEVOLUÇÃO OBRIGATÓRIA NA RESCISÃO, CANCELAMENTO OU INADIMPLÊNCIA: Em caso de cancelamento ou rescisão contratual por qualquer motivo (inclusive durante o Período de Teste Gratuito, caso o aparelho já tenha sido entregue) ou inadimplência superior a 30 (trinta) dias, a CONTRATANTE deverá devolver o Equipamento em Comodato e todos os acessórios fornecidos em perfeito estado de funcionamento, livre de senhas/contas bloqueadas e sem avarias de mau uso, no prazo máximo de 10 (dez) dias corridos a contar do encerramento ou da notificação de devolução. Os custos de envio/postagem segura com rastreamento correm por conta da CONTRATANTE, salvo se a rescisão decorrer de culpa exclusiva da CONTRATADA.
+
+7A.8. PENALIDADES POR NÃO DEVOLUÇÃO E BLOQUEIO REMOTO: Decorrido o prazo da Cláusula 7A.7 sem a devolução integral do aparelho — ou sendo devolvido com quebra, dano por mau uso ou bloqueado com senha/conta pessoal —, fica a CONTRATADA expressamente autorizada a: (I) executar o bloqueio remoto do equipamento via sistema MDM/Kiosk; (II) emitir cobrança imediata do valor atual de mercado do aparelho novo (Cláusula 7A.4) acrescido de multa contratual de 10% (dez por cento), constituindo dívida líquida, certa e exigível nos termos da Cláusula 21.2 (Título Executivo Extrajudicial); e (III) adotar todas as medidas judiciais cíveis e criminais cabíveis, inclusive lavratura de boletim de ocorrência por apropriação indébita (art. 168 do Código Penal).
+
+7A.9. CONECTIVIDADE E EQUIPAMENTOS ADICIONAIS: O fornecimento de rede Wi-Fi, chip de telefonia (SIM card), pacote de dados móveis e eventuais celulares ou tablets adicionais para portarias secundárias é de responsabilidade exclusiva da CONTRATANTE.
 
 ## CLÁUSULA 8ª – LICENÇA DE USO E PROPRIEDADE INTELECTUAL
 
@@ -168,7 +196,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 11.1. Após o término do Período de Teste Gratuito previsto na Cláusula 4.2, pela licença de uso e pelos serviços objeto deste contrato, a CONTRATANTE pagará à CONTRATADA a mensalidade da faixa de unidades contratada, especificada no Quadro Resumo do Anexo I.
 
-11.2. FAIXAS DE UNIDADES: o preço é definido pelo número de unidades ativas cadastradas na Plataforma, conforme a tabela de referência do Anexo I (PLANO 100 a PLANO 1000). Todas as faixas incluem o sistema completo descrito na Cláusula 3ª; as franquias mensais de leitura de etiquetas (OCR) e de avisos por WhatsApp e o número de portarias são proporcionais à faixa. Condomínios com mais de 1.000 (mil) unidades são atendidos sob orçamento, mediante proposta comercial específica.
+11.2. FAIXAS DE UNIDADES: o preço é definido pelo número de unidades ativas cadastradas na Plataforma, conforme a tabela de referência do Anexo I (PLANO 100 a PLANO 1000). Todas as faixas incluem o sistema completo descrito na Cláusula 3ª e o comodato de 01 (um) aparelho celular nos termos da Cláusula 7ª-A; as franquias mensais de leitura de etiquetas (OCR) e de avisos por WhatsApp e o número de portarias são proporcionais à faixa. Condomínios com mais de 1.000 (mil) unidades são atendidos sob orçamento, mediante proposta comercial específica.
 
 11.3. O custo por unidade indicado no Anexo I é apenas referência, calculado no limite superior da faixa. A mensalidade é o valor fixo da faixa, independentemente do número exato de unidades dentro dela.
 
@@ -186,13 +214,13 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 11.10. Os valores das faixas serão reajustados anualmente, ou na menor periodicidade permitida em lei, pela variação positiva do IPCA (IBGE) acumulada no período, ou outro índice oficial que venha a substituí-lo.
 
-11.11. O Modo Portaria Exclusiva (Kiosk Android) é opcional, em acesso piloto, e não inclui equipamentos, que são de responsabilidade da CONTRATANTE.
+11.11. Todos os planos incluem o comodato gratuito de 01 (um) aparelho celular corporativo da CONTRATADA, sujeito integralmente à Cláusula 7ª-A (incluindo cobrança pelo valor atual de mercado em caso de quebra, mau uso, sinistro ou não devolução). Equipamentos adicionais, tablets, chips de telefonia e internet são de responsabilidade da CONTRATANTE. O Modo Portaria Exclusiva (Kiosk Android) é opcional e fornecido em acesso piloto.
 
 ## CLÁUSULA 12ª – INADIMPLEMENTO E SUSPENSÃO DE ACESSO
 
 12.1. Verificado o atraso no pagamento após o vencimento, a CONTRATADA enviará aviso eletrônico de cobrança à CONTRATANTE.
 
-12.2. Persistindo a inadimplência por prazo superior a 15 (quinze) dias corridos após o vencimento, a CONTRATADA poderá suspender preventivamente o registro de novas encomendas e o acesso operacional à Plataforma, mantendo preservados os dados históricos e a possibilidade de exportação pelo prazo contratual.
+12.2. Persistindo a inadimplência por prazo superior a 15 (quinze) dias corridos após o vencimento, a CONTRATADA poderá suspender preventivamente o registro de novas encomendas e o acesso operacional à Plataforma, mantendo preservados os dados históricos e a possibilidade de exportação pelo prazo contratual. Ultrapassados 30 (trinta) dias de inadimplência, a CONTRATADA poderá rescindir o contrato e exigir a imediata devolução do Equipamento em Comodato na forma das Cláusulas 7A.7 e 7A.8.
 
 12.3. A reativação do acesso ocorrerá em até 24 (vinte e quatro) horas úteis após a confirmação da quitação integral dos valores em aberto.
 
@@ -200,17 +228,17 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 13.1. O presente contrato entra em vigor na data de sua assinatura/aceite eletrônico e vigorará pelo prazo inicial de 12 (doze) meses (computado o período inicial de teste), renovando-se automaticamente por períodos sucessivos ou por prazo indeterminado, salvo manifestação contrária de qualquer das Partes com antecedência mínima de 30 (trinta) dias.
 
-13.2. RESCISÃO SEM ÔNUS NO PERÍODO DE TESTE: Durante os primeiros 30 (trinta) dias de teste gratuito, qualquer das Partes poderá rescindir o contrato imediatamente e sem qualquer multa ou encargo.
+13.2. RESCISÃO SEM ÔNUS NO PERÍODO DE TESTE: Durante os primeiros 30 (trinta) dias de teste gratuito, qualquer das Partes poderá rescindir o contrato imediatamente e sem qualquer multa ou encargo de mensalidade, permanecendo obrigatória a devolução do Equipamento em Comodato caso já tenha sido entregue (Cláusula 7A.7).
 
-13.3. RESCISÃO APÓS O PERÍODO DE TESTE: Após a confirmação do plano pago, qualquer das Partes poderá rescindir o presente contrato mediante aviso prévio escrito com antecedência mínima de 30 (trinta) dias, quitando-se proporcionalmente os serviços disponibilizados até a data do encerramento.
+13.3. RESCISÃO APÓS O PERÍODO DE TESTE: Após a confirmação do plano pago, qualquer das Partes poderá rescindir o presente contrato mediante aviso prévio escrito com antecedência mínima de 30 (trinta) dias, quitando-se proporcionalmente os serviços disponibilizados até a data do encerramento e devolvendo-se o Equipamento em Comodato no prazo da Cláusula 7A.7.
 
-13.4. O contrato poderá ser rescindido de pleno direito e imediatamente, independentemente de aviso prévio, em caso de: (I) inadimplemento superior a 30 (trinta) dias; (II) uso ilícito, fraudulento ou violação de propriedade intelectual da Plataforma; (III) insolvência, falência ou encerramento das atividades de qualquer das Partes.
+13.4. O contrato poderá ser rescindido de pleno direito e imediatamente, independentemente de aviso prévio, em caso de: (I) inadimplemento superior a 30 (trinta) dias; (II) uso ilícito, fraudulento, violação de propriedade intelectual da Plataforma ou violação grave das regras de uso do Equipamento em Comodato; (III) insolvência, falência ou encerramento das atividades de qualquer das Partes.
 
 ## CLÁUSULA 14ª – EXPORTAÇÃO DE DADOS E ENCERRAMENTO DA CONTA
 
 14.1. Encerrado o contrato por qualquer motivo, a CONTRATANTE disporá do prazo de 30 (trinta) dias corridos para baixar e exportar diretamente pelo painel (ou solicitar ao suporte) seus relatórios de unidades, moradores e histórico de encomendas em formato CSV ou PDF.
 
-14.2. Decorrido o prazo de 30 (trinta) dias do encerramento sem obrigação legal de retenção, a CONTRATADA fica autorizada a excluir definitivamente de seus servidores de produção os dados, imagens e registros operacionais da CONTRATANTE, ressalvada a guarda dos registros de aceite contratual, logs de auditoria jurídica e notas fiscais para exercício regular de direitos em processos judiciais ou administrativos (art. 16, I da LGPD).
+14.2. Decorrido o prazo de 30 (trinta) dias do encerramento sem obrigação legal de retenção, a CONTRATADA fica autorizada a excluir definitivamente de seus servidores de produção os dados, imagens e registros operacionais da CONTRATANTE, ressalvada a guarda dos registros de aceite contratual, termos de comodato, logs de auditoria jurídica e notas fiscais para exercício regular de direitos em processos judiciais ou administrativos (art. 16, I da LGPD).
 
 ## CLÁUSULA 15ª – PROTEÇÃO DE DADOS PESSOAIS (LGPD – LEI Nº 13.709/2018)
 
@@ -238,7 +266,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 ## CLÁUSULA 19ª – LIMITAÇÃO DE RESPONSABILIDADE CIVIL E ISENÇÕES
 
-19.1. ISENÇÃO DE DANOS INDIRETOS E OPERACIONAIS: A CONTRATADA NÃO responderá, em nenhuma hipótese, por: (I) lucros cessantes, danos indiretos, danos emergentes reflexos ou danos morais entre moradores, entregadores e condomínio; (II) furto, roubo, extravio, avaria, deterioração de perecíveis ou troca de encomendas físicas na portaria; (III) entregas realizadas mediante fraude de terceiros, uso indevido de Palavra-Chave/PIN ou falha de conferência humana do porteiro sobre dados lidos por OCR; (IV) perda de dados locais decorrente de formatação/provisionamento de aparelhos no Modo Portaria Exclusiva (Kiosk Android); (V) bloqueios ou atrasos de mensagens no WhatsApp/Meta ou provedores externos.
+19.1. ISENÇÃO DE DANOS INDIRETOS E OPERACIONAIS: A CONTRATADA NÃO responderá, em nenhuma hipótese, por: (I) lucros cessantes, danos indiretos, danos emergentes reflexos ou danos morais entre moradores, entregadores e condomínio; (II) furto, roubo, extravio, avaria, deterioração de perecíveis ou troca de encomendas físicas na portaria; (III) entregas realizadas mediante fraude de terceiros, uso indevido de Palavra-Chave/PIN ou falha de conferência humana do porteiro sobre dados lidos por OCR; (IV) perda de dados locais decorrente de formatação/provisionamento de aparelhos próprios da CONTRATANTE no Modo Portaria Exclusiva (Kiosk Android); (V) bloqueios ou atrasos de mensagens no WhatsApp/Meta ou provedores externos.
 
 19.2. TETO GLOBAL DE INDENIZAÇÃO (CAP DE RESPONSABILIDADE): Em qualquer hipótese de responsabilidade civil ou contratual comprovadamente imputável por culpa exclusiva e direta da CONTRATADA, o valor total e acumulado de eventual indenização devida à CONTRATANTE ficará estritamente limitado ao montante total efetivamente pago pela CONTRATANTE à CONTRATADA a título de mensalidades nos 6 (seis) meses imediatamente anteriores ao evento danoso (ou ao limite máximo global de R$ 500,00 caso o evento ocorra durante o Período de Teste Gratuito ou no primeiro mês de vigência).
 
@@ -246,15 +274,15 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 ## CLÁUSULA 20ª – COMUNICAÇÕES E NOTIFICAÇÕES JURÍDICAS
 
-20.1. Todas as comunicações, avisos técnicos, faturas e notificações entre as Partes serão considerados plenamente válidos quando encaminhados aos endereços de e-mail e números de WhatsApp cadastrados no preâmbulo deste contrato e no Anexo I.
+20.1. Todas as comunicações, avisos técnicos, faturas, cobranças de reposição de equipamento e notificações entre as Partes serão considerados plenamente válidos quando encaminhados aos endereços de e-mail e números de WhatsApp cadastrados no preâmbulo deste contrato e no Anexo I.
 
 ## CLÁUSULA 21ª – ASSINATURA ELETRÔNICA VIA AUTENTIQUE, TÍTULO EXECUTIVO E RESPONSABILIDADE SOLIDÁRIA
 
 21.1. VALIDADE DA ASSINATURA ELETRÔNICA (AUTENTIQUE E CLICKWRAP): As Partes celebram o presente contrato por meio eletrônico, mediante assinatura digital/eletrônica processada pela plataforma Autentique (https://autentique.com.br) e/ou aceite eletrônico autenticado na Plataforma Portaria Prime, reconhecendo sua plena validade jurídica, autoria, integridade e eficácia probatória, nos termos do art. 10, § 2º da Medida Provisória nº 2.200-2/2001 e da Lei nº 14.063/2020.
 
-21.2. TÍTULO EXECUTIVO EXTRAJUDICIAL SEM TESTEMUNHAS (ART. 784, § 4º DO CPC): Nos termos do art. 784, § 4º do Código de Processo Civil (incluído pela Lei nº 14.620/2023), o presente contrato assinado eletronicamente constitui Título Executivo Extrajudicial líquido, certo e exigível, sendo expressamente dispensada a assinatura de testemunhas quando sua integridade for atestada pelo provedor de assinatura eletrônica (Autentique / Hash SHA-256).
+21.2. TÍTULO EXECUTIVO EXTRAJUDICIAL SEM TESTEMUNHAS (ART. 784, § 4º DO CPC): Nos termos do art. 784, § 4º do Código de Processo Civil (incluído pela Lei nº 14.620/2023), o presente contrato assinado eletronicamente constitui Título Executivo Extrajudicial líquido, certo e exigível — abrangendo mensalidades, serviços adicionais e indenizações por danos ou não devolução do Equipamento em Comodato —, sendo expressamente dispensada a assinatura de testemunhas quando sua integridade for atestada pelo provedor de assinatura eletrônica (Autentique / Hash SHA-256).
 
-21.3. DECLARAÇÃO DE PODERES E RESPONSABILIDADE PESSOAL SOLIDÁRIA: A pessoa física que preenche o cadastro e assina eletronicamente este instrumento em nome da CONTRATANTE declara, sob as penas da lei civil e criminal, ser o síndico eleito, administrador legal ou procurador com poderes bastantes para obrigar o Condomínio. Caso se verifique posteriormente que o signatário atuou sem poderes regulares de representação ou sem aprovação interna exigida pela convenção condominial, o signatário pessoa física responderá pessoal e solidariamente por todas as obrigações financeiras e contratuais assumidas neste instrumento.
+21.3. DECLARAÇÃO DE PODERES E RESPONSABILIDADE PESSOAL SOLIDÁRIA: A pessoa física que preenche o cadastro e assina eletronicamente este instrumento em nome da CONTRATANTE declara, sob as penas da lei civil e criminal, ser o síndico eleito, administrador legal ou procurador com poderes bastantes para obrigar o Condomínio. Caso se verifique posteriormente que o signatário atuou sem poderes regulares de representação ou sem aprovação interna exigida pela convenção condominial, o signatário pessoa física responderá pessoal e solidariamente por todas as obrigações financeiras, contratuais e de comodato assumidas neste instrumento.
 
 ## CLÁUSULA 22ª – CASO FORTUITO E FORÇA MAIOR
 
@@ -268,7 +296,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 23.3. Se qualquer disposição deste contrato for considerada nula ou inexequível, as demais cláusulas permanecerão em pleno vigor.
 
-23.4. Integram este contrato, como partes indissociáveis, o Anexo I (Quadro Comercial, Plano e SLA) e o Anexo II (Acordo de Tratamento de Dados Pessoais – DPA).
+23.4. Integram este contrato, como partes indissociáveis, o Anexo I (Quadro Comercial, Plano, Comodato e SLA) e o Anexo II (Acordo de Tratamento de Dados Pessoais – DPA).
 
 ## CLÁUSULA 24ª – FORO DE ELEIÇÃO
 
@@ -304,29 +332,49 @@ CPF: {{SINDICO_CPF}} | E-mail: {{SINDICO_EMAIL}}
 
 Dispensa legal de testemunhas conforme Art. 784, § 4º do Código de Processo Civil (Lei nº 14.620/2023) — Integridade e autoria certificadas eletronicamente via Autentique (ID do Documento: {{AUTENTIQUE_DOCUMENT_ID}} | Hash SHA-256: {{CONTRACT_SHA256_HASH}}).
 
-## ANEXO I – QUADRO RESUMO COMERCIAL, ESCOPO DO PLANO E SLA
+## ANEXO I – QUADRO RESUMO COMERCIAL, ESCOPO DO PLANO, COMODATO E SLA
 
 - Plataforma Licenciada: Portaria Prime (https://portariaprime.com.br)
+
 - Condomínio Contratante: {{CONDOMINIO_NOME}} (CNPJ/CPF: {{CONDOMINIO_CNPJ}})
+
 - Endereço do Empreendimento: {{CONDOMINIO_ENDERECO}}
+
 - Responsável / Síndico(a): {{SINDICO_NOME}} (CPF: {{SINDICO_CPF}} | E-mail: {{SINDICO_EMAIL}} | WhatsApp: {{SINDICO_TELEFONE}})
+
 - Plano Escolhido: {{PLANO_NOME}}
+
 - Faixa de Unidades: {{PLANO_FAIXA_UNIDADES}}
+
 - Limite do Plano: {{PLANO_LIMITE_DESCRICAO}} (e teto técnico de até 20 dispositivos ativos no módulo Kiosk)
+
 - Valor da Mensalidade: R$ {{PLANO_VALOR_MENSAL}} ({{PLANO_VALOR_EXTENSO}})
-- Custo de Referência por Unidade: {{PLANO_CUSTO_UNIDADE}} por unidade/mês (calculado no limite superior da faixa)
+
+- Custo de Referência por Unidade: {{PLANO_CUSTO_UNIDADE_DESCRICAO}} (calculado no limite superior da faixa)
+
+- Equipamento Incluso (Comodato Gratuito): 01 (um) aparelho celular (smartphone) de propriedade da CONTRATADA (Portaria Prime), cedido em regime de comodato para uso exclusivo na portaria durante a vigência do plano (Cláusula 7ª-A). Em caso de mau uso, queda, quebra, dano por líquido, extravio, furto, roubo ou não devolução, será cobrado o valor atual de mercado de um aparelho novo igual ou equivalente.
+
+- Identificação do Aparelho (preenchida na entrega / Termo de Comodato): Marca/Modelo: {{EQUIPAMENTO_MODELO}} | IMEI / Série: {{EQUIPAMENTO_IMEI}} | Acessórios: {{EQUIPAMENTO_ACESSORIOS}}
+
 - Implantação Inicial (serviço adicional opcional): {{TAXA_IMPLANTACAO_DESCRICAO}}
+
 - Treinamento Presencial (serviço adicional opcional): {{TREINAMENTO_PRESENCIAL_DESCRICAO}}
+
 - Período de Teste Gratuito (Free Trial): 30 (trinta) dias corridos gratuitos — Início em {{DATA_INICIO_TRIAL}} e término em {{DATA_FIM_TRIAL}}
+
 - Vencimento das Mensalidades (pós-teste): Dia {{DIA_VENCIMENTO}} de cada mês do ciclo contratado, por link de pagamento (PIX ou cartão)
-- Módulos Incluídos no Plano: Cadastro vertical/horizontal de unidades e moradores; importação de planilhas CSV/XLSX; recebimento de encomendas com OCR de etiquetas por IA e pop-up de confirmação; cadastro de entregadores com OCR de CNH; login de porteiros com verificação facial (turno de 12h); notificações a moradores; baixa por QR Code com assinatura digital, foto e comprovante PDF; palavra-chave de entrega; recusa pelo morador; gestão de morador não identificado; e acesso opcional ao Modo Portaria Exclusiva (Kiosk Android em acesso piloto para aparelhos compatíveis).
+
+- Módulos Incluídos no Plano: Cadastro vertical/horizontal de unidades e moradores; importação de planilhas CSV/XLSX; recebimento de encomendas com OCR de etiquetas por IA e pop-up de confirmação; cadastro de entregadores com OCR de CNH; login de porteiros com verificação facial (turno de 12h); notificações a moradores; baixa por QR Code com assinatura digital, foto e comprovante PDF; palavra-chave de entrega; recusa pelo morador; gestão de morador não identificado; comodato de 01 (um) smartphone corporativo Portaria Prime (Cláusula 7ª-A); e acesso opcional ao Modo Portaria Exclusiva (Kiosk Android em acesso piloto).
+
 - Canais e Horário de Suporte: E-mail (avisos@portariaprime.com.br) e WhatsApp comercial oficial, de segunda a sexta-feira, das 09h às 18h (exceto feriados nacionais).
+
 - SLA de Primeira Resposta: Incidente crítico: até 4h úteis | Incidente alto: até 1 dia útil | Solicitação comum: até 3 dias úteis.
+
 - Disponibilidade-Alvo: 99,0% ao mês, observadas as exclusões da Cláusula 9ª.
 
-- Tabela de Referência de Faixas (valores mensais vigentes nesta versão):
+- Serviços Adicionais (opcionais): Implantação inicial — R$ 250,00 (pagamento único); Treinamento presencial — R$ 250,00 (pagamento único); Personalização do sistema, Integrações externas e Migração de dados — sob orçamento.
 
-| Plano | Faixa de unidades | Mensalidade | Custo de referência por unidade/mês |
+| Plano | Faixa de unidades | Mensalidade | Custo ref. unidade/mês |
 | --- | --- | --- | --- |
 | PLANO 100 | 1 a 100 | R$ 149,90 | R$ 1,50 |
 | PLANO 200 | 101 a 200 | R$ 199,90 | R$ 1,00 |
@@ -340,15 +388,20 @@ Dispensa legal de testemunhas conforme Art. 784, § 4º do Código de Processo C
 | PLANO 1000 | 901 a 1.000 | R$ 599,90 | R$ 0,60 |
 | Acima de 1.000 unidades | — | Sob orçamento | — |
 
-- Serviços Adicionais (opcionais): Implantação inicial — R$ 250,00 (pagamento único); Treinamento presencial — R$ 250,00 (pagamento único); Personalização do sistema, Integrações externas e Migração de dados — sob orçamento.
-
 ## ANEXO II – ACORDO DE TRATAMENTO DE DADOS PESSOAIS (DPA – LGPD)
 
 - Controladora dos Dados: CONTRATANTE ({{CONDOMINIO_NOME}}), quanto aos dados de moradores, unidades, porteiros, funcionários, prestadores e entregadores vinculados ao condomínio.
+
 - Operadora dos Dados: CONTRATADA (59.760.458 MARCO ANTONIO BOGGIAN – Portaria Prime), quanto ao processamento tecnológico realizado em nome da CONTRATANTE.
+
 - Categorias de Titulares: Moradores, condôminos, síndicos, administradores, porteiros, funcionários da portaria e entregadores de encomendas.
+
 - Categorias de Dados Tratados (Autorizados pela Controladora): (1) Dados cadastrais: nome completo, bloco/quadra/rua, apartamento/lote/casa, telefone/WhatsApp e e-mail; (2) Dados de encomendas: fotos da embalagem e etiqueta, transportadora, código de rastreio, palavra-chave de recebimento, assinatura digital em tela e comprovante de retirada; (3) Dados de entregadores: nome, CPF, número e foto da CNH/documento lidos por OCR na portaria e histórico de entregas no condomínio; (4) Dados de porteiros/funcionários: nome, documento, foto e biometria facial para autenticação de turno de 12h e logs de auditoria.
+
 - Bases Legais Aplicáveis (definidas pela Controladora): Execução de contrato e procedimentos preliminares (art. 7º, V da LGPD), legítimo interesse do condomínio e dos moradores na recepção segura de encomendas (art. 7º, IX da LGPD), cumprimento de obrigação legal/auditoria e, quanto à biometria facial de porteiros e documentos de acesso, prevenção à fraude e segurança do titular e do condomínio (art. 11, II, 'a' e 'g' da LGPD).
+
 - Prazo de Retenção e Descarte: Durante a vigência contratual e por até 30 (trinta) dias após o encerramento para exportação pela CONTRATANTE, sendo eliminados após esse prazo, salvo dever legal de guarda ou exercício regular de direitos (art. 16 da LGPD).
-- Suboperadores Autorizados: Supabase Inc. / AWS (Banco de dados e Storage criptografado), Vercel Inc. e Cloudflare Inc. (Hospedagem e segurança de borda), Google LLC (API Gemini Vision para OCR estrito sem treinamento público), Resend Inc. (E-mails transacionais), Autentique LTDA (Assinatura eletrônica de contratos) Asaas Gestão Financeira e InfinitePay / CloudWalk (Processamento de pagamentos).
+
+- Suboperadores Autorizados: Supabase Inc. / AWS (Banco de dados e Storage criptografado), Vercel Inc. e Cloudflare Inc. (Hospedagem e segurança de borda), Google LLC (API Gemini Vision para OCR estrito sem treinamento público), Resend Inc. (E-mails transacionais), Autentique LTDA (Assinatura eletrônica de contratos), Asaas Gestão Financeira e InfinitePay / CloudWalk (Processamento de pagamentos).
+
 - Canais de Privacidade (Encarregado / DPO): Pela CONTRATADA: avisos@portariaprime.com.br | Pela CONTRATANTE: {{SINDICO_EMAIL}}.

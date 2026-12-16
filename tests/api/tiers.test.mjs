@@ -1,5 +1,5 @@
 // Faixas por unidades: classificação (1, 100, 101, 200, 360, 901, 1000, 1001), custo por unidade,
-// contrato v1.1 preenchido sem sobras (inclusive PDF oficial), aceite antigo preservado e roteamento do
+// contrato v1.2 (comodato) e v1.1 preenchidos sem sobras (inclusive PDF oficial), aceite antigo preservado e roteamento do
 // pagamento de serviços adicionais. Sem rede real: Asaas e Supabase simulados.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,17 +43,25 @@ test('faixa e custo de referência por unidade (teto da faixa)', () => {
 });
 
 const { meta, body } = parseDraft(readFileSync('docs/legal/contrato-saas.md', 'utf8'));
-const base = { id: '99999999-2222-4333-8444-555555555555', accepted_at: '2026-12-16T15:00:00Z', timezone: 'America/Sao_Paulo', document_version: '1.1', document_md: body,
+const base = { id: '99999999-2222-4333-8444-555555555555', accepted_at: '2026-12-16T15:00:00Z', timezone: 'America/Sao_Paulo', document_version: '1.2', document_md: body,
   contractor_name: 'Condomínio Faixa', contractor_document: '11444777000161', contractor_address: 'Rua das Flores, 10, Centro, São Paulo/SP, 01000-000',
   representative_name: 'Maria Síndica', representative_cpf: '52998224725', representative_email: 'maria@exemplo.invalid', representative_phone: '11999990000',
   trial_started_at: '2026-12-16T15:00:00Z', trial_ends_at: '2027-01-16T15:00:00Z' };
 
-test('contrato v1.1: cláusula 11 por faixas, Anexo I com novos campos e tabela, sem preços antigos', () => {
-  assert.equal(meta.version, '1.1');
-  assert.match(body, /VERSÃO OFICIAL 1\.1/);
+// v1.1 publicada antes (histórico): o texto vem da própria migration que a publicou.
+const v11 = readFileSync('supabase/migrations/20261216000200_contrato_v1_1.sql', 'utf8').replace(/\r\n/g, '\n').split('$ctr$')[1];
+
+test('contrato v1.2: comodato (7ª-A), cláusula 11 por faixas, Anexo I com aparelho e tabela, sem preços antigos', () => {
+  assert.equal(meta.version, '1.2');
+  assert.match(body, /COMODATO DE EQUIPAMENTO/); assert.match(body, /VERSÃO OFICIAL 1\.2/);
+  assert.match(body, /^## CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO DE APARELHO CELULAR \(SMARTPHONE PORTARIA PRIME\)$/m);
+  assert.match(body, /arts\. 579 a 585/); assert.match(body, /art\. 168 do Código Penal/);
+  for (const k of ['EQUIPAMENTO_MODELO', 'EQUIPAMENTO_IMEI', 'EQUIPAMENTO_ACESSORIOS', 'PLANO_CUSTO_UNIDADE_DESCRICAO']) assert.ok(body.includes(`{{${k}}}`), k);
+  assert.doesNotMatch(body, /n[ãa]o inclui (equipamentos|celulares)|Equipamento não incluso/i);
+  assert.match(v11, /VERSÃO OFICIAL 1\.1/); assert.doesNotMatch(v11, /COMODATO DE EQUIPAMENTO/);
   assert.match(body, /## CLÁUSULA 11ª – PREÇOS POR FAIXA DE UNIDADES, SERVIÇOS ADICIONAIS/);
   assert.match(body, /REENQUADRAMENTO/); assert.match(body, /sem cobrança retroativa/);
-  for (const k of ['PLANO_NOME', 'PLANO_FAIXA_UNIDADES', 'PLANO_VALOR_MENSAL', 'PLANO_VALOR_EXTENSO', 'PLANO_CUSTO_UNIDADE', 'TAXA_IMPLANTACAO_DESCRICAO', 'TREINAMENTO_PRESENCIAL_DESCRICAO'])
+  for (const k of ['PLANO_NOME', 'PLANO_FAIXA_UNIDADES', 'PLANO_VALOR_MENSAL', 'PLANO_VALOR_EXTENSO', 'TAXA_IMPLANTACAO_DESCRICAO', 'TREINAMENTO_PRESENCIAL_DESCRICAO'])
     assert.ok(body.includes(`{{${k}}}`), k);
   assert.match(body, /\| PLANO 400 \| 301 a 400 \| R\$ 299,90 \| R\$ 0,75 \|/);
   assert.match(body, /\| Acima de 1\.000 unidades \| — \| Sob orçamento \| — \|/);
@@ -61,21 +69,26 @@ test('contrato v1.1: cláusula 11 por faixas, Anexo I com novos campos e tabela,
   assert.doesNotMatch(body, /Isenta nos planos autogeridos/);
 });
 
-test('preenchimento v1.1: PLANO 400 anual com adicionais, nenhum {{}} sobra e PDF oficial gerado', async () => {
+test('preenchimento v1.2: PLANO 400 anual com adicionais e comodato, nenhum {{}} sobra e PDF oficial gerado', async () => {
   const terms = { source: 'catalog', plan_name: 'PLANO 400', plan_code: 'plano_400', cycle: 'yearly', amount_cents: 305800,
-    limits: { max_units: 400, max_concierges: 2 },
+    limits: { max_units: 400, max_concierges: 2 }, monthly_amount_cents: 29990,
     addons: [{ code: 'implantacao_inicial', name: 'Implantação inicial', amount_cents: 25000, status: 'contratado' },
              { code: 'treinamento_presencial', name: 'Treinamento presencial', amount_cents: 25000, status: 'nao_contratado' }] };
   const { text } = fillContract({ ...base, terms });
   assert.doesNotMatch(text, /\{\{|\}\}/);
   for (const s of ['Faixa de Unidades: de 301 a 400 unidades', 'R$ 254,83 (duzentos e cinquenta e quatro reais e oitenta e três centavos, equivalente mensal)',
-    'Custo de Referência por Unidade: R$ 0,64 por unidade/mês',
+    'Custo de Referência por Unidade: R$ 0,75 por unidade/mês pela tabela mensal; no ciclo anual, com o desconto de 15%, equivalente a R$ 0,64 por unidade/mês (calculado no limite superior da faixa)',
+    'Marca/Modelo: a registrar no Termo de Recebimento e Comodato, na entrega | IMEI / Série: a registrar no Termo de Recebimento e Comodato, na entrega',
+    'Equipamento Incluso (Comodato Gratuito): 01 (um) aparelho celular (smartphone)',
     'Implantação Inicial (serviço adicional opcional): Contratado — R$ 250,00 (duzentos e cinquenta reais), pagamento único, cobrado em pedido separado',
     'Treinamento Presencial (serviço adicional opcional): Não contratado (opcional: R$ 250,00 (duzentos e cinquenta reais), pagamento único)'])
     assert.ok(text.includes(s), s);
   const monthly = fillContract({ ...base, terms: { ...terms, cycle: 'monthly', amount_cents: 29990 } }).text;
   assert.ok(monthly.includes('R$ 299,90 (duzentos e noventa e nove reais e noventa centavos)'));
-  assert.ok(monthly.includes('Custo de Referência por Unidade: R$ 0,75 por unidade/mês'));
+  assert.ok(monthly.includes('Custo de Referência por Unidade: R$ 0,75 por unidade/mês (referência da tabela mensal) (calculado no limite superior da faixa)'));
+  // Termo antigo, sem a mensalidade de tabela: informa só o equivalente do ciclo, sem inventar referência.
+  const old = fillContract({ ...base, terms: { ...terms, monthly_amount_cents: undefined } }).text;
+  assert.ok(old.includes('R$ 0,64 por unidade/mês (equivalente mensal do ciclo anual, com o desconto de 15%)'));
   const { bytes } = await renderOfficialContract(text, { contractor: 'Cond · Rep', contractorDoc: 'CNPJ', owner: 'Contratada' });
   assert.equal(Buffer.from(bytes.slice(0, 5)).toString(), '%PDF-');
   assert.ok(bytes.length > 20000);
@@ -87,8 +100,12 @@ test('aceite antigo (plano legado, sem adicionais no termo) continua preenchendo
   assert.doesNotMatch(text, /\{\{|\}\}/);
   assert.ok(text.includes('Faixa de Unidades: até 400 unidades'));
   assert.ok(text.includes('Treinamento Presencial (serviço adicional opcional): Não contratado (serviço opcional)'));
+  // v1.1 (histórico) continua preenchendo igual: sem sobras e com os mesmos textos.
+  const t11 = fillContract({ ...base, document_version: '1.1', document_md: v11, terms: legacy }).text;
+  assert.doesNotMatch(t11, /\{\{|\}\}/);
+  assert.ok(t11.includes('Custo de Referência por Unidade: R$ 0,36 por unidade/mês (calculado no limite superior da faixa)'));
   // Documento v1.0 (o que já foi aceito) segue com o mesmo resultado de antes.
-  const v10 = body.replace('{{PLANO_FAIXA_UNIDADES}}', '').replace('{{PLANO_CUSTO_UNIDADE}}', '').replace('{{TREINAMENTO_PRESENCIAL_DESCRICAO}}', '');
+  const v10 = v11.replace('{{PLANO_FAIXA_UNIDADES}}', '').replace('{{PLANO_CUSTO_UNIDADE}}', '').replace('{{TREINAMENTO_PRESENCIAL_DESCRICAO}}', '');
   assert.ok(fillContract({ ...base, document_md: v10, terms: legacy }).text.includes('Implantação Inicial (serviço adicional opcional): Isenta'));
 });
 

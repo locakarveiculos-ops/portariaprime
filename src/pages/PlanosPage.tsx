@@ -10,7 +10,7 @@ import { KioskPlanNote } from '../components/KioskPilotForm';
 import { AddonService, loadAddons, loadCatalog, PlanRow } from '../lib/catalog';
 import { TierPricing } from '../components/TierPricing';
 import { perUnitCents, rangeLabel, tierForUnits, tierPlans, tierRange } from '../lib/tiers';
-import { KIOSK } from '../lib/kiosk-offer';
+import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { track } from '../lib/funnel';
 import { headings, Markdown } from '../lib/legal';
@@ -43,6 +43,7 @@ function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: 
     PLANO_VALOR_MENSAL: monthly != null ? brl(monthly).replace(/^R\$\s?/, '') : '',
     PLANO_FAIXA_UNIDADES: plan ? `de ${rangeLabel(tierRange(plan, tiers))}` : '',
     PLANO_CUSTO_UNIDADE: unit != null ? brl(unit) : '',
+    PLANO_CUSTO_UNIDADE_DESCRICAO: unit != null ? `${brl(unit)} por unidade/mês (referência da tabela mensal)` : '',
     PLANO_LIMITE_DESCRICAO: plan?.ent ? `até ${plan.ent.max_units} unidades e ${plan.ent.max_concierges} portaria(s)` : '',
   };
   return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (v[k]?.trim() ? `**${v[k].trim()}**` : m));
@@ -197,6 +198,7 @@ export default function PlanosPage() {
                 <input type="checkbox" className="mt-1 w-5 h-5" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
                 <span className="text-sm">Li o contrato acima e concordo com os termos para seguir com a contratação do plano {plan?.name || ''} ({CYCLE_LABEL[cycle].toLowerCase()}).</span>
               </label>
+              <Alert><strong>{COMODATO.badge}.</strong> {COMODATO.note}</Alert>
               <Alert><strong>{KIOSK.name} (acesso piloto):</strong> {KIOSK.included} {KIOSK.requirement} {KIOSK.pilot} <a href={KIOSK.href} onClick={onLink} className="underline">{KIOSK.cta}</a>.</Alert>
               <p className="text-xs text-muted">Este envio é um <strong>pedido de contratação</strong>, não substitui o contrato assinado dentro do sistema (preenchido com os dados do condomínio e assinado pelas duas partes na Autentique). Nenhuma cobrança é feita agora; o mês grátis vem primeiro.</p>
               {error && <Alert tone="danger">{error}</Alert>}

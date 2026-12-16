@@ -133,7 +133,7 @@ export const TUTORIALS: Tutorial[] = [
     slug: 'quiosque-preparar-inscrever', profile: 'sindico', title: 'Modo Portaria Exclusiva: preparar e vincular o Android', keywords: 'quiosque kiosk tablet android dispositivo gerenciar device owner qr provisionamento portaria exclusiva piloto',
     goal: 'Deixar um tablet do condomínio preso à portaria do Portaria Prime, voltando sozinho após reiniciar.',
     before: ['Acesso piloto liberado: peça em “Solicitar ativação piloto” na página inicial; a liberação depende de validação de compatibilidade do modelo.',
-      'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Equipamento não incluso. Android 8.0 ou superior, do condomínio (nunca aparelho pessoal). Não funciona em iPhone ou iPad.',
+      'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Todos os planos incluem 1 celular da Portaria Prime em comodato; aparelhos adicionais: Android 8.0 ou superior, do condomínio (nunca aparelho pessoal). Não funciona em iPhone ou iPad.',
       'O provisionamento pode exigir restauração de fábrica, conforme o dispositivo e o método. Pelo QR (método oficial), o aparelho precisa estar restaurado de fábrica, o que apaga tudo: faça backup e remova contas pessoais antes.',
       'Instalar o app (PWA) e gerenciar o aparelho são etapas diferentes: aqui é o gerenciamento.'],
     steps: [

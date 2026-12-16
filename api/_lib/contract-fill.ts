@@ -1,5 +1,5 @@
 /**
- * Preenchimento do contrato (v1.0 e v1.1) a partir do aceite (dados do banco, nunca do navegador).
+ * Preenchimento do contrato (v1.0, v1.1 e v1.2) a partir do aceite (dados do banco, nunca do navegador).
  * Puro e testável: recebe o JSON de contract_fill_data e devolve o texto preenchido.
  */
 import { createHash } from 'node:crypto';
@@ -47,6 +47,8 @@ export interface FillData {
   id: string; accepted_at: string; timezone?: string; contractor_name: string; contractor_document: string; contractor_address?: string | null;
   representative_name: string; representative_cpf?: string | null; representative_email: string; representative_phone?: string | null;
   terms: { source?: string; plan_name?: string; plan_code?: string; cycle?: string; amount_cents?: number; limits?: Record<string, any>;
+    /** Mensalidade da tabela mensal do mesmo plano (referência do custo por unidade; desde a v1.2). */
+    monthly_amount_cents?: number | null;
     addons?: { code: string; name?: string; amount_cents?: number | null; status?: string }[] };
   trial_started_at?: string | null; trial_ends_at?: string | null; document_md: string;
 }
@@ -69,6 +71,23 @@ function addonText(t: FillData['terms'], code: string): string {
   if (a.status === 'pedido_pendente') return `Pedido aberto, aguardando pagamento — ${value}, cobrado em pedido separado`;
   return `Não contratado (opcional: ${value})`;
 }
+
+const CYCLE_DISCOUNT: Record<string, string> = { quarterly: 'trimestral, com o desconto de 5%', yearly: 'anual, com o desconto de 15%' };
+/**
+ * Custo por unidade (v1.2), explícito quanto à base: referência da tabela mensal e, nos ciclos com desconto,
+ * o equivalente mensal do ciclo. O contrato acrescenta "(calculado no limite superior da faixa)".
+ */
+function perUnitText(t: FillData['terms'], monthlyEquivalent: number, maxUnits?: number): string {
+  if (!maxUnits) return 'conforme proposta comercial';
+  const per = (c: number) => `R$ ${brl(Math.round(c / maxUnits))} por unidade/mês`;
+  const ref = t.monthly_amount_cents || (t.cycle === 'monthly' ? monthlyEquivalent : null);
+  const disc = CYCLE_DISCOUNT[t.cycle || ''];
+  if (!disc) return `${per(ref || monthlyEquivalent)} (referência da tabela mensal)`;
+  return ref ? `${per(ref)} pela tabela mensal; no ciclo ${disc}, equivalente a ${per(monthlyEquivalent)}`
+    : `${per(monthlyEquivalent)} (equivalente mensal do ciclo ${disc})`;
+}
+/** Identificação do aparelho em comodato: registrada no Termo de Recebimento e Comodato, na entrega (Cláusula 7A.2). */
+const NA_ENTREGA = 'a registrar no Termo de Recebimento e Comodato, na entrega';
 
 export function contractVars(d: FillData): Record<string, string> {
   const tz = d.timezone || 'America/Sao_Paulo';
@@ -96,6 +115,10 @@ export function contractVars(d: FillData): Record<string, string> {
     PLANO_CUSTO_UNIDADE: lim.max_units ? `R$ ${brl(Math.round(monthly / lim.max_units))}` : 'conforme proposta comercial',
     TAXA_IMPLANTACAO_DESCRICAO: t.addons ? addonText(t, 'implantacao_inicial') : t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Isenta',
     TREINAMENTO_PRESENCIAL_DESCRICAO: addonText(t, 'treinamento_presencial'),
+    PLANO_CUSTO_UNIDADE_DESCRICAO: perUnitText(t, monthly, lim.max_units),
+    EQUIPAMENTO_MODELO: NA_ENTREGA,
+    EQUIPAMENTO_IMEI: NA_ENTREGA,
+    EQUIPAMENTO_ACESSORIOS: NA_ENTREGA,
     DATA_INICIO_TRIAL: day(start, tz),
     DATA_FIM_TRIAL: day(end, tz),
     DIA_VENCIMENTO: String(Number(new Date(end).toLocaleDateString('en-CA', { timeZone: tz }).slice(8, 10))),

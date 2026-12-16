@@ -160,3 +160,23 @@ test('reenquadramento: faixa permite exceder; teste troca na hora; pago agenda p
     await assert.rejects(s.addUnits(big, 1, 1001), /sob orçamento/);
   } finally { await s.db.raw.close(); }
 });
+
+test('contrato v1.2 (comodato): publica sobre a v1.1 sem alterá-la; termo registra mensalidade de tabela', async () => {
+  const db = await createDb({ before: '20261216000300' });
+  try {
+    const v11 = (await db.sql("insert into legal_documents (kind, version, status, content_md, content_sha256, material_change, effective_from, published_at) values ('contrato_saas', '1.1', 'published', 'Contrato v1.1 de teste com texto suficiente.', '', false, now(), now()) returning id, content_sha256"))[0];
+    await db.applyMigration('20261216000300_contrato_v1_2_comodato.sql');
+    await db.applyMigration('20261216000300_contrato_v1_2_comodato.sql'); // idempotente
+    const docs = await db.sql("select version, status, content_sha256, material_change, position('CLÁUSULA 7ª-A' in content_md) > 0 comodato from legal_documents where kind='contrato_saas' order by version");
+    assert.deepEqual(docs.map((d) => [d.version, d.status]), [['1.1', 'archived'], ['1.2', 'published']]);
+    assert.equal(docs[0].content_sha256, v11.content_sha256);
+    assert.equal(docs[1].material_change, false); assert.equal(docs[1].comodato, true);
+    db.setNow('2026-12-16T12:00:00Z');
+    const sindico = await db.createUser('sindico-v12@faixa.invalid');
+    const t = (await db.rpc(sindico, 'provision_tenant', { p_request_id: crypto.randomUUID(), p_name: 'Cond v12', p_slug: 'cond-v12',
+      p_document: '11444777000161', p_timezone: 'America/Sao_Paulo', p_plan_code: 'plano_400', p_cycle: 'yearly' })).tenant_id;
+    const q = await db.rpc(sindico, 'contract_quote', { p_tenant: t, p_plan_code: 'plano_400', p_cycle: 'yearly', p_proposal: null });
+    assert.equal(q.document.version, '1.2');
+    assert.equal(q.terms.amount_cents, 305800); assert.equal(q.terms.monthly_amount_cents, 29990);
+  } finally { await db.raw.close(); }
+});

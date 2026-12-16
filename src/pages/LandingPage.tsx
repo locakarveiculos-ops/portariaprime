@@ -3,7 +3,7 @@ import { BarChart3, Bell, Bot, Camera, Check, ClipboardCheck, MessagesSquare, Fi
 import { PortariaPrimeLogo } from '../components/Brand';
 import { ContactForm } from '../components/ContactForm';
 import { KioskPilotForm, KioskPlanNote } from '../components/KioskPilotForm';
-import { KIOSK } from '../lib/kiosk-offer';
+import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { QuoteForm, QUOTE_POLICY_SUMMARY } from '../components/QuoteForm';
 import { Button, Card } from '../components/ui';
 import { AddonService, loadAddons, loadCatalog, loadQuotePolicy, PlanRow } from '../lib/catalog';
@@ -67,7 +67,7 @@ const KIOSK_FAQ: [string, string][] = [
   ['O que é o Modo Portaria Exclusiva?', `${KIOSK.description} O aparelho abre direto na portaria do condomínio e cada porteiro entra com a própria conta.`],
   ['Em qual plano está incluído?', `Em todos os planos. ${KIOSK.pilot}`],
   ['É obrigatório?', 'Não. O uso é opcional; o sistema continua funcionando no navegador e no app instalado.'],
-  ['Preciso comprar aparelho?', 'O equipamento não está incluso. É preciso um Android compatível, do condomínio e dedicado à portaria. Antes de comprar, solicite a ativação piloto para conferirmos o modelo.'],
+  ['Preciso comprar aparelho?', `Não para começar: todos os planos incluem 1 celular da Portaria Prime em comodato, que pode ser usado no Modo Portaria Exclusiva. Para aparelhos adicionais, use um Android compatível do condomínio e solicite a ativação piloto para conferirmos o modelo. ${COMODATO.note}`],
   ['Funciona em qualquer Android?', 'Não. O app exige Android 8.0 ou superior e o comportamento varia por fabricante. A liberação depende da validação de compatibilidade do modelo.'],
   ['Funciona em iPhone ou iPad?', 'Não. O Modo Portaria Exclusiva é só para Android compatível. No iPhone e no iPad, use o sistema pelo navegador ou pelo app instalado.'],
   ['Qual a diferença para o app instalado (PWA)?', KIOSK.pwa],
@@ -366,7 +366,9 @@ export default function LandingPage() {
                 <a href="/tutoriais/sindico#quiosque-preparar-inscrever" onClick={onLink} className="min-h-12 px-6 rounded-xl border border-porcelain/40 inline-flex items-center font-semibold hover:bg-white/10">Ver como funciona</a>
                 <a href="#ativacao-piloto" className="min-h-12 px-6 rounded-xl border border-champagne inline-flex items-center font-semibold text-champagne hover:bg-white/10">{KIOSK.cta}</a>
               </div>
-              <p className="mt-6 text-sm text-porcelain/80">{KIOSK.included} {KIOSK.pilot}</p>
+              <p className="mt-6 inline-flex rounded-xl border-2 border-champagne px-3 py-2 text-sm font-semibold">{COMODATO.badge}</p>
+              <p className="mt-3 text-sm text-porcelain/80">{KIOSK.included} {KIOSK.pilot}</p>
+              <p className="mt-2 text-sm text-porcelain/80">{COMODATO.note}</p>
               <p className="mt-2 text-sm text-porcelain/80"><strong>{KIOSK.requirement}</strong> A configuração inicial pode exigir restauração de fábrica, conforme o dispositivo e o método. Não funciona em iPhone ou iPad.</p>
               <p className="mt-2 text-xs text-porcelain/60">{KIOSK.pwa}</p>
             </div>
@@ -448,7 +450,7 @@ export default function LandingPage() {
               </div>
             )}
             <p className="mt-6 text-sm">Quer ver antes de contratar? <a href="/demonstracao" className="font-semibold underline">Ver demonstração</a> com dados fictícios, sem cadastro.</p>
-            <p className="mt-2 text-sm"><strong>{KIOSK.name}:</strong> {KIOSK.included} {KIOSK.pilot} <a href="#ativacao-piloto" className="underline">{KIOSK.cta}</a>.</p>
+            <p className="mt-2 text-sm"><strong>{KIOSK.name}:</strong> {KIOSK.included} Funciona no celular em comodato incluso no plano. {KIOSK.pilot} <a href="#ativacao-piloto" className="underline">{KIOSK.cta}</a>.</p>
             <p className="mt-2 text-sm"><strong>Administradoras:</strong> carteira de condomínios com acesso consolidado e vínculo aprovado por cada síndico. Valor sob proposta, conforme número de condomínios, unidades e consumo. <a href="#proposta" className="underline">Pedir proposta</a>.</p>
             <p className="mt-4 text-xs text-muted">Franquias de leitura de etiqueta e WhatsApp são mensais e contam mensagens aceitas pelo provedor por destinatário; falhas e repetições não contam. Ao esgotar, a digitação manual e os avisos no app continuam; nada é cobrado a mais sem contratação. Contrato, termos e privacidade: <a href="/contrato" onClick={onLink} className="underline">contrato</a>, <a href="/termos" onClick={onLink} className="underline">termos</a>, <a href="/privacidade" onClick={onLink} className="underline">privacidade</a>.</p>
           </div>
@@ -511,7 +513,9 @@ export default function LandingPage() {
               ['Quanto custa?', 'O preço depende do número de unidades: do PLANO 100 (até 100 unidades, R$ 149,90/mês) ao PLANO 1000 (901 a 1.000 unidades, R$ 599,90/mês). Todas as faixas têm o sistema completo. Acima de 1.000 unidades, sob orçamento. Implantação inicial e treinamento presencial são opcionais, de R$ 250,00 cada, pagos uma única vez.'],
               ['E se o condomínio passar do limite da faixa?', 'O cadastro de unidades continua liberado. O síndico recebe um aviso e o plano passa para a faixa correta a partir do próximo ciclo, sem cobrança retroativa. No mês grátis, a troca é imediata e sem custo.'],
               ['Como é a cobrança depois? Posso cancelar?', 'No fim do teste é gerado um link de pagamento (Pix ou cartão, pelo Asaas) para o ciclo escolhido. Não há débito automático. Cancelar interrompe as próximas cobranças e mantém o acesso até o fim do período pago; os comprovantes não são apagados.'],
-              ['Preciso comprar equipamento?', 'Não. O sistema funciona no navegador de celular, tablet ou computador. Leitor de código de barras USB e câmera são opcionais. O Modo Portaria Exclusiva, opcional, usa um Android compatível do próprio condomínio: equipamento não incluso.'],
+              ['Preciso comprar equipamento?', 'Não. Todos os planos incluem 1 celular da Portaria Prime em comodato para a portaria, e o sistema também funciona no navegador de celular, tablet ou computador do condomínio. Leitor de código de barras USB e câmera são opcionais. Aparelhos adicionais, tablets, chip SIM e Wi-Fi ficam por conta do condomínio.'],
+              ['Como funciona o celular incluso no plano?', COMODATO.howItWorks],
+              ['E se o celular quebrar ou sofrer mau uso na portaria?', COMODATO.damage],
               ['É aplicativo de loja?', 'Não está na App Store nem na Play Store. É um aplicativo web que pode ser instalado na tela inicial, com a marca do condomínio, conforme o navegador. O app Android do Modo Portaria Exclusiva é instalado na configuração inicial do aparelho, pelo QR gerado no painel.'],
               ['O aviso é automático mesmo?', 'Sim. Ao registrar a encomenda, os avisos entram em uma fila no servidor e são enviados sem depender da tela da portaria, com novas tentativas em caso de falha. WhatsApp está em todas as faixas e depende da conexão do número do condomínio.'],
               ['O que acontece quando a franquia acaba?', 'A leitura de etiqueta volta à digitação manual e o WhatsApp deixa de ser enviado até o mês seguinte; o aviso no app e o e-mail continuam. Nada é cobrado a mais sem contratação.'],
@@ -533,6 +537,7 @@ export default function LandingPage() {
             <div>
               <h2 id="piloto-h" className="text-3xl font-semibold">{KIOSK.name}: perguntas e ativação piloto</h2>
               <p className="text-muted mt-2">{KIOSK.description}</p>
+              <p className="mt-3 text-sm rounded-xl border border-line bg-bg p-3"><strong>{COMODATO.badge}.</strong> {COMODATO.note}</p>
               <div className="mt-6 space-y-2">
                 {KIOSK_FAQ.map(([q, a]) => <details key={q} className="rounded-xl border border-line bg-bg p-4"><summary className="cursor-pointer font-semibold min-h-6">{q}</summary><p className="mt-3 text-sm text-muted">{a}</p></details>)}
               </div>

@@ -10,7 +10,7 @@ import { useSession } from '../lib/session';
 import { Markdown } from '../lib/legal';
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner } from '../components/ui';
 import { PortariaPrimeLogo } from '../components/Brand';
-import { KIOSK } from '../lib/kiosk-offer';
+import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { SignaturePanel } from '../components/SignaturePanel';
 
 const LIMIT: Record<string, string> = { max_units: 'Unidades', max_concierges: 'Portarias', ocr_monthly: 'Leituras OCR por mês', whatsapp_monthly: 'Mensagens de WhatsApp por mês', storage_mb: 'Armazenamento (MB)' };
@@ -122,6 +122,7 @@ export default function ContratarPage() {
               <p><strong>{brl(t!.amount_cents)}</strong> por ciclo {(CYCLE_LABEL[t!.cycle] || '').toLowerCase()}, cobrado por link a cada ciclo. Sem débito automático.</p>
               <ul className="text-sm text-muted grid sm:grid-cols-2 gap-x-4">{Object.entries(t!.limits || {}).filter(([k]) => LIMIT[k]).map(([k, v]) => <li key={k}>{LIMIT[k]}: {String(v)}</li>)}</ul>
               {t!.price_kept && <p className="text-sm">Mesmo plano e ciclo da assinatura atual: o valor contratado é mantido, sem reajuste pela nova tabela.</p>}
+              {/^plano_\d+$/.test(t!.plan_code) && <p className="text-sm"><strong>{COMODATO.badge}.</strong> {COMODATO.note}</p>}
               <p className="text-sm text-muted"><strong className="text-text">{KIOSK.feature}</strong> — {KIOSK.included} {KIOSK.requirement} {KIOSK.pilot}</p>
               {inTrial
                 ? <Alert>O mês grátis segue até <strong>{dateTime(t!.trial_ends_at)}</strong>. Contratar agora <strong>não encurta o teste</strong> e não cobra nada: o primeiro link de pagamento só é gerado ao fim do teste. Pagar antes não é possível pelo sistema.</Alert>

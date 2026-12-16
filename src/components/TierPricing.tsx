@@ -8,6 +8,7 @@ import { featureList } from '../lib/catalog';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { fmtUnits, maxTierUnits, monthlyCents, perUnitCents, rangeLabel, tierForUnits, tierRange } from '../lib/tiers';
 import { KioskPlanNote } from './KioskPilotForm';
+import { COMODATO } from '../lib/tiers';
 
 type Cycle = 'monthly' | 'quarterly' | 'yearly';
 
@@ -95,6 +96,7 @@ export function TierPricing({ tiers, addons = [], cycle, units, onUnits, cta, qu
               <p><span className="text-4xl font-semibold">{brl(cycle === 'monthly' ? total : Math.round(total / CYCLE_MONTHS[cycle]))}</span> <span className="text-muted">/mês</span></p>
               {cycle !== 'monthly' && <p className="text-sm text-muted">{brl(total)} a cada {CYCLE_MONTHS[cycle]} meses (ciclo {CYCLE_LABEL[cycle].toLowerCase()}, pago de uma vez); mensal: {brl(monthly)}.</p>}
               <p className="inline-flex rounded-full bg-surface-2 px-3 py-1 text-sm font-semibold">Apenas {brl(unitCents || 0)} por unidade/mês</p>
+              <p className="flex w-fit rounded-xl border-2 border-champagne bg-surface px-3 py-2 text-sm font-semibold">{COMODATO.badge}</p>
               <p className="text-xs text-muted">Custo por unidade calculado no teto da faixa ({fmtUnits(range.max)} unidades). Valor após o mês grátis.</p>
               <div className="pt-2">{cta(plan)}</div>
             </div>
@@ -116,6 +118,7 @@ export function TierPricing({ tiers, addons = [], cycle, units, onUnits, cta, qu
             <th scope="col" className="py-2 pr-2 font-medium">Unidades</th>
             <th scope="col" className="py-2 pr-2 font-medium">Mensal</th>
             <th scope="col" className="py-2 pr-2 font-medium hidden sm:table-cell">Por unidade</th>
+            <th scope="col" className="py-2 pr-2 font-medium hidden lg:table-cell">Celular (comodato)</th>
             {cycle !== 'monthly' && <th scope="col" className="py-2 pr-2 font-medium hidden md:table-cell">{CYCLE_LABEL[cycle]}</th>}
             <th scope="col" className="py-2 font-medium"><span className="sr-only">Ação</span></th>
           </tr></thead>
@@ -128,6 +131,7 @@ export function TierPricing({ tiers, addons = [], cycle, units, onUnits, cta, qu
                   <td className="py-2 pr-2 whitespace-nowrap">{fmtUnits(r.min)}–{fmtUnits(r.max)}</td>
                   <td className="py-2 pr-2 whitespace-nowrap">{m != null ? brl(m) : '—'}<span className="block text-xs text-muted sm:hidden">{brl(perUnitCents(t) || 0)}/un.</span></td>
                   <td className="py-2 pr-2 hidden sm:table-cell">{brl(perUnitCents(t) || 0)}</td>
+                  <td className="py-2 pr-2 hidden lg:table-cell">📱 1 incluso</td>
                   {cycle !== 'monthly' && <td className="py-2 pr-2 hidden md:table-cell whitespace-nowrap">{c != null ? brl(c) : '—'}</td>}
                   <td className="py-1 text-right">
                     <button type="button" onClick={() => setUnits(t.ent!.max_units)} aria-label={`Selecionar ${t.name}`} aria-pressed={on}
@@ -142,12 +146,14 @@ export function TierPricing({ tiers, addons = [], cycle, units, onUnits, cta, qu
               <td className="py-2 pr-2">{fmtUnits(ceiling + 1)}+</td>
               <td className="py-2 pr-2" colSpan={1}>Sob orçamento</td>
               <td className="hidden sm:table-cell" />
+              <td className="hidden lg:table-cell">Sob orçamento</td>
               {cycle !== 'monthly' && <td className="hidden md:table-cell" />}
               <td className="py-1 text-right"><button type="button" onClick={() => setUnits(ceiling + 1)} aria-pressed={over}
                 className="min-h-11 px-3 rounded-xl text-sm font-semibold border border-line hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pp-midnight)]">Selecionar</button></td>
             </tr>
           </tbody>
         </table>
+        <p className="mt-3 rounded-xl border border-line bg-surface p-3 text-sm"><strong>{COMODATO.badge} em todas as faixas.</strong> {COMODATO.note}</p>
         <p className="mt-2 text-xs text-muted">Valores após o mês grátis. Trimestral: 5% de desconto; anual: 15%, pagos de uma vez por link (Pix ou cartão), sem débito automático. Se o condomínio passar do teto da faixa, o cadastro continua liberado e o plano é reenquadrado a partir do ciclo seguinte, com aviso prévio.</p>
       </div>
 

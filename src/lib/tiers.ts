@@ -1,6 +1,8 @@
 // Faixas comerciais por unidades (PLANO 100 … PLANO 1000). Regras puras: o catálogo publicado
 // (plans/plan_prices/plan_entitlements) é a fonte dos valores; aqui só classificação e formatação.
 
+export { COMODATO } from './kiosk-offer';
+
 export const TIER_RE = /^plano_(\d+)$/;
 /** Códigos das faixas vendáveis (ordem crescente). Usado onde o catálogo ainda não carregou (Admin). */
 export const TIER_CODES = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map((n) => `plano_${n}`);

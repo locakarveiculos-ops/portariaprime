@@ -24,7 +24,10 @@ Testes: `tests/db/faixas-comerciais.test.mjs`, `tests/api/tiers.test.mjs`.
 | Acima de 1.000 | — | sob orçamento (`sob-medida`) | | | | | |
 
 - Trimestral = piso(mensal × 3 × 0,95) em reais; anual = piso(mensal × 12 × 0,85) em reais.
-- Todas as faixas: sistema completo (OCR, WhatsApp, totem, relatórios ampliados). Kiosk Android opcional, sem equipamento.
+- Todas as faixas: sistema completo (OCR, WhatsApp, totem, relatórios ampliados) e **1 celular da Portaria Prime em comodato**
+  (contrato v1.2, Cláusula 7ª-A; migration `20261216000300_contrato_v1_2_comodato.sql`): exclusivo da portaria, devolução em até
+  10 dias no encerramento, defeito de fabricação coberto, mau uso/quebra/sinistro/não devolução cobrados pelo valor atual de mercado
+  (não devolução: + multa de 10%). Aparelhos adicionais, tablets, chip SIM e Wi-Fi são do condomínio. Kiosk Android opcional.
 - Planos legados (`essencial`, `profissional`, `prime`) seguem `published` (assinantes atuais pagam e renovam pelo valor
   contratado) mas `sellable = false`: `provision_tenant`, `change_plan`, `platform_change_plan` e `contract_terms`
   só aceitam plano vendável ou o plano atual da própria assinatura (`app.plan_sellable`).

@@ -23,7 +23,7 @@ const addons = [
   { code: 'integracoes_externas', name: 'Integrações externas', description: null, pricing: 'quote', amount_cents: null, sort_order: 4 },
   { code: 'migracao_dados', name: 'Migração de dados', description: null, pricing: 'quote', amount_cents: null, sort_order: 5 }];
 const md = readFileSync('docs/legal/contrato-saas.md', 'utf8').replace(/\r\n/g, '\n').replace(/^---[\s\S]*?---\n+/, '');
-const doc = { id: 'doc', kind: 'contrato_saas', version: '1.1', content_md: md, sha256: 'a'.repeat(64), summary: null, effective_from: null, published_at: null };
+const doc = { id: 'doc', kind: 'contrato_saas', version: '1.2', content_md: md, sha256: 'a'.repeat(64), summary: null, effective_from: null, published_at: null };
 
 const browser = await chromium.launch({ channel: 'msedge' });
 try {
@@ -66,6 +66,9 @@ try {
       const expected = { 1: 'PLANO 100', 100: 'PLANO 100', 101: 'PLANO 200', 200: 'PLANO 200', 901: 'PLANO 1000' }[n];
       assert.match(await section.locator('[aria-live="polite"]').innerText(), new RegExp(`: ${expected},`), n);
     }
+    assert.match(await section.innerText(), /📱 1 Celular da Portaria Prime incluso \(comodato\)/);
+    assert.match(await section.innerText(), /comodato para uso exclusivo na portaria[\s\S]*valor atual de mercado/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /Equipamento não incluso|equipamento não está incluso/i);
     assert.match(await section.innerText(), /Serviços Adicionais \(Opcionais\)[\s\S]*Implantação inicial[\s\S]*R\$\s?250,00 · pagamento único/);
     // Alvos de toque e rolagem horizontal.
     const small = await section.locator('button, a, input').evaluateAll((els) => els.filter((e) => e.offsetParent && e.type !== 'checkbox')
@@ -87,7 +90,8 @@ try {
     const text = await contract.innerText();
     assert.match(text, /de 301 a 400 unidades/);
     assert.match(text, /R\$\s?0,75/);
-    assert.match(text, /VERSÃO OFICIAL 1\.1/);
+    assert.match(text, /VERSÃO OFICIAL 1\.2/);
+    assert.match(text, /CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO/);
     const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow2 <= 0, `rolagem horizontal em /planos ${overflow2}px em ${w}`);
     await page.screenshot({ path: `tests/evidence/faixas-planos-${w}.png`, fullPage: false });
@@ -95,5 +99,5 @@ try {
     await page.close();
     console.log(`ok ${w}px`);
   }
-  console.log('OK: simulador, quadro, adicionais, CTA, contrato v1.1, 44 px e sem rolagem horizontal (1440/1024/390).');
+  console.log('OK: simulador, quadro, adicionais, CTA, contrato v1.2, comodato, 44 px e sem rolagem horizontal (1440/1024/390).');
 } finally { await browser.close(); }

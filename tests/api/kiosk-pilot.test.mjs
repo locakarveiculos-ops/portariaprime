@@ -117,7 +117,7 @@ test('reenvio idêntico em 30 min devolve o mesmo protocolo sem nova linha; outr
 test('textos do recurso: obrigatórios presentes e sem promessas proibidas', async () => {
   const { KIOSK } = await import('../../src/lib/kiosk-offer.ts');
   const { readFileSync } = await import('node:fs');
-  assert.equal(KIOSK.requirement, 'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Equipamento não incluso.');
+  assert.equal(KIOSK.requirement, 'O modo quiosque exige dispositivo Android compatível, dedicado à portaria, e configuração inicial. Todos os planos incluem 1 celular da Portaria Prime em comodato; aparelhos adicionais são do condomínio.');
   assert.equal(KIOSK.feature, 'Modo Portaria Exclusiva para Android*');
   assert.equal(KIOSK.cta, 'Solicitar ativação piloto');
   const landing = readFileSync('src/pages/LandingPage.tsx', 'utf8');
@@ -125,6 +125,6 @@ test('textos do recurso: obrigatórios presentes e sem promessas proibidas', asy
     assert.ok(landing.includes(t), t);
   const all = [landing, readFileSync('src/lib/kiosk-offer.ts', 'utf8'), readFileSync('src/lib/help.ts', 'utf8'), readFileSync('src/lib/tutorials.ts', 'utf8'), readFileSync('docs/legal/contrato-saas.md', 'utf8')].join('\n');
   // "Funciona em qualquer Android?" é pergunta do FAQ (resposta "Não"); proibida é a afirmação.
-  assert.doesNotMatch(all.replace(/Funciona em qualquer Android\?', 'Não\./g, ''), /imposs[ií]vel sair|100% inviol|qualquer (aparelho|android|celular)|seguran[çc]a total|menor pre[çc]o|rastreamento/i);
+  assert.doesNotMatch(all.replace(/Funciona em qualquer Android\?', 'Não\./g, '').replace(/postagem segura com rastreamento/g, ''), /imposs[ií]vel sair|100% inviol|qualquer (aparelho|android|celular)|seguran[çc]a total|menor pre[çc]o|rastreamento/i);
   assert.doesNotMatch(all, /PWA[^.]*(?<!não )bloqueia o aparelho/, 'PWA nunca bloqueia o aparelho');
 });

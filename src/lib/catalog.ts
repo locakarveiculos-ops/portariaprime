@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { KIOSK } from './kiosk-offer';
+import { COMODATO, KIOSK } from './kiosk-offer';
 
 export interface PlanRow {
   id: string;
@@ -53,6 +53,7 @@ export function featureList(p: PlanRow): string[] {
   const e = p.ent;
   if (!e) return [];
   const f = [
+    /^plano_\d+$/.test(p.code) ? COMODATO.short : '',
     p.is_custom ? 'Unidades e portarias sob medida' : `Até ${e.max_units} unidades`,
     p.is_custom ? '' : `${e.max_concierges} portaria${e.max_concierges > 1 ? 's' : ''}`,
     'Recebimento, guarda e retirada com QR Code',
