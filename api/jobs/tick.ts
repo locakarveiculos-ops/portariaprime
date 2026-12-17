@@ -19,6 +19,7 @@ import { syncMetaTemplates } from '../_lib/meta-channel.js';
 import { runBatches } from '../_lib/batch-worker.js';
 import { labelReader, newPathsOn } from '../ocr/analyze-label.js';
 import { runShadow } from '../_lib/ocr/shadow-worker.js';
+import { ocrProbe } from '../_lib/ocr/probe.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
@@ -76,6 +77,8 @@ export async function processReceipts(svc: any, base: string | null = null) {
 async function run(request: Request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!safeEqual(token, env('CRON_SECRET'))) throw new HttpError(401, 'Não autorizado.');
+  // Sonda do OCR local (etiqueta fictícia): só leitura pelo caminho real; nenhum efeito no banco, franquia, Gemini ou avisos.
+  if (new URL(request.url).searchParams.get('sonda') === 'ocr') return json({ ocr_probe: await ocrProbe() });
   const svc = serviceClient();
   const base = appUrl();
   const report: any = {};

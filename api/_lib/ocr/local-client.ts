@@ -31,18 +31,34 @@ export function validateLocalRead(j: any): LocalRead {
     second_pass: j.second_pass, timings_ms: j.timings_ms };
 }
 
+/**
+ * Credencial do Cloudflare Access (Service Auth) do túnel dedicado do OCR. Só vai para o hostname HTTPS EXATO de
+ * OCR_SERVICE_URL (nunca para outro host, nunca em http), e redirecionamentos são recusados para não vazar a credencial.
+ * Sem as duas variáveis, nada é enviado (desenvolvimento local em http://127.0.0.1).
+ */
+export function accessHeaders(target: URL, base: URL, id = process.env.OCR_ACCESS_CLIENT_ID, secret = process.env.OCR_ACCESS_CLIENT_SECRET): Record<string, string> {
+  if (!id || !secret) return {};
+  if (target.protocol !== 'https:' || base.protocol !== 'https:' || target.host !== base.host) throw new LocalOcrError('unconfigured', 'Access exige o host HTTPS do OCR');
+  return { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
+}
+
 export function httpLocalReader(url = process.env.OCR_SERVICE_URL, token = process.env.OCR_SERVICE_TOKEN): LocalReader {
   const call = async (path: string, body: Buffer, headers: Record<string, string>, deadlineMs: number) => {
     if (!url || !token) throw new LocalOcrError('unconfigured');
     let r: Response;
     // Prazo em ms inteiros (AbortSignal.timeout recusa fração: medido no benchmark — toda leitura falhava).
     const ms = Math.max(200, Math.floor(deadlineMs));
+    const base = new URL(url), target = new URL(path, base);
+    const access = accessHeaders(target, base);
     try {
-      r = await fetch(new URL(path, url), { method: 'POST', body: new Uint8Array(body), signal: AbortSignal.timeout(ms),
-        headers: { Authorization: `Bearer ${token}`, 'X-Deadline-Ms': String(Math.max(200, ms - 150)), ...headers } });
+      r = await fetch(target, { method: 'POST', body: new Uint8Array(body), signal: AbortSignal.timeout(ms), redirect: 'manual',
+        headers: { ...access, Authorization: `Bearer ${token}`, 'X-Deadline-Ms': String(Math.max(200, ms - 150)), ...headers } });
     } catch (e: any) {
       throw new LocalOcrError(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : 'unavailable', String(e?.cause?.code || e?.message || e).slice(0, 120));
     }
+    // Redirecionamento (ex.: tela de login do Access) nunca é seguido: credencial não sai do host do OCR.
+    if (r.status >= 300 && r.status < 400 || r.type === 'opaqueredirect') throw new LocalOcrError('unavailable', `redirecionamento recusado (HTTP ${r.status})`);
+    if (r.status === 401 || r.status === 403) throw new LocalOcrError('unavailable', `credencial recusada (HTTP ${r.status})`);
     if (r.status === 503) throw new LocalOcrError('busy');
     if (r.status === 422 || r.status === 413) throw new LocalOcrError('invalid_image');
     if (!r.ok) throw new LocalOcrError('unavailable', `HTTP ${r.status}`);

@@ -1,0 +1,34 @@
+# Portaria Prime · conector DEDICADO do túnel Cloudflare do OCR (só conexão de saída; nenhuma porta aberta na VM).
+# Separado dos conectores do Tubarão (cloudflared.service / cloudflared-legacy.service), que não são tocados.
+# Credencial: só o token DESTE túnel, em /etc/pp-ocr/tunnel.env (root, 600): TUNNEL_TOKEN=...
+# As rotas (ocr.portariaprime.com.br -> http://127.0.0.1:8765, com Access obrigatório e audiência conferida no conector)
+# ficam na configuração remota do túnel, no painel/API da Cloudflare.
+[Unit]
+Description=Portaria Prime - tunel dedicado do OCR (Cloudflare, saida)
+After=network-online.target pp-ocr-b.service
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+ConditionPathExists=/etc/pp-ocr/tunnel.env
+ConditionPathExists=!/etc/pp-ocr/protection-stop
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/pp-ocr/tunnel.env
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:20299 run
+Restart=on-failure
+RestartSec=15
+CPUQuota=20%
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+Nice=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

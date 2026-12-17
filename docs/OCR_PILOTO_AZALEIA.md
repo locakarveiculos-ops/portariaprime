@@ -61,22 +61,48 @@ curl -s http://127.0.0.1:8765/readyz          # {"ready": true, "reason": "19 ar
 sudo tail -n 5 /var/lib/pp-ocr-guard/guard.log
 ```
 
-## 4. Conexão Vercel → Oracle (PENDENTE)
+## 4. Conexão Vercel → Oracle (código pronto; provisionamento Cloudflare pendente)
 
 - **Exigência:** caminho privado autenticado, só com saída da VM. O recomendado é um Cloudflare Tunnel dedicado com Access Service Auth, mais o token próprio do serviço.
 - **Bloqueio em 17/12/2026:** não há credencial do Cloudflare do domínio `portariaprime.com.br` entre os acessos.
   - Os túneis `cloudflared` que existem na VM são do Tubarão e **não podem** ser alterados.
   - Sem esse caminho, o OCR fica fora do tráfego real.
-- **Para retomar:**
-  1. Criar um token Cloudflare restrito à zona `portariaprime.com.br`, com Tunnel e Access.
-  2. Criar um túnel novo, `pp-ocr`, com conector próprio na VM e serviço `cloudflared` separado do Tubarão.
-  3. Criar uma aplicação Access (Service Auth) e um subdomínio exclusivo.
-  4. `local-client.ts` precisa enviar também `CF-Access-Client-Id` e `CF-Access-Client-Secret`. É uma pequena mudança, ainda não feita.
-  5. Na Vercel, **só em produção** e como `Sensitive`: `OCR_SERVICE_URL`, `OCR_SERVICE_TOKEN`, credenciais Access e `OCR_NEW_PATHS=on`.
+- **Já pronto no código:**
+  - `local-client.ts` envia `CF-Access-Client-Id` e `CF-Access-Client-Secret` (variáveis `OCR_ACCESS_CLIENT_ID` e `OCR_ACCESS_CLIENT_SECRET`) **só** ao host HTTPS exato de `OCR_SERVICE_URL`, recusa redirecionamento e mantém o token interno, o prazo e a validação da resposta.
+  - Sonda interna: `POST /api/jobs/tick?sonda=ocr` com o segredo do cron. Usa uma etiqueta fictícia (`api/_lib/ocr/probe-label.ts`) e devolve versão, tempos e acertos. Não toca banco, franquia, Gemini, avisos nem a fila.
+  - Unidade do conector dedicado: `ocr-service/deploy/pp-ocr-tunnel.service`.
+- **Provisionamento na Cloudflare.** Pode ser feito pelo proprietário no painel, ou por API com um token temporário de permissões mínimas:
+  - Account › Cloudflare Tunnel › Edit;
+  - Account › Access: Apps and Policies › Edit;
+  - Account › Access: Service Tokens › Edit;
+  - Account › Access: Organizations › Read;
+  - Zone › DNS › Edit somente em `portariaprime.com.br`;
+  - **sem filtro de IP que exclua a máquina que vai executar**, com validade curta.
+- **Ordem do provisionamento:**
+  1. Zero Trust › Access › Service Auth › criar o token de serviço `portariaprime-ocr-vercel`. Guardar Client ID e Secret, mostrados uma única vez.
+  2. Access › Applications › Self-hosted `ocr.portariaprime.com.br`:
+     - uma única política, **Service Auth**, incluindo só o token `portariaprime-ocr-vercel`;
+     - sem Allow público e sem Bypass;
+     - anotar a audiência (AUD).
+  3. Networks › Tunnels › criar o túnel `portariaprime-ocr` (cloudflared), com hostname público `ocr.portariaprime.com.br`:
+     - serviço `http://127.0.0.1:8765`;
+     - Origin › Access › "Protect with Access" com a AUD do passo 2;
+     - nenhuma outra rota.
+  4. Na VM:
+     - `/etc/pp-ocr/tunnel.env` (root, `600`) com `TUNNEL_TOKEN=` do túnel;
+     - instalar `pp-ocr-tunnel.service`;
+     - `sudo systemctl enable --now pp-ocr-tunnel`.
+     - Não tocar `cloudflared.service` nem `cloudflared-legacy.service`, que são do Tubarão.
+  5. Na Vercel, **só em produção**, como `Sensitive`:
+     - `OCR_SERVICE_URL=https://ocr.portariaprime.com.br`;
+     - `OCR_SERVICE_TOKEN` (o mesmo de `/etc/pp-ocr/token.env`);
+     - `OCR_ACCESS_CLIENT_ID` e `OCR_ACCESS_CLIENT_SECRET`;
+     - Preview fica sem nenhuma delas;
+     - `OCR_NEW_PATHS=on` só na ativação, seguida de novo deploy.
   6. Testar:
-     - requisição sem credenciais = 403 do Access;
-     - credenciais certas e token errado = 401 do serviço;
-     - leitura sintética = 200 com `rec_engine: onnxruntime`.
+     - requisição sem credenciais de serviço = bloqueio do Access (403 ou tela de login, **antes** do OCR);
+     - credencial de serviço válida sem `Authorization` = 401 do próprio serviço;
+     - sonda = `ok: true`, `rec_engine: onnxruntime`, acertos `true`.
 
 ## 5. Ativação da comparação silenciosa (só com a seção 4 concluída)
 
