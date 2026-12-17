@@ -8,6 +8,7 @@
  *   POST /api/totem/preregister  header X-Device-Secret  -> legado, somente clientes antigos
  *   POST /api/totem/kiosk-*      agente Android gerenciado (ver _kiosk.ts)
  *   POST /api/totem/gateway-*    gateway local do condomínio (ver _gateway.ts)
+ *   POST /api/totem/events-*     consumidores de eventos com credencial própria (ver _events.ts)
  *
  * O dispositivo guarda só a própria credencial (hash no banco, revogável pelo síndico).
  * Nenhum token de usuário, lista de moradores, telefone ou histórico é exposto.
@@ -19,6 +20,7 @@ import { env } from '../_lib/env.js';
 import { normalizeLabel, readLabel } from '../ocr/analyze-label.js';
 import { kiosk } from './_kiosk.js';
 import { gateway } from './_gateway.js';
+import { events } from './_events.js';
 
 const attempts = new Map<string, { n: number; at: number }>();
 function limit(key: string, max: number) {
@@ -39,6 +41,7 @@ export const POST = handler(async (request) => {
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   if (action?.startsWith('kiosk-')) return kiosk(action, request, ip);
   if (action?.startsWith('gateway-')) return gateway(action, request, limit, ip);
+  if (action?.startsWith('events-')) return events(action, request, limit);
   const svc = serviceClient();
 
   if (action === 'pair') {

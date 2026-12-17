@@ -1,0 +1,14 @@
+{
+ "gateway_id": "3f1c2b6e-0000-4000-8000-000000000001",
+ "public_key": "4cm3fk84KnnDXFrGIS0JskBUGpCEFe9/MkB8qCf7Ujw=",
+ "command": {
+  "id": "9a0e5d1c-0000-4000-8000-000000000002",
+  "device_id": "dev-1",
+  "action": "pulse_open",
+  "seq": 7,
+  "nonce": "abababababababababababababababab",
+  "expires_at": "2099-01-01T00:00:00.000Z",
+  "simulated": true,
+  "signature": "h5C6dBJs5ipt2paVwQkJ0k2gJ3x+62+wiClZjAHviMqXivjSkSsXxwjTanTyfq+CdiHTZ3WZXnt31FXfaKOgBg=="
+ }
+}

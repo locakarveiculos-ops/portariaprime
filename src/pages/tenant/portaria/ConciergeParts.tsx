@@ -327,6 +327,31 @@ const AP_STATUS: Record<string, [string, 'neutral' | 'warning' | 'success' | 'da
  * Pontos de acesso (portões, câmeras, interfones): só o cadastro e o estado REAL. Os botões de ação ficam visíveis e
  * desabilitados com o motivo, preparando a tela para P2 sem fingir que algo funciona.
  */
+const HOMOLOG: Record<string, [string, 'neutral' | 'warning' | 'success' | 'danger']> = {
+  simulated: ['Simulado', 'warning'], candidate: ['Pendente de testes', 'warning'], tested_lab: ['Compatível (bancada)', 'success'],
+  tested_field: ['Homologado', 'success'], partial: ['Compatível parcialmente', 'warning'], unsupported: ['Incompatível', 'danger'],
+};
+
+/** Câmeras/NVR informadas pelo gateway local: estado medido no condomínio e homologação real (nunca "compatível" sem teste). */
+function CameraInventory() {
+  const t = useTenant();
+  const [list, setList] = useState<any[] | null>(null);
+  useEffect(() => { rpc<any[]>('camera_inventory', { p_tenant: t.tenant.id }).then(setList).catch(() => setList([])); }, [t.tenant.id]);
+  if (!list || list.length === 0) return null;
+  return (
+    <Card className="space-y-2">
+      <p className="font-semibold flex items-center gap-2"><Camera className="w-5 h-5" aria-hidden /> Câmeras encontradas pelo gateway ({list.length})</p>
+      <ul className="divide-y divide-line text-sm" aria-label="Inventário de câmeras">{list.map((c) => (
+        <li key={c.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0"><span className="font-medium">{c.name}</span> <span className="text-muted">· {[c.vendor, c.model, c.firmware && `firmware ${c.firmware}`].filter(Boolean).join(' · ') || c.driver.toUpperCase()} · {c.gateway}</span></span>
+          <span className="flex gap-1"><Badge tone={c.state === 'online' ? 'success' : 'danger'}>{c.state === 'online' ? 'Respondendo' : 'Sem resposta'}</Badge>
+            <Badge tone={HOMOLOG[c.homologation]?.[1]}>{HOMOLOG[c.homologation]?.[0] || c.homologation}</Badge></span>
+        </li>))}</ul>
+      <p className="text-xs text-muted">Imagem ao vivo e gravação dependem da homologação do modelo. Usuário e senha das câmeras ficam só no gateway do condomínio.</p>
+    </Card>
+  );
+}
+
 export function AccessPointsTab() {
   const t = useTenant();
   const [list, setList] = useState<any[] | null>(null);
@@ -340,6 +365,7 @@ export function AccessPointsTab() {
   return (
     <div className="space-y-3">
       <Alert>Câmeras, interfones e portões ainda não são acionados pelo Portaria Prime. Aqui ficam cadastrados com o estado real de cada um.</Alert>
+      <CameraInventory />
       {canEdit && <Button variant="secondary" onClick={() => setEdit({ name: '', kind: 'portao_pedestre', location: '' })}>Cadastrar ponto de acesso</Button>}
       {error && <Alert tone="danger">{error}</Alert>}
       {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Nenhum ponto de acesso">{canEdit ? 'Cadastre portões, câmeras e interfones do condomínio.' : 'O síndico cadastra portões, câmeras e interfones.'}</Empty> : (

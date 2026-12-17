@@ -115,6 +115,8 @@ export const MODULE_HANDLERS: Record<string, Handler> = {
     const v = { id: crypto.randomUUID(), unit_id: a.p_unit, plate, model: a.p_model || null, color: a.p_color || null, owner_kind: 'morador' };
     vehicles.push(v); return { id: v.id, plate };
   },
+  camera_inventory: (a) => { tenant(a); staff(); return [{ id: 'cam-demo', name: 'Câmera da entrada (exemplo)', device_type: 'camera', driver: 'onvif', vendor: 'Fabricante fictício',
+    model: 'IPC-DEMO', firmware: '1.0', capabilities: ['stream'], state: 'online', homologation: 'candidate', gateway: 'Gateway da portaria (simulador)', gateway_status: 'online' }]; },
   vehicle_remove: (a) => { tenant(a); const i = vehicles.findIndex((v) => v.id === a.p_id && mine(v.unit_id)); if (i < 0) fail('Veículo não encontrado.'); vehicles.splice(i, 1); return null; },
   concierge_settings_get: (a) => { tenant(a); return cfg; },
   concierge_settings_save: (a) => { tenant(a); if (store.user.role !== 'admin') fail('Requer permissão de configurações.'); cfg = { ...cfg, ...(typeof a.p_cfg === 'string' ? JSON.parse(a.p_cfg) : a.p_cfg) }; return cfg; },
