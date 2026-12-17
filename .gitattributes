@@ -4,3 +4,6 @@
 *.tsx text eol=lf
 android/gradlew text eol=lf
 *.bat text eol=crlf
+ocr-service/deploy/* text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
