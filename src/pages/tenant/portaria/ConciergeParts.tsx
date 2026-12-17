@@ -19,14 +19,19 @@ export function useActiveUnits() {
  * Entrada sem convite (versão completa): busca o cadastro (visitante frequente, prestador ou entregador de Encomendas)
  * para não duplicar a pessoa; bloqueado não entra e a tentativa fica registrada. Não aciona portão.
  */
-export function EntryModal({ onClose, onDone, kind: startKind = 'visita' }: { onClose: () => void; onDone: (r: any) => void; kind?: string }) {
+export const CHANNEL: Record<string, string> = { interfone: 'Interfone', app: 'App do morador', whatsapp: 'WhatsApp', telefone: 'Telefone',
+  presencial: 'Morador na portaria', lista: 'Lista autorizada' };
+/** Placa no formato do banco (AAA1A23 ou AAA1234): só letras e números, maiúsculas. */
+export const normPlate = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+
+export function EntryModal({ onClose, onDone, kind: startKind = 'visita', unit: startUnit = '' }: { onClose: () => void; onDone: (r: any) => void; kind?: string; unit?: string }) {
   const t = useTenant();
   const units = useActiveUnits();
   const [q, setQ] = useState('');
   const [found, setFound] = useState<any[]>([]);
   const [couriers, setCouriers] = useState<any[]>([]);
   const [pick, setPick] = useState<any | null>(null);
-  const [f, setF] = useState({ unit: '', name: '', kind: startKind, doc: '', company: '', by: '', reason: '', notes: '', courier: '' });
+  const [f, setF] = useState({ unit: startUnit, name: '', kind: startKind, doc: '', company: '', by: '', reason: '', notes: '', courier: '', plate: '', channel: 'interfone' });
   const [key] = useState(newKey);
   const { busy, run } = useAction();
   useEffect(() => {
@@ -41,7 +46,8 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita' }: { on
   const chooseCourier = (c: any) => { setPick({ courier: true, full_name: c.full_name }); setF((x) => ({ ...x, name: c.full_name, kind: 'entrega', courier: c.id, company: c.carrier_default || '' })); };
   const call = (confirmDistinct: boolean) => rpc<any>('visitor_entry', { p_tenant: t.tenant.id, p_idempotency_key: key, p_unit: f.unit, p_name: f.name, p_kind: f.kind,
     p_authorized_by: f.by, p_reason: f.reason || null, p_profile: pick && !pick.courier ? pick.id : null, p_document_last4: f.doc || null,
-    p_company: f.company || null, p_notes: f.notes || null, p_courier: f.courier || null, p_confirm_distinct: confirmDistinct });
+    p_company: f.company || null, p_notes: f.notes || null, p_courier: f.courier || null, p_confirm_distinct: confirmDistinct,
+    p_vehicle_plate: f.plate || null, p_channel: f.channel });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -81,7 +87,13 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita' }: { on
             <Field label="Documento (4 últimos)"><Input value={f.doc} onChange={(e) => setF({ ...f, doc: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(-4) })} maxLength={4} inputMode="numeric" /></Field>
             <Field label="Empresa (opcional)"><Input value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} maxLength={80} /></Field>
           </div>
-          <Field label="Quem autorizou" hint="Ex.: morador pelo interfone, síndico."><Input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} minLength={2} required /></Field>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Quem autorizou" hint="Ex.: Marina (moradora), síndico."><Input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} minLength={2} required /></Field>
+            <Field label="Como autorizou"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>
+              {Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+          </div>
+          <Field label="Placa do veículo (opcional)" hint="AAA1A23 ou AAA1234">
+            <Input value={f.plate} onChange={(e) => setF({ ...f, plate: normPlate(e.target.value) })} maxLength={8} autoComplete="off" /></Field>
           <Field label="Observação (opcional)"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={300} /></Field>
           <Button type="submit" loading={busy} className="w-full">Registrar entrada</Button>
           <p className="text-xs text-muted">Registrar a entrada não abre portão nem fechadura.</p>
@@ -201,31 +213,103 @@ const TL: Record<string, [string, 'neutral' | 'success' | 'warning' | 'danger' |
 };
 
 /** Histórico de acessos: encomendas, visitas e ocorrências do condomínio em ordem, por período e unidade. */
+/** CSV para planilha (separador ";", BOM UTF-8). Célula que começa com = + - @ vira texto (evita fórmula injetada). */
+export function toCsv(rows: any[], tz: string) {
+  const cell = (v: unknown) => { let x = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`; return `"${x.replace(/"/g, '""')}"`; };
+  const head = ['Data e hora', 'Tipo', 'Unidade', 'Título', 'Detalhe', 'Registrado por'];
+  return '\ufeff' + [head, ...rows.map((e) => [dateTime(e.at, tz), TL[e.type]?.[0] || e.type, e.unit, e.title, e.detail, e.by])]
+    .map((r) => r.map(cell).join(';')).join('\r\n');
+}
+function downloadCsv(rows: any[], tz: string, name: string) {
+  const url = URL.createObjectURL(new Blob([toCsv(rows, tz)], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Lista restrita (quem aprova cadastros): ver bloqueados, liberar, e bloquear um cadastro encontrado na busca.
+ * Motivo obrigatório; tudo auditado no banco. A entrada de bloqueado fica registrada como negada.
+ */
+export function BlockedTab() {
+  const t = useTenant();
+  const [list, setList] = useState<any[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<any[]>([]);
+  const [target, setTarget] = useState<{ id: string; name: string; blocked: boolean } | null>(null);
+  const [reason, setReason] = useState('');
+  const { busy, run } = useAction();
+  const load = useCallback(() => rpc<any[]>('visitor_blocked_list', { p_tenant: t.tenant.id }).then((l) => { setList(l); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setFound([]); return; }
+    const id = setTimeout(() => rpc<any[]>('visitor_profile_search', { p_tenant: t.tenant.id, p_query: q }).then(setFound).catch(() => setFound([])), 250);
+    return () => clearTimeout(id);
+  }, [q, t.tenant.id]);
+  return (
+    <div className="space-y-3">
+      <label className="relative block">
+        <span className="sr-only">Buscar cadastro para bloquear</span>
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+        <Input className="pl-9" placeholder="Buscar cadastro de visitante para bloquear" value={q} onChange={(e) => setQ(e.target.value)} />
+      </label>
+      {found.filter((p) => !p.blocked).length > 0 && (
+        <ul className="rounded-xl border border-line divide-y divide-line text-sm">{found.filter((p) => !p.blocked).map((p) => (
+          <li key={p.id} className="px-3 py-2 flex items-center justify-between gap-2"><span>{p.full_name} <span className="text-muted">· {KIND[p.kind]}{p.company ? ` · ${p.company}` : ''}</span></span>
+            <Button variant="secondary" onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: true }); setReason(''); }}>Bloquear</Button></li>))}</ul>
+      )}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Ninguém bloqueado" /> : (
+        <ul className="divide-y divide-line text-sm" aria-label="Pessoas bloqueadas">{list.map((p) => (
+          <li key={p.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0"><p className="font-medium">{p.full_name} <Badge tone="danger">Bloqueado</Badge></p>
+              <p className="text-xs text-muted">{p.blocked_reason}{p.blocked_at ? ` · ${dateTime(p.blocked_at, t.tenant.timezone)}` : ''}{p.blocked_by_name ? ` · por ${p.blocked_by_name}` : ''}</p></div>
+            <Button variant="ghost" onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: false }); setReason(''); }}>Liberar</Button>
+          </li>))}</ul>
+      ))}
+      {target && (
+        <Modal title={target.blocked ? `Bloquear ${target.name}` : `Liberar ${target.name}`} onClose={() => setTarget(null)}>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+            await rpc('visitor_profile_block', { p_tenant: t.tenant.id, p_profile: target.id, p_blocked: target.blocked, p_reason: reason });
+            setTarget(null); setQ(''); await load(); }, target.blocked ? 'Cadastro bloqueado.' : 'Cadastro liberado.'); }}>
+            <Field label="Motivo" hint="Obrigatório (mín. 5 caracteres). Fica registrado na auditoria."><Input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} required /></Field>
+            {target.blocked && <p className="text-xs text-muted">A portaria não registra entrada desta pessoa: a tentativa fica como negada no histórico. O morador não vê o motivo.</p>}
+            <Button type="submit" loading={busy} className="w-full">{target.blocked ? 'Bloquear' : 'Liberar'}</Button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 export function HistoryTab() {
   const t = useTenant();
   const units = useActiveUnits();
   const day = (d: Date) => d.toISOString().slice(0, 10);
-  const [f, setF] = useState({ unit: '', from: day(new Date(Date.now() - 7 * 86400_000)), to: day(new Date()) });
+  const [f, setF] = useState({ unit: '', from: day(new Date(Date.now() - 7 * 86400_000)), to: day(new Date()), type: '' });
   const [list, setList] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => rpc<any[]>('portaria_timeline', { p_tenant: t.tenant.id, p_unit: f.unit || null,
-    p_from: new Date(`${f.from}T00:00:00`).toISOString(), p_to: new Date(`${f.to}T23:59:59`).toISOString(), p_limit: 300 })
+    p_from: new Date(`${f.from}T00:00:00`).toISOString(), p_to: new Date(`${f.to}T23:59:59`).toISOString(), p_limit: 1000,
+    p_types: f.type ? [f.type] : null })
     .then((l) => { setList(l); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id, f]);
   useEffect(() => { void load(); }, [load]);
   return (
     <div className="space-y-3">
-      <div className="grid sm:grid-cols-3 gap-2">
+      <div className="grid sm:grid-cols-4 gap-2">
+        <Field label="Tipo"><Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
+          <option value="">Todos</option>{Object.entries(TL).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Field label="Unidade"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           <option value="">Todas</option>{(units || []).map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
         <Field label="De"><Input type="date" value={f.from} max={f.to} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
         <Field label="Até"><Input type="date" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
+      {!!list?.length && <Button variant="secondary" onClick={() => downloadCsv(list, t.tenant.timezone, `historico-portaria-${f.from}-a-${f.to}.csv`)}>Exportar CSV ({list.length})</Button>}
       {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Nada no período" /> : (
         <ol className="divide-y divide-line" aria-label="Histórico de acessos">{list.map((e, i) => (
           <li key={`${e.type}${e.id}${i}`} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="min-w-0"><p className="font-medium"><Badge tone={TL[e.type]?.[1]}>{TL[e.type]?.[0] || e.type}</Badge> {e.title}</p>
-              <p className="text-xs text-muted">{dateTime(e.at, t.tenant.timezone)}{e.unit ? ` · ${e.unit}` : ''}{e.detail ? ` · ${e.detail}` : ''}{e.parcels ? ` · ${e.parcels} encomenda(s)` : ''}</p></div>
+              <p className="text-xs text-muted">{dateTime(e.at, t.tenant.timezone)}{e.unit ? ` · ${e.unit}` : ''}{e.detail ? ` · ${e.detail}` : ''}{e.parcels ? ` · ${e.parcels} encomenda(s)` : ''}{e.by ? ` · por ${e.by}` : ''}</p></div>
           </li>))}</ol>
       ))}
     </div>
@@ -312,6 +396,10 @@ export function ConciergeSettingsCard() {
           <Field label="Validade padrão (horas)"><Input type="number" min={1} max={720} value={cfg.pass_default_hours} onChange={n('pass_default_hours', 1, 720)} /></Field>
           <Field label="Validade máxima (dias)"><Input type="number" min={1} max={30} value={cfg.pass_max_days} onChange={n('pass_max_days', 1, 30)} /></Field>
           <Field label="Entradas por convite (máx.)"><Input type="number" min={1} max={20} value={cfg.pass_max_uses} onChange={n('pass_max_uses', 1, 20)} /></Field>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Permanência máxima (horas)" hint="Acima disso a visita aparece como excedida na Central."><Input type="number" min={1} max={72} value={cfg.max_stay_hours ?? 12} onChange={n('max_stay_hours', 1, 72)} /></Field>
+          <Field label="Guardar dados de visitantes (dias)" hint="Depois disso nomes e placas são anonimizados (LGPD). Bloqueios ficam."><Input type="number" min={30} max={1825} value={cfg.retention_days ?? 365} onChange={n('retention_days', 30, 1825)} /></Field>
         </div>
         {([['residents_can_invite', 'Moradores podem criar convites'], ['require_document', 'Exigir os 4 últimos dígitos do documento'],
           ['notify_resident_on_arrival', 'Avisar o morador quando a visita entrar']] as const).map(([k, l]) => (

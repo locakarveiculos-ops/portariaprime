@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Building2, ChevronRight, HelpCircle, LogOut, Palette, Plus, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { Bell, BellOff, Building2, Car, ChevronRight, HelpCircle, LogOut, Palette, Plus, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { normPlate } from '../tenant/portaria/ConciergeParts';
 import { AppearancePanel } from '../../components/Appearance';
 import { supabase } from '../../lib/supabase';
 import { rpc } from '../../lib/api';
@@ -146,6 +147,12 @@ export function ContaPage() {
         </div>
       </Section>
 
+      {t.hasModule('garage') && p.units.length > 0 && (
+        <Section id="veiculos" icon={Car} title="Meus veículos">
+          <VehiclesEditor units={p.units} />
+        </Section>
+      )}
+
       <Section id="aparencia" icon={Palette} title="Aparência">
         <AppearancePanel />
       </Section>
@@ -256,5 +263,40 @@ function InstallSection() {
     <Section id="instalar" icon={Smartphone} title="Instalar aplicativo">
       <InstallApp title="Aplicativo do condomínio" intro="Instale para abrir direto da tela inicial, com a marca do condomínio." />
     </Section>
+  );
+}
+
+/** Veículos da unidade (módulo Garagem): a portaria vê a placa na busca e no resumo da unidade. Até 6 por unidade. */
+function VehiclesEditor({ units }: { units: { id: string; block: string | null; label: string }[] }) {
+  const t = useTenant();
+  const [list, setList] = useState<{ id: string; unit_id: string; plate: string; model: string | null; color: string | null }[] | null>(null);
+  const [f, setF] = useState({ unit: units[0]?.id || '', plate: '', model: '', color: '' });
+  const { busy, run } = useAction();
+  const load = useCallback(async () => {
+    const all = await Promise.all(units.map((u) => rpc<any[]>('vehicle_list', { p_tenant: t.tenant.id, p_unit: u.id }).catch(() => [])));
+    setList(all.flat());
+  }, [units, t.tenant.id]);
+  useEffect(() => { void load(); }, [load]);
+  if (!list) return <Spinner />;
+  return (
+    <div className="space-y-3">
+      {list.length === 0 ? <p className="text-sm text-muted">Nenhum veículo cadastrado.</p> : (
+        <ul className="divide-y divide-line text-sm">{list.map((v) => (
+          <li key={v.id} className="py-2 flex items-center justify-between gap-2"><span><strong>{v.plate}</strong>{[v.model, v.color].filter(Boolean).length ? ` · ${[v.model, v.color].filter(Boolean).join(' ')}` : ''}</span>
+            <Button variant="ghost" aria-label={`Remover veículo ${v.plate}`} disabled={busy}
+              onClick={() => { if (confirm(`Remover o veículo ${v.plate}?`)) void run(async () => { await rpc('vehicle_remove', { p_tenant: t.tenant.id, p_id: v.id }); await load(); }, 'Veículo removido.'); }}>
+              <Trash2 className="w-4 h-4" /></Button></li>))}</ul>
+      )}
+      <form className="grid sm:grid-cols-4 gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+        await rpc('vehicle_save', { p_tenant: t.tenant.id, p_id: null, p_unit: f.unit, p_plate: f.plate, p_model: f.model || null, p_color: f.color || null });
+        setF({ ...f, plate: '', model: '', color: '' }); await load(); }, 'Veículo cadastrado.'); }}>
+        {units.length > 1 && <Field label="Unidade"><select className="w-full min-h-11 rounded-xl border border-line bg-surface px-3 text-sm" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+          {units.map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</select></Field>}
+        <Field label="Placa" hint="AAA1A23 ou AAA1234"><Input value={f.plate} onChange={(e) => setF({ ...f, plate: normPlate(e.target.value) })} maxLength={8} required autoComplete="off" /></Field>
+        <Field label="Modelo"><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} maxLength={60} /></Field>
+        <Field label="Cor"><Input value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} maxLength={30} /></Field>
+        <Button type="submit" loading={busy}>Adicionar</Button>
+      </form>
+    </div>
   );
 }

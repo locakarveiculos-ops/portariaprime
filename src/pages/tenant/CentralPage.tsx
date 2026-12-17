@@ -5,10 +5,11 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Spinner } from '../../components/ui';
+import { LiveBoard } from './portaria/LiveBoard';
 
 interface Overview {
   parcels: { waiting: number; received_today: number; picked_today: number };
-  visitors: { expected_today: number; inside: number } | null;
+  visitors: { expected_today: number; inside: number; overstay?: number } | null;
   gateways: { id: string; name: string; kind: string; status: string; last_seen_at: string | null; devices: number }[];
   modules: { visitors: boolean; cctv: boolean; access_control: boolean };
 }
@@ -32,7 +33,8 @@ export function CentralPage() {
   const go = (a: string) => navigate(`/c/${t.tenant.slug}/${a}`);
   return (
     <div className="space-y-4 max-w-5xl">
-      <div><h1 className="text-2xl font-semibold">Central da portaria</h1><p className="text-sm text-muted">Encomendas, visitantes e dispositivos do condomínio em um só lugar.</p></div>
+      <div><h1 className="text-2xl font-semibold">Central da portaria</h1><p className="text-sm text-muted">Turno, quem está dentro, quem é esperado, ocorrências, encomendas e dispositivos em um só lugar.</p></div>
+      <LiveBoard />
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {!ov && !error ? <Spinner /> : ov && (
         <div className="grid gap-3 sm:grid-cols-2" data-tour="central-cards">
@@ -46,7 +48,7 @@ export function CentralPage() {
             <p className="font-semibold flex items-center gap-2"><Users className="w-5 h-5" aria-hidden /> Visitantes</p>
             {ov.visitors ? <>
               <p className="text-3xl font-semibold">{ov.visitors.inside}<span className="text-sm font-normal text-muted"> no condomínio agora</span></p>
-              <p className="text-sm text-muted">{ov.visitors.expected_today} convite(s) válido(s) nas próximas 12 h.</p>
+              <p className="text-sm text-muted">{ov.visitors.expected_today} convite(s) válido(s) nas próximas 12 h.{ov.visitors.overstay ? ` ${ov.visitors.overstay} além do tempo de permanência.` : ''}</p>
               <Button variant="secondary" onClick={() => go('visitantes')}>Abrir visitantes</Button>
             </> : <p className="text-sm text-muted"><Badge>Sem licença</Badge> O módulo Visitantes não está contratado.</p>}
           </Card>

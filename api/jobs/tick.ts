@@ -123,6 +123,11 @@ async function run(request: Request) {
   report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
   const { data: bh, error: bhe } = await svc.rpc('batch_housekeeping');
   report.batch_housekeeping = bhe ? { error: bhe.message } : bh;
+  // Portaria V3: retenção LGPD de visitantes (prazo por condomínio), 1x por dia. Bloqueados e ocorrências ficam.
+  if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() === 17) {
+    const { data: cr, error: cre } = await svc.rpc('concierge_retention', { p_limit: 5000 });
+    report.concierge_retention = cre ? { error: cre.message } : cr;
+  }
 
   // Dispositivos gerenciados: retenção (eventos 180 dias, tokens vencidos, senhas Wi-Fi não entregues).
   const { data: mdm, error: me } = await svc.rpc('mdm_retention');

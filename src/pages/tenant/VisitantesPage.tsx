@@ -8,11 +8,13 @@ import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner
 import { QRCodeDisplay } from '../../components/VisualCodes';
 import { QrCodeScanner } from '../../components/QrCodeScanner';
 import { query } from '../../lib/router';
-import { AccessPointsTab, EntryModal, HistoryTab, IncidentsTab, LinkParcelsModal } from './portaria/ConciergeParts';
+import { AccessPointsTab, BlockedTab, EntryModal, HistoryTab, IncidentsTab, LinkParcelsModal, normPlate } from './portaria/ConciergeParts';
 
-interface Pass { id: string; unit_id: string; unit: string; visitor_name: string; kind: string; notes: string | null; valid_from: string; valid_until: string; uses: number; max_uses: number; status: string }
-interface Visit { id: string; unit: string; visitor_name: string; kind: string; method: string; checked_in_at: string; checked_out_at: string | null; authorized_by_name: string | null }
-type Tab = 'agora' | 'convites' | 'ocorrencias' | 'historico' | 'acessos';
+interface Pass { id: string; unit_id: string; unit: string; visitor_name: string; kind: string; notes: string | null; valid_from: string; valid_until: string; uses: number; max_uses: number; status: string;
+  window?: string | null; vehicle_plate?: string | null }
+interface Visit { id: string; unit: string; visitor_name: string; kind: string; method: string; checked_in_at: string; checked_out_at: string | null; authorized_by_name: string | null;
+  vehicle_plate?: string | null; overstay?: boolean; checked_in_by_name?: string | null }
+type Tab = 'agora' | 'convites' | 'ocorrencias' | 'historico' | 'acessos' | 'bloqueios';
 
 const KIND: Record<string, string> = { visita: 'Visita', prestador: 'Prestador de serviço', entrega: 'Entrega', outro: 'Outro' };
 const STATUS: Record<string, [string, 'success' | 'neutral' | 'warning' | 'danger']> = {
@@ -32,9 +34,11 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
   const [invite, setInvite] = useState(false);
   const [shown, setShown] = useState<{ qr: string; name: string; until: string } | null>(null);
   const [checkin, setCheckin] = useState<'qr' | null>(null);
-  const [entry, setEntry] = useState<string | null>(null);
+  // ?entrada=<unidade> (vindo da Central): abre a entrada já com a unidade escolhida.
+  const [entryUnit] = useState(() => query('entrada') || '');
+  const [entry, setEntry] = useState<string | null>(() => (query('entrada') ? 'visita' : null));
   const [linking, setLinking] = useState<Visit | null>(null);
-  const [tab, setTab] = useState<Tab>(() => (['convites', 'ocorrencias', 'historico', 'acessos'].includes(query('aba') || '') ? query('aba') as Tab : 'agora'));
+  const [tab, setTab] = useState<Tab>(() => (['convites', 'ocorrencias', 'historico', 'acessos', 'bloqueios'].includes(query('aba') || '') ? query('aba') as Tab : 'agora'));
   const { busy, run } = useAction();
   const load = useCallback(() => rpc<{ passes: Pass[]; visits: Visit[] }>('visitor_list', { p_tenant: t.tenant.id })
     .then((r) => { setData(r); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
@@ -61,7 +65,8 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
       {staff && (
         <div role="tablist" aria-label="Seções da portaria" className="flex gap-1 border-b border-line overflow-x-auto">
           {([['agora', 'Agora'], ['convites', 'Convites'], ...(t.hasModule('incident') ? [['ocorrencias', 'Ocorrências']] : []),
-            ...(t.hasModule('concierge') ? [['historico', 'Histórico'], ['acessos', 'Portões e câmeras']] : [])] as [Tab, string][]).map(([id, label]) => (
+            ...(t.hasModule('concierge') ? [['historico', 'Histórico'], ['acessos', 'Portões e câmeras']] : []),
+            ...(t.can('approve') ? [['bloqueios', 'Bloqueios']] : [])] as [Tab, string][]).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
               className={`min-h-11 px-4 -mb-px border-b-2 text-sm font-medium whitespace-nowrap ${tab === id ? 'border-primary text-text' : 'border-transparent text-muted hover:text-text'}`}>{label}</button>
           ))}
@@ -70,6 +75,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
       {staff && tab === 'ocorrencias' && <IncidentsTab />}
       {staff && tab === 'historico' && <HistoryTab />}
       {staff && tab === 'acessos' && <AccessPointsTab />}
+      {staff && tab === 'bloqueios' && t.can('approve') && <BlockedTab />}
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {(!staff || tab === 'agora' || tab === 'convites') && (!data && !error ? <Spinner /> : data && (
         <>
@@ -79,8 +85,9 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
               {open.length === 0 ? <p className="text-sm text-muted">Nenhum visitante com entrada em aberto.</p> : (
                 <ul className="divide-y divide-line">{open.map((v) => (
                   <li key={v.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <div className="min-w-0"><p className="font-medium">{v.visitor_name} <span className="text-muted font-normal">· {v.unit}</span></p>
-                      <p className="text-xs text-muted">{KIND[v.kind]} · entrou {dateTime(v.checked_in_at, t.tenant.timezone)} · {v.method === 'qr' ? 'por convite' : `autorizado por ${v.authorized_by_name}`}</p></div>
+                    <div className="min-w-0"><p className="font-medium">{v.visitor_name} <span className="text-muted font-normal">· {v.unit}</span> {v.overstay && <Badge tone="danger">Permanência excedida</Badge>}</p>
+                      <p className="text-xs text-muted">{KIND[v.kind]} · entrou {dateTime(v.checked_in_at, t.tenant.timezone)} · {v.method === 'qr' ? 'por convite' : `autorizado por ${v.authorized_by_name}`}
+                        {v.vehicle_plate ? ` · placa ${v.vehicle_plate}` : ''}{v.checked_in_by_name ? ` · registrado por ${v.checked_in_by_name}` : ''}</p></div>
                     <span className="flex flex-wrap gap-2">
                       {v.kind === 'entrega' && <Button variant="ghost" onClick={() => setLinking(v)}><PackageCheck className="w-4 h-4" aria-hidden /> Encomendas</Button>}
                       <Button variant="secondary" onClick={() => out(v)} disabled={busy}><LogOut className="w-4 h-4" aria-hidden /> Registrar saída</Button>
@@ -95,7 +102,8 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
               <ul className="divide-y divide-line">{data.passes.map((p) => (
                 <li key={p.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                   <div className="min-w-0"><p className="font-medium">{p.visitor_name} <span className="text-muted font-normal">· {p.unit}</span></p>
-                    <p className="text-xs text-muted">{KIND[p.kind]} · {dateTime(p.valid_from, t.tenant.timezone)} até {dateTime(p.valid_until, t.tenant.timezone)} · {p.uses}/{p.max_uses} uso(s){p.notes ? ` · ${p.notes}` : ''}</p></div>
+                    <p className="text-xs text-muted">{KIND[p.kind]} · {dateTime(p.valid_from, t.tenant.timezone)} até {dateTime(p.valid_until, t.tenant.timezone)} · {p.uses}/{p.max_uses} uso(s)
+                      {p.window ? ` · ${p.window}` : ''}{p.vehicle_plate ? ` · placa ${p.vehicle_plate}` : ''}{p.notes ? ` · ${p.notes}` : ''}</p></div>
                   <div className="flex items-center gap-2"><Badge tone={STATUS[p.status]?.[1]}>{STATUS[p.status]?.[0] || p.status}</Badge>
                     {p.status === 'active' && <Button variant="ghost" onClick={() => revoke(p)} aria-label={`Cancelar convite de ${p.visitor_name}`}><X className="w-4 h-4" /></Button>}</div>
                 </li>))}</ul>
@@ -122,7 +130,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
         </Modal>
       )}
       {checkin && <CheckinModal mode={checkin} units={units} onClose={() => setCheckin(null)} onDone={() => { setCheckin(null); void load(); }} />}
-      {entry && <EntryModal kind={entry} onClose={() => setEntry(null)} onDone={(r) => { setEntry(null); void load(); if (entry === 'entrega' && !r.denied) setLinking({ id: r.id, visitor_name: r.visitor_name } as Visit); }} />}
+      {entry && <EntryModal kind={entry} unit={entryUnit} onClose={() => setEntry(null)} onDone={(r) => { setEntry(null); void load(); if (entry === 'entrega' && !r.denied) setLinking({ id: r.id, visitor_name: r.visitor_name } as Visit); }} />}
       {linking && <LinkParcelsModal visit={linking} onClose={() => setLinking(null)} />}
     </div>
   );
@@ -144,7 +152,8 @@ function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onCl
   const t = useTenant();
   const units = useUnits(given);
   const now = new Date();
-  const [f, setF] = useState({ unit: '', name: '', kind: 'visita', from: local(now), until: local(new Date(now.getTime() + 24 * 3600_000)), uses: 1, doc: '', notes: '' });
+  const [f, setF] = useState({ unit: '', name: '', kind: 'visita', from: local(now), until: local(new Date(now.getTime() + 24 * 3600_000)), uses: 1, doc: '', notes: '',
+    days: [] as number[], tFrom: '', tUntil: '', plate: '' });
   const { busy, run } = useAction();
   useEffect(() => { if (units?.length === 1 && !f.unit) setF((x) => ({ ...x, unit: units[0].id })); }, [units, f.unit]);
   const save = (e: React.FormEvent) => {
@@ -152,7 +161,8 @@ function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onCl
     void run(async () => {
       const r = await rpc<any>('visitor_pass_create', { p_tenant: t.tenant.id, p_unit: f.unit, p_name: f.name, p_kind: f.kind,
         p_valid_from: new Date(f.from).toISOString(), p_valid_until: new Date(f.until).toISOString(), p_max_uses: f.uses,
-        p_document_last4: f.doc || null, p_notes: f.notes || null });
+        p_document_last4: f.doc || null, p_notes: f.notes || null, p_weekdays: f.days.length ? f.days : null,
+        p_time_from: f.tFrom || null, p_time_until: f.tUntil || null, p_vehicle_plate: f.plate || null });
       onCreated({ qr: r.qr, name: f.name, until: r.valid_until });
     });
   };
@@ -169,6 +179,20 @@ function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onCl
             <Field label="Vale até" hint="Máximo de 30 dias."><Input type="datetime-local" value={f.until} min={f.from} onChange={(e) => setF({ ...f, until: e.target.value })} required /></Field>
           </div>
           <Field label="Quantas entradas" hint="1 = uso único."><Input type="number" min={1} max={20} value={f.uses} onChange={(e) => setF({ ...f, uses: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })} /></Field>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Dias permitidos (opcional)</legend>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Dias da semana">
+              {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d, i) => (
+                <button key={d} type="button" aria-pressed={f.days.includes(i)} onClick={() => setF({ ...f, days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort() })}
+                  className={`min-h-11 min-w-11 px-2 rounded-lg border text-sm ${f.days.includes(i) ? 'border-primary bg-primary text-primary-fg' : 'border-line bg-surface'}`}>{d}</button>))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Das (opcional)"><Input type="time" value={f.tFrom} onChange={(e) => setF({ ...f, tFrom: e.target.value })} /></Field>
+              <Field label="Até"><Input type="time" value={f.tUntil} onChange={(e) => setF({ ...f, tUntil: e.target.value })} required={!!f.tFrom} /></Field>
+            </div>
+            <p className="text-xs text-muted">Para diarista ou prestador recorrente: o convite só vale nesses dias e horários (horário do condomínio).</p>
+          </fieldset>
+          <Field label="Placa do veículo (opcional)" hint="AAA1A23 ou AAA1234"><Input value={f.plate} onChange={(e) => setF({ ...f, plate: normPlate(e.target.value) })} maxLength={8} autoComplete="off" /></Field>
           <Field label="Documento (só os 4 últimos dígitos, opcional)" hint="Guardamos o mínimo necessário."><Input value={f.doc} onChange={(e) => setF({ ...f, doc: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(-4) })} inputMode="numeric" maxLength={4} /></Field>
           <Field label="Observação (opcional)"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={300} placeholder="Ex.: técnico da internet" /></Field>
           <Button type="submit" loading={busy} className="w-full">Gerar convite</Button>
