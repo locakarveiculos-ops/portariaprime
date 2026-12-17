@@ -39,7 +39,7 @@ export async function runShadow(rpcClient: Pick<SupabaseClient, 'rpc'>, download
           decision: r.decision.decision, klass: r.decision.klass, unit_id: r.decision.unitId, bulk: r.decision.bulkEligible,
           would_call_gemini: r.decision.klass === 'B' && r.decision.decision !== 'suggest',
           fields: { recipient: !!r.label.recipientName, complement: !!r.label.complement, tracking: !!r.label.trackingCode },
-          local_error: r.localError, timings: r.timings, version: r.version?.rec ?? null } });
+          local_error: r.localError, timings: r.timings, version: r.version ? `${r.version.rec}@${(r.version as any).rec_engine || 'paddle'}` : null } });
         out.done++;
       } catch (e: any) {
         if (e?.code === 'SHADOW_DENIED') throw e;

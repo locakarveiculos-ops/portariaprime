@@ -65,6 +65,7 @@ async function setup(slug, doc) {
     people.push({ name, block: String(1 + (i % 9)), unit: String(100 + i), unitId: await add(name, String(1 + (i % 9)), String(100 + i)) });
   }
   await add('Ana Martins', '12B', '23'); await add('Carlos Souza', '23', '12B');
+  await db.rpc(owner, 'platform_ocr_pilot_set', { p_tenant: A, p_reason: 'Piloto único do ensaio' });
   const on = (cfg) => db.rpc(owner, 'platform_ocr_policy_set', { p_tenant: A, p_cfg: JSON.stringify(cfg), p_reason: 'Ensaio local do lote de 40' });
   return { db, A, por, people, on };
 }
@@ -92,7 +93,7 @@ const effects = async (db, A) => ({
 test('híbrido: 40 = 37 prontos + 3 pendências; retomada entre invocações; confirmação coletiva → 37 únicas', async () => {
   const { db, A, por, people, on } = await setup('b40-h', '11444777000161');
   try {
-    await on({ mode: 'hybrid' });
+    await on({ mode: 'hybrid', hybrid_batch: true });
     const files = new Map();
     const specs = [...people.map((p) => ({ name: p.name, comp: `Bloco ${p.block} Apto ${p.unit}`, unitId: p.unitId })),
       { name: null, comp: '23 12B', problem: 'sem nome, duas orientações' }, { name: 'Ana Martins', comp: '23 12B', problem: 'duas orientações válidas' },

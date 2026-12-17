@@ -33,9 +33,15 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-SERVICE_VERSION = "pp-ocr-service/1.0.0"
+SERVICE_VERSION = "pp-ocr-service/1.1.0"
 DET_MODEL = os.environ.get("OCR_DET_MODEL", "PP-OCRv5_mobile_det")
 REC_MODEL = os.environ.get("OCR_REC_MODEL", "latin_PP-OCRv5_mobile_rec")  # latino: inclui português (acentos, ç)
+# Variante B (homologada na Oracle ARM64 em 17/12/2026): reconhecedor no ONNX Runtime com os pesos ONNX OFICIAIS
+# (latin_PP-OCRv5_mobile_rec_onnx), mesma detecção/orientação e mesmo lote de 16. Texto idêntico ao Paddle em 453/453 linhas.
+REC_ENGINE = os.environ.get("OCR_REC_ENGINE", "paddle")
+REC_ONNX_DIR = os.environ.get("OCR_REC_ONNX_DIR", "")
+if REC_ENGINE not in ("paddle", "onnxruntime") or (REC_ENGINE == "onnxruntime" and not REC_ONNX_DIR):
+    raise SystemExit("OCR_REC_ENGINE inválido ou OCR_REC_ONNX_DIR ausente.")
 TEXTLINE_MODEL = "PP-LCNet_x0_25_textline_ori"                              # linha de cabeça para baixo (etiqueta invertida)
 
 HOST = os.environ.get("OCR_HOST", "127.0.0.1")
@@ -93,6 +99,13 @@ def verify_models() -> tuple[bool, str]:
     changed = [k for k, v in expected.items() if current.get(k) not in (None, v)]
     if missing or changed:
         return False, f"pesos divergentes: {len(missing)} ausentes, {len(changed)} alterados"
+    if REC_ENGINE == "onnxruntime":   # variante B: o arquivo ONNX oficial também precisa bater com o lock
+        want = (lock.get("onnx") or {}).get(f"{REC_MODEL}_onnx/inference.onnx")
+        f = Path(REC_ONNX_DIR) / "inference.onnx"
+        got = hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None
+        if not want or got != want:
+            return False, "pesos ONNX ausentes ou divergentes do lock"
+        return True, f"{len(expected) + 1} arquivos conferidos (reconhecedor ONNX)"
     return True, f"{len(expected)} arquivos conferidos"
 
 
@@ -111,7 +124,11 @@ class LabelPipeline:
         self.det = TextDetection(model_name=DET_MODEL, device="cpu", enable_mkldnn=det_mkldnn, cpu_threads=CPU_THREADS,
                                  limit_side_len=DET_SIDE, limit_type="max")
         self.ori = TextLineOrientationClassification(model_name=TEXTLINE_MODEL, device="cpu", enable_mkldnn=rec_mkldnn, cpu_threads=CPU_THREADS)
-        self.rec = TextRecognition(model_name=REC_MODEL, device="cpu", enable_mkldnn=rec_mkldnn, cpu_threads=CPU_THREADS)
+        if REC_ENGINE == "onnxruntime":
+            self.rec = TextRecognition(model_name=REC_MODEL, model_dir=REC_ONNX_DIR, device="cpu", engine="onnxruntime",
+                                       engine_config={"intra_op_num_threads": CPU_THREADS, "inter_op_num_threads": 1})
+        else:
+            self.rec = TextRecognition(model_name=REC_MODEL, device="cpu", enable_mkldnn=rec_mkldnn, cpu_threads=CPU_THREADS)
 
     @staticmethod
     def crop(img: np.ndarray, poly: np.ndarray) -> np.ndarray:
@@ -410,7 +427,7 @@ def handle_read(body: bytes, mime: str, deadline: float, allow_second: bool) -> 
                     **({"alt": {"text": r["alt"]["text"][:200], "score": round(r["alt"]["score"], 4), "source": r["alt"]["source"]}} if r.get("alt") else {})}
                    for r, b in zip(regions, boxes)][:300]
     return {
-        "version": {"service": SERVICE_VERSION, "det": DET_MODEL, "rec": REC_MODEL, "paddleocr": paddle_version()},
+        "version": {"service": SERVICE_VERSION, "det": DET_MODEL, "rec": REC_MODEL, "rec_engine": REC_ENGINE, "paddleocr": paddle_version()},
         "image": {"width": W, "height": H},
         "regions": out_regions,
         "barcodes": barcodes,

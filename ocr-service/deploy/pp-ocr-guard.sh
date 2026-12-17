@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Protetor independente da inferência (roda como root pelo timer pp-ocr-guard, a cada minuto). Só LÊ o estado do host e do
+# Tubarão e, se algo sair do limite, PARA SOMENTE o pp-ocr-b e grava /etc/pp-ocr/protection-stop (o serviço não religa
+# sozinho: o arquivo bloqueia a partida até uma reativação deliberada). Nunca toca PM2, Docker, banco ou o Tubarão.
+# Uso manual: pp-ocr-guard.sh [--dry-run] [--simulate memoria|psi|carga|pm2|containers]
+set -u
+STATE=/var/lib/pp-ocr-guard; FLAG=/etc/pp-ocr/protection-stop; LOG=$STATE/guard.log
+mkdir -p "$STATE"; DRY=0; SIM=""
+while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1;; --simulate) SIM="$2"; shift;; esac; shift; done
+
+avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+psi_mem=$(awk -F'[= ]' 'NR==1{print $3}' /proc/pressure/memory)
+load=$(cut -d' ' -f1 /proc/loadavg)
+swap_used=$(awk '/SwapTotal/{t=$2}/SwapFree/{f=$2}END{print int((t-f)/1024)}' /proc/meminfo)
+oom=$(journalctl -k --since "-2min" --no-pager 2>/dev/null | grep -ci "out of memory\|oom-kill")
+pm2=$(runuser -u ubuntu -- pm2 jlist 2>/dev/null | python3 -c 'import sys,json
+p=[x for x in json.load(sys.stdin) if x["name"]=="tubarao-backend"]
+print((p[0]["pm2_env"]["status"]+"/"+str(p[0]["pm2_env"]["restart_time"])) if p else "ausente")' 2>/dev/null || echo "ilegivel")
+dk=$(docker inspect --format '{{.Name}}:{{.State.Status}}:{{.RestartCount}}' $(docker ps -aq) 2>/dev/null | sort | tr '\n' ' ')
+
+# Linha de base gravada na primeira execução depois de uma ativação deliberada (ver guia).
+[ -f "$STATE/base_pm2" ] || echo "$pm2" > "$STATE/base_pm2"
+[ -f "$STATE/base_docker" ] || echo "$dk" > "$STATE/base_docker"
+hi=$(cat "$STATE/load_hi" 2>/dev/null || echo 0)
+awk -v l="$load" 'BEGIN{exit !(l>2.5)}' && hi=$((hi+1)) || hi=0; echo "$hi" > "$STATE/load_hi"
+
+why=""
+[ "$avail" -lt 6000 ] && why="memoria_disponivel_${avail}MB"
+awk -v p="$psi_mem" 'BEGIN{exit !(p>5)}' && why="pressao_memoria_${psi_mem}"
+[ "$swap_used" -gt 0 ] && why="swap_em_uso_${swap_used}MB"
+[ "$oom" -gt 0 ] && why="oom_no_kernel"
+[ "$hi" -ge 3 ] && why="carga_${load}_3min"
+[ "$pm2" != "$(cat "$STATE/base_pm2")" ] && why="tubarao_pm2_mudou"
+[ "$dk" != "$(cat "$STATE/base_docker")" ] && why="containers_mudaram"
+case "$SIM" in memoria) why="simulado_memoria";; psi) why="simulado_psi";; carga) why="simulado_carga";; pm2) why="simulado_pm2";; containers) why="simulado_containers";; esac
+
+echo "$(date -u +%FT%TZ) avail=${avail} psi_mem=${psi_mem} load=${load} swap=${swap_used} oom=${oom} pm2=${pm2} motivo=${why:-ok}" >> "$LOG"
+tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+if [ -n "$why" ]; then
+  if [ "$DRY" = 1 ]; then echo "PARARIA: $why"; exit 0; fi
+  echo "$(date -u +%FT%TZ) $why" > "$FLAG"
+  systemctl stop pp-ocr-b 2>/dev/null
+  echo "PARADO: $why"
+fi

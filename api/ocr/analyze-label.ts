@@ -8,7 +8,7 @@
  */
 import { GoogleGenAI, Type } from '@google/genai';
 import { handler, json, readJson, isUuid, HttpError } from '../_lib/http.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
 import { env, optionalEnv } from '../_lib/env.js';
@@ -21,6 +21,8 @@ import { httpLocalReader } from '../_lib/ocr/local-client.js';
 export const newPathsOn = () => process.env.OCR_NEW_PATHS === 'on';
 const NEW_MODES = new Set(['hybrid', 'local', 'economy']);
 const OP_ID = /^[A-Za-z0-9-]{8,64}$/;
+/** Fração estável (0–99) pelo id da operação: a mesma leitura cai sempre do mesmo lado; sem id = fora da fração. */
+export const inFraction = (id: string, pct: number) => !!id && pct > 0 && createHash('md5').update(id).digest().readUInt32BE(0) % 100 < Math.min(100, pct);
 
 /** Resposta compatível com o PWA atual. Fora de "suggest", nada vem pré-selecionado (status vira escolha manual). */
 export function publicResult(r: PipelineResult) {
@@ -233,6 +235,8 @@ export const POST = handler(async (request) => {
   if (newPathsOn() && body.kind !== 'cnh') {
     const { data: pol, error: pe } = await client.rpc('ocr_policy_for', { p_tenant: body.tenantId });
     if (!pe && typeof pol?.mode === 'string') { mode = pol.mode; uiDeadline = Math.min(8000, Number(pol.ui_deadline_ms) || 8000); }
+    // Híbrido liberado só para uma fração das leituras individuais (pelo id da operação); o restante segue o fluxo atual.
+    if (mode === 'hybrid' && !inFraction(typeof body.opId === 'string' && OP_ID.test(body.opId) ? body.opId : '', Number(pol?.hybrid_pct) || 0)) mode = 'current';
   }
   if (NEW_MODES.has(mode)) {
     const started = performance.now();

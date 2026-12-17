@@ -1,0 +1,59 @@
+# Portaria Prime · OCR local, variante B (reconhecedor no ONNX Runtime). Piloto: um condomínio, comparação silenciosa.
+# Isolado do Tubarão: usuário dinâmico sem privilégio, só 127.0.0.1, sem saída de rede, 1 núcleo, 1,5 GB, sem swap.
+# NÃO religa depois de uma parada de proteção (arquivo /etc/pp-ocr/protection-stop) e só tenta 3 vezes em 10 min.
+[Unit]
+Description=Portaria Prime - OCR local variante B (ONNX Runtime) - piloto
+After=network.target
+StartLimitIntervalSec=600
+StartLimitBurst=3
+ConditionPathExists=!/etc/pp-ocr/protection-stop
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=pp-ocr
+EnvironmentFile=/etc/pp-ocr/token.env
+Environment=HOME=/var/lib/pp-ocr
+Environment=PADDLE_PDX_CACHE_HOME=/var/lib/pp-ocr/paddlex
+Environment=PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
+Environment=PYTHONPATH=/opt/portariaprime-ocr/b/site
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OCR_HOST=127.0.0.1
+Environment=OCR_PORT=8765
+Environment=OCR_WORKERS=1
+Environment=OCR_CPU_THREADS=1
+Environment=OCR_QUEUE_MAX=2
+Environment=OCR_DET_MKLDNN=0
+Environment=OCR_REC_MKLDNN=0
+Environment=OMP_NUM_THREADS=1
+Environment=OCR_REC_ENGINE=onnxruntime
+Environment=OCR_REC_ONNX_DIR=/var/lib/pp-ocr/paddlex/official_models/latin_PP-OCRv5_mobile_rec_onnx
+ExecStart=/opt/portariaprime-ocr/venv/bin/python /opt/portariaprime-ocr/b/server.py
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=20
+KillMode=mixed
+# Limites (pico medido da variante B na Oracle: 0,75 GB no cgroup; folga observada > 8,8 GB e 2 vCPU).
+CPUQuota=100%
+MemoryMax=1536M
+MemorySwapMax=0
+TasksMax=64
+Nice=10
+IOSchedulingClass=idle
+# Endurecimento: sem rede de saída (pesos já locais), sistema de arquivos só leitura, sem privilégios novos.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

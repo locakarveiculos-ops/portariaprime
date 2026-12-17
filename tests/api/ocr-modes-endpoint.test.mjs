@@ -17,7 +17,7 @@ function env(vars) {
   return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 }
 
-function harness({ policy = 'current', policyError = false, localDown = false } = {}) {
+function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100 } = {}) {
   const hits = {};
   const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
   const fetch0 = globalThis.fetch;
@@ -27,7 +27,7 @@ function harness({ policy = 'current', policyError = false, localDown = false } 
     const rpc = /\/rest\/v1\/rpc\/([a-z_]+)/.exec(u)?.[1];
     if (rpc) {
       hit(`rpc:${rpc}`);
-      if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000 });
+      if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000, hybrid_pct: hybridPct });
       if (rpc === 'consume_ocr' || rpc === 'consume_ocr_op') return Response.json(true);
       if (rpc === 'match_recipient') return Response.json({ status: 'matched', unit_id: 'unit-1', alerts: [] });
       if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: 'matched', unit_id: 'unit-1', alerts: [] }, unit_exists: true }]);
@@ -152,4 +152,27 @@ test('cliente do serviço local: prazo inteiro (fração quebrava tudo), erros m
     await assert.rejects(r.read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 250, requestId: 'op-x' }), (e) => e.kind === 'timeout');
     await assert.rejects(httpLocalReader(undefined, undefined).read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 1000, requestId: 'x' }), (e) => e.kind === 'unconfigured');
   } finally { globalThis.fetch = fetch0; }
+});
+
+test('híbrido liberado só para a fração configurada das leituras individuais (id estável); fora dela, fluxo atual intacto', async () => {
+  const { POST, inFraction } = await import('../../api/ocr/analyze-label.ts');
+  assert.equal(inFraction('op-12345678', 0), false);
+  assert.equal(inFraction('', 100), false, 'sem id estável: fora da fração');
+  assert.equal(inFraction('op-12345678', 100), true);
+  const ids = Array.from({ length: 400 }, (_, i) => `op-${String(i).padStart(8, '0')}`);
+  const n10 = ids.filter((id) => inFraction(id, 10)).length;
+  assert.ok(n10 > 20 && n10 < 60, `10% de 400 ≈ 40: ${n10}`);
+  assert.deepEqual(ids.map((id) => inFraction(id, 10)), ids.map((id) => inFraction(id, 10)), 'estável');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  try {
+    for (const [pct, body, local] of [[0, { opId: 'op-12345678' }, undefined], [100, {}, undefined], [100, { opId: 'op-12345678' }, 1]]) {
+      const h = harness({ policy: 'hybrid', hybridPct: pct });
+      try {
+        const r = await call(POST, body);
+        assert.equal(r.status, 200);
+        assert.equal(h.hits.ocr_service, local, `pct ${pct}, opId ${!!body.opId}: leitor local`);
+        assert.equal(h.hits.gemini, local ? undefined : 1, 'fora da fração: Gemini atual, uma vez');
+      } finally { h.restore(); }
+    }
+  } finally { restore(); }
 });

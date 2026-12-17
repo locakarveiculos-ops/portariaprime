@@ -22,8 +22,109 @@ async function setup() {
   const [{ id: unit }] = await db.sql("insert into units (tenant_id, block, label) values ($1,'12B','23') returning id", [A]);
   await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]);
   const setPolicy = (cfg, reason = 'Piloto autorizado em teste') => db.rpc(owner, 'platform_ocr_policy_set', { p_tenant: A, p_cfg: JSON.stringify(cfg), p_reason: reason });
-  return { db, owner, sind, A, B, por, unit, setPolicy };
+  await db.rpc(owner, 'platform_ocr_pilot_set', { p_tenant: A, p_reason: 'Piloto único do teste' });
+  return { db, owner, sind, sindB, A, B, por, unit, setPolicy };
 }
+
+test('piloto: lista com UM condomínio no servidor; outro (mesma unidade 12B/23) nunca sai do atual, nem por gravação direta', async () => {
+  const { db, owner, sind, sindB, A, B, por, setPolicy } = await setup();
+  try {
+    const porB = await db.createUser('pb@ocrm.invalid');
+    await db.sql("insert into tenant_memberships (tenant_id, user_id, role, status) values ($1,$2,'porteiro','active')", [B, porB]);
+    await db.sql("insert into units (tenant_id, block, label) values ($1,'12B','23')", [B]);
+    const setB = (cfg) => db.rpc(owner, 'platform_ocr_policy_set', { p_tenant: B, p_cfg: JSON.stringify(cfg), p_reason: 'Tentativa fora do piloto' });
+    await assert.rejects(setB({ mode: 'shadow', shadow_sample_pct: 100 }), /Somente o condomínio piloto/);
+    assert.ok(await setB({ mode: 'current' }), 'voltar/ficar no atual é sempre permitido');
+    // Gravação direta (fora da RPC) também não vale: a política efetiva é recalculada pela lista do servidor.
+    await db.sql("update ocr_policies set mode = 'shadow', shadow_sample_pct = 100 where tenant_id = $1", [B]);
+    assert.equal((await db.rpc(porB, 'ocr_policy_for', { p_tenant: B })).mode, 'current');
+    assert.equal((await db.service("select public.ocr_shadow_enqueue($1,'batch','x',null) s", [B]))[0].s, 'off');
+    await assert.rejects(db.rpc(porB, 'ocr_policy_for', { p_tenant: A }), /permissão|Acesso/i, 'acesso cruzado');
+    await assert.rejects(db.rpc(sind, 'platform_ocr_pilot_set', { p_tenant: A, p_reason: 'síndico tentando' }), /permissão|platform|Acesso/i);
+    await setPolicy({ mode: 'shadow', shadow_sample_pct: 10 });
+    assert.deepEqual([(await db.rpc(por, 'ocr_policy_for', { p_tenant: A })).mode, (await db.rpc(por, 'ocr_policy_for', { p_tenant: A })).shadow_sample_pct], ['shadow', 10]);
+    await assert.rejects(db.rpc(owner, 'platform_ocr_pilot_set', { p_tenant: B, p_reason: 'Troca sem voltar' }), /Volte o piloto atual/);
+    const st = await db.rpc(owner, 'platform_ocr_policies', {});
+    assert.equal(st.pilot.tenant_id, A);
+    assert.equal(st.non_current_outside_pilot, 1, 'gravação indevida fica visível no painel');
+    // Valor inválido, condomínio inativo ou piloto removido = ninguém fora do atual.
+    await db.sql("update app.config set value = 'nao-e-uuid' where key = 'ocr_pilot_tenant'");
+    assert.equal((await db.rpc(por, 'ocr_policy_for', { p_tenant: A })).mode, 'current', 'configuração inválida não concede acesso');
+    await db.sql("update app.config set value = $1 where key = 'ocr_pilot_tenant'", [A]);
+    await db.sql("update tenants set status = 'suspended' where id = $1", [A]);
+    assert.equal((await db.sql('select (app.ocr_policy($1)).mode m', [A]))[0].m, 'current', 'piloto inativo volta ao atual');
+    await db.sql("update tenants set status = 'active' where id = $1", [A]);
+    assert.equal((await db.rpc(sindB, 'ocr_policy_for', { p_tenant: B })).mode, 'current');
+  } finally { await db.raw.close(); }
+});
+
+test('Voltar ao Gemini: modo atual na hora, amostragem zero, comparação pendente invalidada, histórico e auditoria', async () => {
+  const { db, owner, A, por, setPolicy } = await setup();
+  try {
+    await setPolicy({ mode: 'shadow', shadow_sample_pct: 100, shadow_max_pending: 50, shadow_max_per_hour: 100 });
+    const { ids } = await batchWithItems(db, A, por, 2);
+    for (const id of ids) await db.service("select public.ocr_shadow_enqueue($1,'batch',$2,$3)", [A, id, id]);
+    await assert.rejects(db.rpc(por, 'platform_ocr_revert', { p_tenant: A, p_reason: 'porteiro tentando' }), /permissão|platform|Acesso/i);
+    const r = await db.rpc(owner, 'platform_ocr_revert', { p_tenant: A, p_reason: 'Teste de reversão' });
+    assert.deepEqual([r.mode, r.shadow_sample_pct, r.pending_dropped], ['current', 0, 2]);
+    assert.equal((await db.sql("select count(*)::int n from ocr_shadow_jobs where status in ('queued','running')"))[0].n, 0);
+    assert.equal((await db.sql("select count(*)::int n from ocr_shadow_jobs where drop_reason = 'reverted'"))[0].n, 2);
+    assert.equal((await db.rpc(por, 'ocr_policy_for', { p_tenant: A })).mode, 'current');
+    assert.equal((await db.sql("select count(*)::int n from audit_logs where action = 'ocr.policy_changed'"))[0].n, 2);
+    // Chave geral desligada também invalida o pendente.
+    await setPolicy({ mode: 'shadow', shadow_sample_pct: 100 });
+    await db.service("select public.ocr_shadow_enqueue($1,'batch',$2,$3)", [A, `${ids[0]}x`, ids[0]]);
+    await db.rpc(owner, 'platform_ocr_global_set', { p_on: false, p_reason: 'Emergência de teste' });
+    assert.equal((await db.sql("select count(*)::int n from ocr_shadow_jobs where drop_reason = 'global_off'"))[0].n, 1);
+  } finally { await db.raw.close(); }
+});
+
+test('lote de 40 (37 claras + 3 ambíguas): shadow sem nenhuma escrita operacional; confirmação gera só 37 encomendas únicas', async () => {
+  const { db, A, por, unit, setPolicy } = await setup();
+  try {
+    const mor = await db.createUser('m@ocrm.invalid', { name: 'Ana Martins' });
+    await db.sql("insert into tenant_memberships (tenant_id, user_id, role, status) values ($1,$2,'morador','active')", [A, mor]);
+    await db.sql('insert into unit_memberships (tenant_id, unit_id, user_id) values ($1,$2,$3)', [A, unit, mor]);
+    const count = async () => (await db.sql(`select (select count(*) from packages where tenant_id=$1)::int pk, (select count(*) from notification_jobs where tenant_id=$1)::int nj,
+      (select count(*) from pickup_tokens where tenant_id=$1)::int qr, (select coalesce(sum(used),0) from usage_counters where tenant_id=$1 and metric='ocr')::int ocr`, [A]).catch(async () =>
+      db.sql(`select (select count(*) from packages where tenant_id=$1)::int pk, (select count(*) from notification_jobs where tenant_id=$1)::int nj, 0 qr,
+        (select coalesce(sum(used),0) from usage_counters where tenant_id=$1 and metric='ocr')::int ocr`, [A])))[0];
+    await setPolicy({ mode: 'shadow', shadow_sample_pct: 100, shadow_max_pending: 50, shadow_max_per_hour: 100 });
+    const { ids } = await batchWithItems(db, A, por, 40);
+    const before = await count();
+    for (const id of ids) await db.service("select public.ocr_shadow_enqueue($1,'batch',$2,$3)", [A, id, id]);
+    await db.raw.exec('begin');
+    try {
+      await db.raw.exec('set local role ocr_eval');
+      const jobs = (await db.raw.query('select public.ocr_shadow_claim(20) r')).rows[0].r;
+      for (const j of jobs) await db.raw.query("select public.ocr_shadow_complete($1, 'done', $2)", [j.id, JSON.stringify({ decision: 'suggest', unit_id: unit })]);
+      await db.raw.exec('commit');
+    } catch (e) { await db.raw.exec('rollback'); throw e; }
+    assert.deepEqual(await count(), before, 'comparação: zero encomendas, avisos, QR e débitos');
+    // Híbrido de teste: 37 claras sugeridas para confirmação; 3 ambíguas em revisão.
+    await setPolicy({ mode: 'hybrid' });
+    for (let k = 0; k < 4; k++) await db.service('select public.batch_claim_items(10, null)');
+    const res = (id, reason, ocr, u) => db.service('select public.batch_item_result($1, $2, $3, $4, $5)', [id, 'review', reason, JSON.stringify(ocr), u]);
+    for (const [k, id] of ids.entries()) {
+      if (k < 37) await res(id, 'ready_to_confirm', { recipientName: 'Ana Martins', carrier: 'Correios', trackingCode: `BR${String(k).padStart(9, '0')}BR`, suggestion: { decision: 'suggest', bulk: true } }, unit);
+      else await res(id, 'needs_review', { recipientName: null, suggestion: { decision: 'review', bulk: false } }, null);
+    }
+    const sel = ids.map((id) => ({ id, unit_id: unit }));
+    const r = await db.rpc(por, 'batch_confirm_items', { p_items: JSON.stringify(sel) });
+    assert.equal(r.confirmed.length, 37);
+    assert.equal(r.skipped.length, 3);
+    const after = await count();
+    assert.equal(after.pk - before.pk, 37, '37 encomendas');
+    assert.equal(new Set(r.confirmed.map((x) => x.package_id)).size, 37, 'registros únicos');
+    const again = await db.rpc(por, 'batch_confirm_items', { p_items: JSON.stringify(sel) });
+    assert.equal(again.confirmed.filter((x) => x.replayed).length, 37, 'clique duplo: nenhum registro novo');
+    assert.equal((await count()).pk, after.pk);
+    const pend = await db.sql('select status, package_id from package_batch_items where id = any($1)', [ids.slice(37)]);
+    assert.ok(pend.every((p) => p.package_id === null && p.status === 'review'), 'as 3 ambíguas seguem pendentes, sem encomenda');
+    const nj = after.nj - before.nj;
+    assert.ok(nj > 0 && nj % 37 === 0, `avisos só das 37 encomendas (mesma quantidade por encomenda): ${nj}`);
+  } finally { await db.raw.close(); }
+});
 
 test('padrão = atual; só a plataforma muda a política, com motivo, histórico imutável e auditoria; chave geral prevalece', async () => {
   const { db, owner, sind, A, por, setPolicy } = await setup();
@@ -105,9 +206,11 @@ test('lote: modo congelado por item (chave geral prevalece); confirmação colet
   const { db, owner, A, por, unit, setPolicy } = await setup();
   try {
     await setPolicy({ mode: 'hybrid' });
-    const { ids } = await batchWithItems(db, A, por, 3);
+    const { ids } = await batchWithItems(db, A, por, 4);
     await db.service('select public.batch_claim_items(10, null)');
     const mode = (id) => db.service('select public.batch_item_mode($1) m', [id]).then((r) => r[0].m);
+    assert.equal(await mode(ids[3]), 'current', 'híbrido sem liberação de lote: item segue o fluxo atual');
+    await setPolicy({ hybrid_batch: true });
     assert.equal(await mode(ids[0]), 'hybrid');
     await setPolicy({ mode: 'current' });
     assert.equal(await mode(ids[0]), 'hybrid', 'mudança de política não muda item em andamento');
@@ -122,7 +225,7 @@ test('lote: modo congelado por item (chave geral prevalece); confirmação colet
     await res(ids[0], 'ready_to_confirm', ocr(true), unit);
     await res(ids[1], 'ready_to_confirm', ocr(false), unit);
     await res(ids[2], 'needs_review', { recipientName: null, suggestion: { decision: 'review', bulk: false } }, null);
-    const sel = ids.map((id) => ({ id, unit_id: unit }));
+    const sel = ids.slice(0, 3).map((id) => ({ id, unit_id: unit }));
     const r = await db.rpc(por, 'batch_confirm_items', { p_items: JSON.stringify(sel) });
     assert.deepEqual(r.confirmed.map((x) => x.id), [ids[0]]);
     assert.deepEqual(r.skipped.map((x) => x.why).sort(), ['needs_individual_review', 'needs_individual_review']);

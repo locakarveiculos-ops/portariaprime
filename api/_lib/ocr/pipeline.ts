@@ -36,6 +36,17 @@ export interface PipelineResult {
 
 const MIN_GEMINI_MS = 2500;     // sem tempo útil, não inicia chamada externa
 const RETURN_MARGIN_MS = 350;   // conferência + resposta depois da reserva
+const LOCAL_NET_MARGIN_MS = 300; // rede Vercel↔serviço e interpretação da leitura local
+export const LOCAL_MIN_MS = 1500; // abaixo disso a leitura local não tem chance útil
+
+/** Reserva do Gemini: no mínimo 2,5 s, ou o p95 real configurado (OCR_GEMINI_P95_MS) se maior. */
+export const geminiReserveMs = () => Math.max(MIN_GEMINI_MS, Number(process.env.OCR_GEMINI_P95_MS) || 0);
+
+/** Tempo máximo do motor local dado o prazo restante; com reserva de Gemini só quando ela pode ser usada. */
+export function localBudgetMs(remainingMs: number, withGeminiReserve: boolean): number {
+  const reserve = withGeminiReserve ? geminiReserveMs() + RETURN_MARGIN_MS : RETURN_MARGIN_MS;
+  return Math.floor(remainingMs - reserve - LOCAL_NET_MARGIN_MS);
+}
 const norm = (s: string | null | undefined) => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function toChecked(hyps: UnitHypothesis[], raw: RawChecked[]): CheckedHypothesis[] {
@@ -63,12 +74,18 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
   const t0 = now();
   const timings: Record<string, number> = {};
   let local: LocalRead | null = null, localError: string | null = null;
-  if (input.mode !== 'economy') {
+  const mayCall = (input.mode === 'hybrid' || input.mode === 'economy') && !!deps.gemini && !!deps.budget;
+  // Orçamento do leitor local = prazo RESTANTE da operação − reserva do Gemini (≥ 2,5 s ou o p95 medido, se maior) − margens.
+  // Sem tempo útil, o local nem começa (não espera uma falha previsível): segue direto para a reserva única ou revisão.
+  const localBudget = localBudgetMs(input.deadlineAt - now(), mayCall);
+  if (input.mode === 'economy') localError = 'skipped_economy';
+  else if (localBudget < LOCAL_MIN_MS) { localError = 'no_time'; timings.local = 0; }
+  else {
     try {
-      local = await deps.reader.read(input.bytes, input.mime, { deadlineMs: Math.max(300, input.deadlineAt - now() - 1200), requestId: input.requestId });
+      local = await deps.reader.read(input.bytes, input.mime, { deadlineMs: localBudget, requestId: input.requestId });
     } catch (e) { localError = e instanceof LocalOcrError ? e.kind : 'unavailable'; }
     timings.local = now() - t0;
-  } else localError = 'skipped_economy';
+  }
   let label = local ? parseLocalRead(local) : emptyLabel();
   const t1 = now();
   let ev = await evaluate(deps, label, [], { localFailed: !local });
@@ -76,12 +93,12 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
   let engine: PipelineResult['engine'] = local ? 'paddle' : 'none';
   const external: PipelineResult['external'] = { called: false };
 
-  const mayCall = (input.mode === 'hybrid' || input.mode === 'economy') && !!deps.gemini && !!deps.budget;
   if (ev.d.decision === 'fallback' && mayCall) {
     const left = input.deadlineAt - now() - RETURN_MARGIN_MS;
-    if (left < MIN_GEMINI_MS) external.refused = 'no_time';
+    if (left < geminiReserveMs()) external.refused = 'no_time';
     else {
-      const model = process.env.GEMINI_OCR_ECONOMY_MODEL || 'gemini-3.5-flash-lite';
+      // Híbrido usa o MESMO modelo já aprovado do fluxo atual; o modelo econômico fica restrito ao modo de bancada.
+      const model = input.mode === 'hybrid' ? (process.env.GEMINI_OCR_MODEL || 'gemini-4-argon') : (process.env.GEMINI_OCR_ECONOMY_MODEL || 'gemini-3.5-flash-lite');
       const res = await deps.budget!.reserve(ev.d.klass === 'B' && !local ? 'local_failure' : 'visual_doubt', model);
       if (!res.id) external.refused = res.refused || 'refused';
       else {
@@ -96,7 +113,7 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
         try { img = await deps.reader.crop(input.bytes, input.mime, box, { deadlineMs: 600 }); mime = 'image/jpeg'; } catch { /* sem serviço: imagem original */ }
         timings.crop = now() - tc;
         const tg = now();
-        const g = await economyRead(deps.gemini!, img, mime, input.deadlineAt - now() - RETURN_MARGIN_MS);
+        const g = await economyRead(deps.gemini!, img, mime, input.deadlineAt - now() - RETURN_MARGIN_MS, model);
         timings.gemini = now() - tg;
         await deps.budget!.finish(res.id, g).catch(() => {});
         Object.assign(external, { called: true, status: g.status, usage: g.usage, model: g.modelReturned });

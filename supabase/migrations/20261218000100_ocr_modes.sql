@@ -31,6 +31,9 @@ create table if not exists public.ocr_policies (
   gemini_monthly_limit int not null default 0 check (gemini_monthly_limit between 0 and 100000),
   gemini_breaker_failures int not null default 5 check (gemini_breaker_failures between 1 and 50),
   ui_deadline_ms int not null default 8000 check (ui_deadline_ms between 2000 and 15000),
+  -- Híbrido: fração ESTÁVEL (pelo id da operação) das leituras individuais; lote é ativação separada.
+  hybrid_pct int not null default 0 check (hybrid_pct between 0 and 100),
+  hybrid_batch boolean not null default false,
   updated_by uuid references auth.users(id) on delete set null,
   updated_at timestamptz not null default now()
 );
@@ -57,6 +60,16 @@ create or replace function app.ocr_new_paths_on() returns boolean language sql s
   select coalesce((select value from app.config where key = 'ocr_new_paths'), 'on') <> 'off'
 $$;
 
+-- Piloto: lista de permissão com EXATAMENTE um condomínio, mantida no servidor (app.config 'ocr_pilot_tenant' = uuid).
+-- Valor ausente, inválido ou de condomínio inativo = ninguém sai do modo atual. Nunca vem do navegador.
+create or replace function app.ocr_pilot_tenant() returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare v text := (select value from app.config where key = 'ocr_pilot_tenant'); t uuid;
+begin
+  if v is null or v !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return null; end if;
+  select id into t from public.tenants where id = v::uuid and status = 'active';
+  return t;
+end $$;
+
 create or replace function app.ocr_policy(p_tenant uuid) returns public.ocr_policies
 language plpgsql stable security definer set search_path = '' as $$
 declare v public.ocr_policies;
@@ -64,9 +77,10 @@ begin
   select * into v from public.ocr_policies where tenant_id = p_tenant;
   if not found then v.tenant_id := p_tenant; v.mode := 'current'; v.shadow_sample_pct := 0; v.shadow_max_pending := 50;
     v.shadow_max_per_hour := 60; v.gemini_daily_limit := 0; v.gemini_monthly_limit := 0; v.gemini_breaker_failures := 5;
-    v.ui_deadline_ms := 8000;
+    v.ui_deadline_ms := 8000; v.hybrid_pct := 0; v.hybrid_batch := false;
   end if;
-  if not app.ocr_new_paths_on() then v.mode := 'current'; v.shadow_sample_pct := 0; end if;
+  -- Chave geral desligada OU condomínio fora da lista do piloto = modo atual (nenhuma política é herdada por outro).
+  if not app.ocr_new_paths_on() or p_tenant is distinct from app.ocr_pilot_tenant() then v.mode := 'current'; v.shadow_sample_pct := 0; end if;
   return v;
 end $$;
 
@@ -76,7 +90,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare v public.ocr_policies := app.ocr_policy(p_tenant);
 begin
   perform app.require(app.is_staff(p_tenant));
-  return jsonb_build_object('mode', v.mode, 'ui_deadline_ms', v.ui_deadline_ms, 'shadow_sample_pct', v.shadow_sample_pct,
+  return jsonb_build_object('mode', v.mode, 'ui_deadline_ms', v.ui_deadline_ms, 'shadow_sample_pct', v.shadow_sample_pct, 'hybrid_pct', v.hybrid_pct,
     'gemini_allowed', v.mode in ('hybrid', 'economy') and v.gemini_daily_limit > 0 and v.gemini_monthly_limit > 0);
 end $$;
 
@@ -91,17 +105,22 @@ begin
   if not exists (select 1 from public.tenants where id = p_tenant) then raise exception 'Condomínio não encontrado.' using errcode = 'P0002'; end if;
   select * into b from public.ocr_policies where tenant_id = p_tenant for update;
   if b.tenant_id is not null then c := b; else c := app.ocr_policy(p_tenant); c.mode := 'current'; end if;
+  if coalesce(p_cfg->>'mode', c.mode) <> 'current' and p_tenant is distinct from app.ocr_pilot_tenant() then
+    raise exception 'Somente o condomínio piloto pode sair do modo atual.' using errcode = '42501';
+  end if;
   insert into public.ocr_policies as x (tenant_id, mode, shadow_sample_pct, shadow_max_pending, shadow_max_per_hour, gemini_daily_limit,
-    gemini_monthly_limit, gemini_breaker_failures, ui_deadline_ms, updated_by, updated_at)
+    gemini_monthly_limit, gemini_breaker_failures, ui_deadline_ms, hybrid_pct, hybrid_batch, updated_by, updated_at)
   values (p_tenant, coalesce(p_cfg->>'mode', c.mode), coalesce((p_cfg->>'shadow_sample_pct')::int, c.shadow_sample_pct),
     coalesce((p_cfg->>'shadow_max_pending')::int, c.shadow_max_pending), coalesce((p_cfg->>'shadow_max_per_hour')::int, c.shadow_max_per_hour),
     coalesce((p_cfg->>'gemini_daily_limit')::int, c.gemini_daily_limit), coalesce((p_cfg->>'gemini_monthly_limit')::int, c.gemini_monthly_limit),
     coalesce((p_cfg->>'gemini_breaker_failures')::int, c.gemini_breaker_failures), coalesce((p_cfg->>'ui_deadline_ms')::int, c.ui_deadline_ms),
+    coalesce((p_cfg->>'hybrid_pct')::int, c.hybrid_pct, 0), coalesce((p_cfg->>'hybrid_batch')::boolean, c.hybrid_batch, false),
     auth.uid(), now())
   on conflict (tenant_id) do update set mode = excluded.mode, shadow_sample_pct = excluded.shadow_sample_pct,
     shadow_max_pending = excluded.shadow_max_pending, shadow_max_per_hour = excluded.shadow_max_per_hour,
     gemini_daily_limit = excluded.gemini_daily_limit, gemini_monthly_limit = excluded.gemini_monthly_limit,
     gemini_breaker_failures = excluded.gemini_breaker_failures, ui_deadline_ms = excluded.ui_deadline_ms,
+    hybrid_pct = excluded.hybrid_pct, hybrid_batch = excluded.hybrid_batch,
     updated_by = excluded.updated_by, updated_at = now()
   returning * into a;
   insert into public.ocr_policy_history (tenant_id, before, after, reason, changed_by)
@@ -120,9 +139,51 @@ begin
   if length(btrim(coalesce(p_reason, ''))) < 5 then raise exception 'Informe o motivo (mín. 5 caracteres).' using errcode = '22023'; end if;
   insert into app.config (key, value) values ('ocr_new_paths', case when p_on then 'on' else 'off' end)
   on conflict (key) do update set value = excluded.value;
+  if not p_on then   -- desligar invalida a comparação pendente (o oficial nunca depende dela)
+    update public.ocr_shadow_jobs set status = 'dropped', drop_reason = 'global_off', locked_until = null, finished_at = now()
+     where status in ('queued', 'running');
+  end if;
   insert into public.audit_logs (tenant_id, actor_id, action, target_type, target_id, data)
   values (null, auth.uid(), 'ocr.global_switch', 'platform', 'ocr_new_paths', jsonb_build_object('on', p_on, 'reason', btrim(p_reason)));
   return jsonb_build_object('on', p_on);
+end $$;
+
+/**
+ * Define o ÚNICO condomínio do piloto pelo id imutável (ativo). null = nenhum (todos no modo atual).
+ * Trocar de piloto exige o anterior já de volta ao modo atual.
+ */
+create or replace function public.platform_ocr_pilot_set(p_tenant uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare cur uuid := app.ocr_pilot_tenant(); t public.tenants;
+begin
+  perform app.platform_require('modules_manage');
+  if length(btrim(coalesce(p_reason, ''))) < 5 then raise exception 'Informe o motivo (mín. 5 caracteres).' using errcode = '22023'; end if;
+  if p_tenant is not null then
+    select * into t from public.tenants where id = p_tenant;
+    if not found or t.status <> 'active' then raise exception 'Condomínio não encontrado ou inativo.' using errcode = 'P0002'; end if;
+  end if;
+  if cur is not null and cur is distinct from p_tenant
+     and exists (select 1 from public.ocr_policies where tenant_id = cur and mode <> 'current') then
+    raise exception 'Volte o piloto atual ao modo atual antes de trocar.' using errcode = '55000';
+  end if;
+  if p_tenant is null then delete from app.config where key = 'ocr_pilot_tenant';
+  else insert into app.config (key, value) values ('ocr_pilot_tenant', p_tenant::text) on conflict (key) do update set value = excluded.value; end if;
+  insert into public.audit_logs (tenant_id, actor_id, action, target_type, target_id, data)
+  values (p_tenant, auth.uid(), 'ocr.pilot_set', 'platform', 'ocr_pilot_tenant',
+          jsonb_build_object('before', cur, 'after', p_tenant, 'reason', btrim(p_reason)));
+  return jsonb_build_object('pilot_tenant', p_tenant);
+end $$;
+
+/** "Voltar ao Gemini": condomínio no modo atual na hora, amostragem zero e comparação pendente invalidada. */
+create or replace function public.platform_ocr_revert(p_tenant uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare r jsonb; n int;
+begin
+  r := public.platform_ocr_policy_set(p_tenant, jsonb_build_object('mode', 'current', 'shadow_sample_pct', 0, 'hybrid_pct', 0, 'hybrid_batch', false), p_reason);
+  update public.ocr_shadow_jobs set status = 'dropped', drop_reason = 'reverted', locked_until = null, finished_at = now()
+   where tenant_id = p_tenant and status in ('queued', 'running');
+  get diagnostics n = row_count;
+  return r || jsonb_build_object('pending_dropped', n);
 end $$;
 
 create or replace function public.platform_ocr_policies() returns jsonb
@@ -130,6 +191,9 @@ language plpgsql stable security definer set search_path = '' as $$
 begin
   perform app.platform_require('tenants');
   return jsonb_build_object('global_on', app.ocr_new_paths_on(),
+    'pilot', (select jsonb_build_object('tenant_id', t.id, 'name', t.name, 'slug', t.slug, 'effective_mode', (app.ocr_policy(t.id)).mode,
+                'effective_sample_pct', (app.ocr_policy(t.id)).shadow_sample_pct) from public.tenants t where t.id = app.ocr_pilot_tenant()),
+    'non_current_outside_pilot', (select count(*) from public.ocr_policies p where p.mode <> 'current' and p.tenant_id is distinct from app.ocr_pilot_tenant()),
     'policies', coalesce((select jsonb_agg(to_jsonb(p) - 'updated_by' || jsonb_build_object('tenant_name', t.name) order by t.name)
       from public.ocr_policies p join public.tenants t on t.id = p.tenant_id), '[]'::jsonb),
     'history', coalesce((select jsonb_agg(jsonb_build_object('tenant_id', h.tenant_id, 'mode_before', h.before->>'mode', 'mode_after', h.after->>'mode',
@@ -282,8 +346,9 @@ create or replace function public.batch_item_mode(p_item uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare i public.package_batch_items;
 begin
-  update public.package_batch_items set ocr_mode = coalesce(ocr_mode, (app.ocr_policy(tenant_id)).mode)
-   where id = p_item returning * into i;
+  update public.package_batch_items x set ocr_mode = coalesce(x.ocr_mode, (select case when p.mode = 'hybrid' and not coalesce(p.hybrid_batch, false) then 'current' else p.mode end
+                                                                 from app.ocr_policy(x.tenant_id) p))
+   where x.id = p_item returning x.* into i;
   if not found then raise exception 'Item não encontrado.' using errcode = 'P0002'; end if;
   return case when app.ocr_new_paths_on() then i.ocr_mode else 'current' end;
 end $$;
@@ -427,7 +492,20 @@ begin
           'disagree', count(*) filter (where j2.status = 'done' and j2.human_verified and (j2.result->>'decision') = 'suggest' and (j2.result->>'unit_id') is distinct from j2.official_unit::text),
           'abstained', count(*) filter (where j2.status = 'done' and j2.human_verified and (j2.result->>'decision') <> 'suggest'),
           'unverified', count(*) filter (where j2.status = 'done' and not j2.human_verified),
-          'would_call_gemini', count(*) filter (where j2.status = 'done' and (j2.result->>'decision') = 'fallback')) from j j2))
+          'would_call_gemini', count(*) filter (where j2.status = 'done' and (j2.result->>'would_call_gemini') = 'true')) from j j2),
+      -- Tempo do MOTOR (serviço local, medido no servidor). Tempo no celular não existe na comparação silenciosa.
+      'engine_ms', (select jsonb_build_object('n', count(*),
+          'p50', round(percentile_cont(0.5) within group (order by (j3.result->'timings'->>'local')::numeric)),
+          'p95', round(percentile_cont(0.95) within group (order by (j3.result->'timings'->>'local')::numeric)))
+        from j j3 where j3.status = 'done' and jsonb_typeof(j3.result->'timings'->'local') = 'number'),
+      'phone_ms', null,
+      'last_done_at', (select max(j4.finished_at) from j j4 where j4.status = 'done'),
+      'by_flow', (select coalesce(jsonb_object_agg(f, n), '{}'::jsonb) from (select flow f, count(*) n from j group by flow) x),
+      'drop_reasons', (select coalesce(jsonb_object_agg(r, n), '{}'::jsonb) from (select drop_reason r, count(*) n from j where drop_reason is not null group by drop_reason) y),
+      'engine_versions', (select coalesce(jsonb_agg(distinct j5.result->>'version'), '[]'::jsonb) from j j5 where j5.status = 'done'),
+      -- Chamadas REAIS ao Gemini pelos caminhos novos (híbrido). No modo silencioso o gasto normal do fluxo atual continua.
+      'gemini_real_calls', (select count(*) from public.ocr_external_usage u where (p_tenant is null or u.tenant_id = p_tenant)
+          and u.created_at > now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 365))))
     from (select status st, count(*) n from j group by status) g);
 end $$;
 
@@ -444,7 +522,9 @@ end $$;
 -- -----------------------------------------------------------------------------
 -- Permissões
 -- -----------------------------------------------------------------------------
-revoke all on function app.ocr_history_immutable(), app.ocr_new_paths_on(), app.ocr_policy(uuid) from public, anon, authenticated;
+revoke all on function app.ocr_history_immutable(), app.ocr_new_paths_on(), app.ocr_policy(uuid), app.ocr_pilot_tenant() from public, anon, authenticated;
+revoke all on function public.platform_ocr_pilot_set(uuid, text), public.platform_ocr_revert(uuid, text) from public, anon;
+grant execute on function public.platform_ocr_pilot_set(uuid, text), public.platform_ocr_revert(uuid, text) to authenticated;
 revoke all on function public.ocr_policy_for(uuid), public.platform_ocr_policy_set(uuid, jsonb, text), public.platform_ocr_global_set(boolean, text),
   public.platform_ocr_policies(), public.consume_ocr_op(uuid, text, text), public.batch_consume_ocr_op(uuid, text),
   public.ocr_external_reserve(uuid, text, text, text), public.ocr_external_finish(uuid, text, text, int, jsonb),

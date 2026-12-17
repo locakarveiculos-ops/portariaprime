@@ -1,0 +1,7 @@
+[Unit]
+Description=Portaria Prime - protetor do OCR local (para somente o pp-ocr-b se o host ou o Tubarao piorarem)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/portariaprime-ocr/b/pp-ocr-guard.sh
+Nice=5

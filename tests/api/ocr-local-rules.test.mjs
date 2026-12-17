@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createDb } from '../db/harness.mjs';
 import { unitHypotheses } from '../../api/_lib/ocr/unit-hypotheses.ts';
 import { parseLocalRead, validS10 } from '../../api/_lib/ocr/label-parse.ts';
-import { runLabelPipeline } from '../../api/_lib/ocr/pipeline.ts';
+import { runLabelPipeline, localBudgetMs } from '../../api/_lib/ocr/pipeline.ts';
 import { LocalOcrError } from '../../api/_lib/ocr/local-client.ts';
 
 const uuid = () => crypto.randomUUID();
@@ -227,5 +227,28 @@ test('reserva simulada: foto clara = zero Gemini; dúvida visual = 1 chamada no 
     const eco = deps(db, porA, A, [], { gemini: okGemini });
     const re = await run(eco, 'economy');
     assert.deepEqual([eco.calls.read, eco.calls.gemini, re.engine], [0, 1, 'gemini']);
+  } finally { await db.raw.close(); }
+});
+
+test('orçamento do híbrido: local só com o prazo restante menos a reserva do Gemini; sem tempo útil vai direto à reserva única com o modelo aprovado', async () => {
+  const { db, A, u, porA } = await setupRegistry();
+  try {
+    assert.equal(localBudgetMs(7400, true), 4250, '7,4 s restantes − (2,5 s + 0,35 s) − 0,3 s');
+    assert.equal(localBudgetMs(7400, false), 6750, 'modo local: sem reserva de Gemini');
+    process.env.OCR_GEMINI_P95_MS = '4000';
+    try { assert.equal(localBudgetMs(7400, true), 2750, 'p95 real do Gemini maior que 2,5 s amplia a reserva'); } finally { delete process.env.OCR_GEMINI_P95_MS; }
+    let seenDeadline = 0, seenModel = null;
+    const okG = (r) => { seenModel = r.model; return { text: JSON.stringify({ recipientName: 'Ana Martins', complement: 'Bloco 12B Apto 23', block: null, unit: null, trackingCode: null, illegible: false }), usageMetadata: {}, modelVersion: 'sim' }; };
+    const lines = label('Ana Martins', 'Bloco 12B Apto 23');
+    const x = deps(db, porA, A, lines, { gemini: okG });
+    x.d.reader.read = async (_b, _m, o) => { x.calls.read++; seenDeadline = o.deadlineMs; return read(lines, {}); };
+    const rx = await runLabelPipeline(x.d, { bytes: Buffer.from('i'), mime: 'image/jpeg', mode: 'hybrid', deadlineAt: performance.now() + 7400, requestId: uuid() });
+    assert.ok(seenDeadline <= 4250 && seenDeadline > 3900, `prazo do local respeita a reserva: ${seenDeadline}`);
+    assert.deepEqual([rx.engine, x.calls.gemini], ['paddle', 0], 'foto clara: sem chamada paga');
+    const y = deps(db, porA, A, lines, { gemini: okG });
+    const ry = await runLabelPipeline(y.d, { bytes: Buffer.from('i'), mime: 'image/jpeg', mode: 'hybrid', deadlineAt: performance.now() + 4000, requestId: uuid() });
+    assert.deepEqual([y.calls.read, y.calls.gemini, ry.localError, ry.engine], [0, 1, 'no_time', 'gemini'], 'sem tempo para o local: uma única reserva');
+    assert.equal(seenModel, process.env.GEMINI_OCR_MODEL || 'gemini-4-argon', 'híbrido usa o modelo já aprovado');
+    assert.equal(ry.decision.unitId ?? null, ry.decision.decision === 'suggest' ? u.ana : null);
   } finally { await db.raw.close(); }
 });

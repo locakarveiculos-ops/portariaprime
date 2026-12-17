@@ -23,5 +23,9 @@
     "PP-LCNet_x0_25_textline_ori/inference.yml": "d9a0a3fc7c5c0ae416dbb565d63a32cb4692f05aee1bf7b677b9dd571adaa759",
     "PP-LCNet_x0_25_textline_ori/README.md": "f61ec6d5b25aca7bfca9805585f195590979c5499c5cd6f9b6228325a8e40d71"
   },
-  "source": "Hugging Face PaddlePaddle (download oficial via PaddleX 3.8.0), 17/12/2026"
+  "source": "Hugging Face PaddlePaddle (download oficial via PaddleX 3.8.0), 17/12/2026",
+  "onnx": {
+    "latin_PP-OCRv5_mobile_rec_onnx/inference.onnx": "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498"
+  },
+  "onnx_source": "official_models/latin_PP-OCRv5_mobile_rec_onnx (download oficial do PaddleX, engine=onnxruntime), conferido no notebook e na Oracle em 17/12/2026"
 }
