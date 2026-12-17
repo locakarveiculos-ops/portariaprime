@@ -1,0 +1,8 @@
+# Dependências diretas do serviço de OCR (CPU). Versões fixadas; o conjunto completo resolvido está em
+# requirements.lock.txt (pip freeze do ambiente ensaiado em 17/12/2026, Windows x64, Python 3.12.10).
+# Licenças: paddlepaddle/paddleocr/paddlex Apache-2.0; zxing-cpp Apache-2.0; pillow MIT-CMU; opencv Apache-2.0; psutil BSD-3.
+paddlepaddle==3.3.1
+paddleocr==3.8.0
+zxing-cpp==3.2.2
+pillow==13.0.0
+psutil==7.1.3

@@ -31,6 +31,8 @@ interface Ocr {
   carrier: string; trackingCode: string | null; recipientName: string | null; senderName: string | null; block: string | null; unit: string | null;
   complement: string | null; orderNumber: string | null; invoiceNumber: string | null; evidence: { field: string; text: string }[]; alerts: string[];
   confidence: number; match: Match | null;
+  // Modos novos (opcionais; ausentes no fluxo atual): decisão, motivos, dica e candidato sem pré-seleção.
+  decision?: 'suggest' | 'review'; reviewReasons?: string[]; hint?: string | null; candidateUnitId?: string | null; ocrEngine?: string;
 }
 const MATCH_TEXT: Record<Match['status'], string> = {
   matched: 'Destinatário confere com um morador ativo da unidade.',
@@ -168,7 +170,8 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
     try {
       const imageBase64 = await blobToDataUrl(img);
       if (version !== ocrVersion.current) return;
-      const r = await api<Ocr>('/api/ocr/analyze-label', { tenantId: t.tenant.id, imageBase64, retry });
+      // opId: uma leitura lógica. Repetição de transporte (rede) reaproveita; "Ler de novo" é leitura nova (contratado).
+      const r = await api<Ocr>('/api/ocr/analyze-label', { tenantId: t.tenant.id, imageBase64, retry, opId: crypto.randomUUID() });
       if (version !== ocrVersion.current) return;
       setOcr(r);
       if (r.carrier) setCarrier(CARRIERS.includes(r.carrier) ? r.carrier : 'Outra');
@@ -300,6 +303,17 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
             )}
             {ocrMsg && <Alert tone={ocr && ocr.confidence >= 70 ? 'info' : 'warning'}>{ocrMsg}</Alert>}
             {ocr?.match && <Alert tone={ocr.match.status === 'matched' ? 'success' : 'warning'}>{MATCH_TEXT[ocr.match.status]}</Alert>}
+            {/* Modos novos: motivo da dúvida, dica de nova foto e candidato (nunca pré-selecionado). */}
+            {!!ocr?.reviewReasons?.length && ocr.decision !== 'suggest' && (
+              <ul className="text-sm list-disc pl-4" aria-label="Por que precisa de conferência">{ocr.reviewReasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+            )}
+            {ocr?.decision === 'suggest' && ocr.reviewReasons?.includes('Ordem conferida pelo nome.') && <Alert>Ordem conferida pelo nome: confira bloco e apartamento.</Alert>}
+            {ocr?.hint && <Alert tone="warning">{ocr.hint} Use “Ler etiqueta de novo” depois de trocar a foto, ou digite os dados.</Alert>}
+            {!unitId && ocr?.candidateUnitId && (() => {
+              const cu = units.find((u) => u.id === ocr.candidateUnitId);
+              return cu && <Button type="button" variant="secondary" onClick={() => { setUnitId(cu.id); setUnitQuery(unitName(cu.block, cu.label, labels)); }}>
+                Candidato pelo nome: {unitName(cu.block, cu.label, labels)} — confira na foto</Button>;
+            })()}
             {ocr && [...ocr.alerts, ...(ocr.match?.alerts || [])].length > 0 && (
               <ul className="text-xs list-disc pl-4" aria-label="Alertas da leitura">{[...ocr.alerts, ...(ocr.match?.alerts || [])].map((a, i) => <li key={i}>{a}</li>)}</ul>
             )}

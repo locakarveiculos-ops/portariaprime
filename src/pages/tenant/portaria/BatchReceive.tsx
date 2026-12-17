@@ -26,7 +26,9 @@ type Step = 'capture' | 'report';
 interface Shot { key: string; photo: GalleryPhoto; state: UploadState; error?: string }
 export interface BatchItem {
   id: string; position: number; status: 'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded'; reason: string | null;
-  ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null; duplicateOf?: string; duplicateTracking?: string; duplicateReceivedAt?: string } | null;
+  ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null; duplicateOf?: string; duplicateTracking?: string; duplicateReceivedAt?: string;
+    /** Modos novos (PaddleOCR/híbrido): sugestão para o operador conferir; nunca registrada sozinha. */
+    suggestion?: { decision: 'suggest' | 'review'; reasons?: string[]; hint?: string | null; bulk?: boolean; candidate_unit?: string | null; engine?: string } } | null;
   unit_id: string | null; package_id: string | null; photo_path: string; unit: string | null; storage: string | null; recipient: string | null; carrier: string | null;
 }
 export interface BatchStatus {
@@ -42,6 +44,7 @@ const REASON: Record<string, string> = {
   ocr_failed: 'Não foi possível ler a etiqueta', ocr_unavailable: 'Leitura automática indisponível (plano ou franquia)',
   photo_missing: 'Foto não encontrada', timeout: 'A leitura não terminou. Registre manualmente',
   no_permission: 'Turno do porteiro encerrado antes da leitura. Registre manualmente',
+  ready_to_confirm: 'Pronto para conferir', needs_review: 'Precisa de conferência',
 };
 export const reasonText = (r: string | null) => (r ? REASON[r] || r : 'Precisa de conferência');
 
@@ -244,7 +247,12 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
             </ol>
           )}
         </div>
-      ) : !status ? <Spinner /> : <BatchReport status={status} onFix={setFix} />}
+      ) : !status ? <Spinner /> : <BatchReport status={status} onFix={setFix} onConfirm={async (items) => {
+        const r = await rpc<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }>('batch_confirm_items', { p_items: items });
+        if (batchId) await load(batchId);
+        if (r.confirmed.length) onDone();
+        return r;
+      }} />}
     </Modal>
     {fix && <FixItem item={fix} units={units} onClose={() => setFix(null)} onSave={async (unitId, recipient) => {
       const candidate = fix.reason === 'possible_duplicate' && fix.ocr?.duplicateOf;
@@ -260,11 +268,29 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
 }
 
 /** Relatório do entregador + andamento + pendências (só aparece o que precisa do porteiro). */
-function BatchReport({ status: s, onFix }: { status: BatchStatus; onFix: (i: BatchItem) => void }) {
+function BatchReport({ status: s, onFix, onConfirm }: { status: BatchStatus; onFix: (i: BatchItem) => void;
+  onConfirm: (items: { id: string; unit_id: string }[]) => Promise<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }> }) {
   const t = useTenant();
   const c = s.counts;
   const inQueue = c.queued + c.reading;
-  const problems = s.items.filter((x) => x.status === 'review' || x.status === 'error');
+  // Híbrido: itens claros ficam prontos para conferência coletiva; os demais (inversão, reserva, dúvida) um a um.
+  const ready = s.items.filter((x) => x.status === 'review' && x.reason === 'ready_to_confirm' && x.unit_id);
+  const bulk = ready.filter((x) => x.ocr?.suggestion?.bulk);
+  const problems = s.items.filter((x) => (x.status === 'review' || x.status === 'error') && !ready.includes(x));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(bulk.map((x) => x.id)));
+  const [confirming, setConfirming] = useState(false);
+  const [confirmMsg, setConfirmMsg] = useState<string | null>(null);
+  const bulkKey = bulk.map((x) => x.id).join(',');
+  useEffect(() => { setPicked((p) => new Set([...p].filter((id) => bulk.some((x) => x.id === id)))); }, [bulkKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const confirm = async () => {
+    const items = bulk.filter((x) => picked.has(x.id)).map((x) => ({ id: x.id, unit_id: x.unit_id! }));
+    if (!items.length) return;
+    setConfirming(true); setConfirmMsg(null);
+    try {
+      const r = await onConfirm(items);
+      setConfirmMsg(`${r.confirmed.length} registrada(s).${r.skipped.length ? ` ${r.skipped.length} precisa(m) de conferência individual.` : ''}`);
+    } catch (e: any) { setConfirmMsg(e.message); } finally { setConfirming(false); }
+  };
   const done = s.items.filter((x) => x.status === 'done');
   return (
     <div className="space-y-4">
@@ -281,6 +307,35 @@ function BatchReport({ status: s, onFix }: { status: BatchStatus; onFix: (i: Bat
       </div>
       {inQueue > 0 && <Alert>Lendo as etiquetas no servidor… Pode fechar esta janela: as pendências ficam em “Lotes recentes”.</Alert>}
       {s.status === 'done' && problems.length === 0 && <Alert tone="success">Lote concluído. Todas as encomendas foram registradas e os moradores serão avisados.</Alert>}
+      {ready.length > 0 && (
+        <section aria-label="Prontos para conferir" className="space-y-2">
+          <p className="font-semibold">Prontos para conferir ({ready.length})</p>
+          <p className="text-xs text-muted">Confira foto e unidade. Só os itens sem nenhuma dúvida podem ser confirmados juntos; os outros abrem um a um.</p>
+          <ul className="space-y-2">
+            {ready.map((x) => {
+              const u = x.unit || [x.ocr?.block, x.ocr?.unit].filter(Boolean).join(' ');
+              const isBulk = !!x.ocr?.suggestion?.bulk;
+              return (
+                <li key={x.id} className="flex gap-3 items-center rounded-xl border border-line p-2">
+                  {isBulk
+                    ? <input type="checkbox" className="h-6 w-6 shrink-0" aria-label={`Confirmar etiqueta ${x.position}`} checked={picked.has(x.id)}
+                        onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(x.id); else n.delete(x.id); return n; })} />
+                    : <span className="h-6 w-6 shrink-0" aria-hidden />}
+                  <Thumb path={x.photo_path} />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-medium">{u || 'Unidade sugerida'}{x.ocr?.recipientName ? ` · ${x.ocr.recipientName}` : ''}</p>
+                    <p className="text-xs text-muted break-words">{(x.ocr?.suggestion?.reasons || []).join(' ') || 'Leitura clara.'}</p>
+                  </div>
+                  {!isBulk && <Button type="button" variant="secondary" onClick={() => onFix(x)}>Conferir</Button>}
+                </li>
+              );
+            })}
+          </ul>
+          {bulk.length > 0 && <Button type="button" className="w-full min-h-12" loading={confirming} disabled={!picked.size} onClick={confirm}>
+            Confirmar {picked.size} selecionada(s)</Button>}
+          {confirmMsg && <Alert>{confirmMsg}</Alert>}
+        </section>
+      )}
       {problems.length > 0 && (
         <section aria-label="Pendências do lote" className="space-y-2">
           <p className="font-semibold">Pendências: toque para resolver</p>
@@ -290,6 +345,8 @@ function BatchReport({ status: s, onFix }: { status: BatchStatus; onFix: (i: Bat
                 <Thumb path={x.photo_path} />
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="font-medium">{reasonText(x.reason)}</p>
+                  {!!x.ocr?.suggestion?.reasons?.length && <p className="text-xs break-words">{x.ocr.suggestion.reasons.join(' ')}</p>}
+                  {x.ocr?.suggestion?.hint && <p className="text-xs text-warning">{x.ocr.suggestion.hint}</p>}
                   <p className="text-xs text-muted break-words">{[x.ocr?.recipientName && `Para: ${x.ocr.recipientName}`, [x.ocr?.block, x.ocr?.unit].filter(Boolean).join(' ') && `Lido: ${[x.ocr?.block, x.ocr?.unit].filter(Boolean).join(' ')}`, x.ocr?.trackingCode].filter(Boolean).join(' · ') || 'Nada lido'}</p>
                 </div>
                 <Button type="button" variant="secondary" onClick={() => onFix(x)}>Resolver</Button>
@@ -352,6 +409,16 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
       <div className="space-y-3">
         <Thumb path={item.photo_path} big />
         <p className="text-sm"><Badge tone="warning">{reasonText(item.reason)}</Badge></p>
+        {!!item.ocr?.suggestion?.reasons?.length && <ul className="text-sm list-disc pl-5">{item.ocr.suggestion.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+        {item.ocr?.suggestion?.hint && <Alert>{item.ocr.suggestion.hint}</Alert>}
+        {!unitId && item.ocr?.suggestion?.candidate_unit && (() => {
+          const cu = units.find((u) => u.id === item.ocr?.suggestion?.candidate_unit);
+          return cu && (
+            <button type="button" className="min-h-11 px-3 rounded-lg border border-warning bg-warning-bg text-sm text-left"
+              onClick={() => { setUnitId(cu.id); setQ(unitName(cu.block, cu.label, t.unitLabels)); }}>
+              Candidato pelo nome: {unitName(cu.block, cu.label, t.unitLabels)} — confira na foto antes de usar
+            </button>);
+        })()}
         {item.reason === 'possible_duplicate' && <p className="text-sm text-muted">Registro anterior: {item.ocr?.duplicateReceivedAt ? new Date(item.ocr.duplicateReceivedAt).toLocaleString('pt-BR') : '—'}. Rastreio: {item.ocr?.duplicateTracking || 'não informado'}. Se for o mesmo volume, escolha “Tirar do lote”.</p>}
         <Field label="Unidade" hint={unit ? `Selecionada: ${unitName(unit.block, unit.label, t.unitLabels)}` : 'Digite bloco e número, ex.: “A 101”.'}>
           <Input value={q} onChange={(e) => { setQ(e.target.value); setUnitId(null); }} placeholder="Buscar unidade" autoComplete="off" />

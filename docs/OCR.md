@@ -1,5 +1,9 @@
 # OCR de etiquetas (Gemini)
 
+> Modos novos (PaddleOCR local, Gemini só de reserva, comparação silenciosa), todos **desligados por padrão**:
+> `OCR_ECONOMIA.md` (arquitetura e regras), `OCR_BENCHMARK.md` (medições reais) e `OCR_ROLLBACK.md` (chaves e reversão).
+> Este documento continua descrevendo o fluxo atual, que segue como padrão em todos os condomínios.
+
 `api/ocr/analyze-label.ts`. Sugestão para o porteiro conferir; nunca escolhe a unidade sozinho. Exige plano com OCR e franquia mensal (contador atômico).
 
 ## Modelo

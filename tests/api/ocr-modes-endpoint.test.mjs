@@ -1,0 +1,155 @@
+// Endpoint /api/ocr/analyze-label com os modos novos. Supabase, serviço local e Gemini SIMULADOS (fetch interceptado,
+// contadores por destino). Prova: modo atual sem nenhuma chamada nova; shadow com resposta oficial idêntica; híbrido
+// com foto clara sem Gemini; local sem Gemini mesmo com chave; CNH nunca consulta a política; cliente do serviço local
+// com prazo inteiro, erros mapeados e resposta saneada.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { httpLocalReader, LocalOcrError } from '../../api/_lib/ocr/local-client.ts';
+
+const S10 = 'OP330134755BR';
+const LOCAL_READ = { version: { rec: 'latin_PP-OCRv5_mobile_rec' }, barcodes: [{ format: 'Code128', text: S10, box: [0, 0, 1, 0.04] }], quality: { warnings: [] },
+  regions: ['CORREIOS', S10, 'DESTINATÁRIO', 'Ana Martins', 'Rua das Acácias, 250', 'Bloco 12B Apto 23', 'CEP 01234-567 São Paulo/SP', 'REMETENTE', 'Loja Exemplo Ltda']
+    .map((text, i) => ({ text, score: 0.98, box: [0.05, 0.05 + i * 0.06, 0.9, 0.09 + i * 0.06], injected: 'campo extra descartado' })) };
+const IMG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes').toString('base64');
+
+function env(vars) {
+  const saved = {}; for (const [k, v] of Object.entries(vars)) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+}
+
+function harness({ policy = 'current', policyError = false, localDown = false } = {}) {
+  const hits = {};
+  const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
+  const fetch0 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return Response.json({ id: '11111111-1111-4111-8111-111111111111', email: 'p@exemplo.invalid' });
+    const rpc = /\/rest\/v1\/rpc\/([a-z_]+)/.exec(u)?.[1];
+    if (rpc) {
+      hit(`rpc:${rpc}`);
+      if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000 });
+      if (rpc === 'consume_ocr' || rpc === 'consume_ocr_op') return Response.json(true);
+      if (rpc === 'match_recipient') return Response.json({ status: 'matched', unit_id: 'unit-1', alerts: [] });
+      if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: 'matched', unit_id: 'unit-1', alerts: [] }, unit_exists: true }]);
+      if (rpc === 'ocr_shadow_enqueue') return Response.json('unavailable');
+      return Response.json(null);
+    }
+    if (u.startsWith('http://ocr.test')) {
+      hit('ocr_service');
+      if (localDown) throw new TypeError('fetch failed');
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + 'k'.repeat(40));
+      return Response.json(LOCAL_READ);
+    }
+    if (u.includes('generativelanguage.googleapis.com')) {
+      hit('gemini');
+      const cnh = JSON.stringify(init?.body || '').includes('CNH');
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(cnh ? { name: 'Entregador Teste' }
+        : { carrier: 'Correios', recipientName: 'Ana Martins', block: '12B', unit: '23', confidence: 92 }) }] } }], usageMetadata: { promptTokenCount: 10 } });
+    }
+    throw new Error('rede inesperada no teste: ' + u);
+  };
+  return { hits, restore: () => { globalThis.fetch = fetch0; } };
+}
+
+const call = async (POST, body) => {
+  const r = await POST(new Request('https://x.test/api/ocr/analyze-label', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer user-token' },
+    body: JSON.stringify({ tenantId: '22222222-2222-4222-8222-222222222222', imageBase64: IMG, ...body }) }));
+  return { status: r.status, body: await r.json() };
+};
+const BASE_ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'chave-de-teste-nao-real',
+  OCR_SERVICE_URL: 'http://ocr.test', OCR_SERVICE_TOKEN: 'k'.repeat(40), APP_URL: 'https://portariaprime.com.br' };
+
+test('modo atual (padrão, chave do servidor desligada): nenhuma consulta de política, nenhum serviço local', async () => {
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: undefined });
+  const h = harness({ policy: 'hybrid' });
+  try {
+    const { POST } = await import('../../api/ocr/analyze-label.ts');
+    const r = await call(POST, {});
+    assert.equal(r.status, 200);
+    assert.equal(r.body.match.unit_id, 'unit-1');
+    assert.equal(r.body.decision, undefined, 'contrato atual intacto');
+    assert.deepEqual(h.hits, { 'rpc:consume_ocr': 1, gemini: 1, 'rpc:match_recipient': 1 });
+  } finally { h.restore(); restore(); }
+});
+
+test('chave ligada: política "current" ou erro de política = fluxo atual; shadow conta amostra sem mudar a resposta', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  for (const [policy, policyError] of [['current', false], ['hybrid', true]]) {
+    const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+    const h = harness({ policy, policyError });
+    try {
+      const r = await call(POST, {});
+      assert.equal(r.status, 200);
+      assert.equal(h.hits.ocr_service, undefined, `${policy}/${policyError}: sem serviço local`);
+      assert.equal(h.hits.gemini, 1);
+    } finally { h.restore(); restore(); }
+  }
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  const base = harness({ policy: 'current' });
+  let official;
+  try { official = (await call(POST, {})).body; } finally { base.restore(); }
+  const h = harness({ policy: 'shadow' });
+  try {
+    const r = await call(POST, {});
+    assert.deepEqual(r.body, official, 'shadow: resposta oficial idêntica');
+    assert.equal(h.hits['rpc:ocr_shadow_enqueue'], 1);
+    assert.equal(h.hits.ocr_service, undefined, 'individual sem foto retida: nenhuma leitura experimental');
+    assert.equal(h.hits.gemini, 1, 'shadow não chama o Gemini uma segunda vez');
+  } finally { h.restore(); restore(); }
+});
+
+test('híbrido: foto clara pelo leitor local, 1 débito por leitura lógica, zero Gemini; local fora do ar = revisão sem Gemini', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  let h = harness({ policy: 'hybrid' });
+  try {
+    const r = await call(POST, { opId: 'op-12345678' });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.decision, r.body.match.unit_id, r.body.ocrEngine, r.body.requiresConfirmation], ['suggest', 'unit-1', 'paddle', true]);
+    assert.equal(r.body.trackingCode, S10);
+    assert.deepEqual([h.hits.ocr_service, h.hits['rpc:consume_ocr_op'], h.hits['rpc:consume_ocr'], h.hits.gemini], [1, 1, undefined, undefined]);
+  } finally { h.restore(); }
+  h = harness({ policy: 'local', localDown: true });
+  try {
+    const r = await call(POST, {});
+    assert.equal(r.status, 200);
+    assert.equal(r.body.decision, 'review');
+    assert.equal(r.body.match?.status === 'matched' && r.body.match.unit_id, false, 'nada pré-selecionado');
+    assert.equal(h.hits.gemini, undefined, 'modo local: zero Gemini mesmo com chave presente');
+  } finally { h.restore(); restore(); }
+});
+
+test('CNH nunca consulta a política nem o leitor local (modelos de CNH inalterados)', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  const h = harness({ policy: 'local' });
+  try {
+    await call(POST, { kind: 'cnh' });
+    assert.equal(h.hits['rpc:ocr_policy_for'], undefined);
+    assert.equal(h.hits.ocr_service, undefined);
+    assert.equal(h.hits.gemini, 1);
+  } finally { h.restore(); restore(); }
+});
+
+test('cliente do serviço local: prazo inteiro (fração quebrava tudo), erros mapeados e resposta saneada', async () => {
+  const fetch0 = globalThis.fetch;
+  const seen = [];
+  const reply = { value: () => Response.json(LOCAL_READ) };
+  globalThis.fetch = async (url, init) => { seen.push(new Headers(init.headers).get('x-deadline-ms')); return reply.value(init); };
+  try {
+    const r = httpLocalReader('http://ocr.test', 'k'.repeat(40));
+    const x = await r.read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 5799.6083, requestId: 'op-x' });
+    assert.match(seen[0], /^\d+$/);
+    assert.equal(x.regions.length, 9);
+    assert.equal(x.regions[0].injected, undefined, 'campos extras descartados');
+    for (const [status, kind] of [[503, 'busy'], [422, 'invalid_image'], [413, 'invalid_image'], [500, 'unavailable']]) {
+      reply.value = () => new Response('{}', { status });
+      await assert.rejects(r.read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 1000, requestId: 'op-x' }), (e) => e instanceof LocalOcrError && e.kind === kind);
+    }
+    reply.value = () => Response.json({ regions: 'não é lista' });
+    await assert.rejects(r.read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 1000, requestId: 'op-x' }), (e) => e.kind === 'invalid_response');
+    reply.value = (init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('t'), { name: 'TimeoutError' }))));
+    await assert.rejects(r.read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 250, requestId: 'op-x' }), (e) => e.kind === 'timeout');
+    await assert.rejects(httpLocalReader(undefined, undefined).read(Buffer.from('a'), 'image/jpeg', { deadlineMs: 1000, requestId: 'x' }), (e) => e.kind === 'unconfigured');
+  } finally { globalThis.fetch = fetch0; }
+});

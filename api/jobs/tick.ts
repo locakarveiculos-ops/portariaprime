@@ -17,7 +17,9 @@ import { createHash } from 'node:crypto';
 import { metaPackageJob } from '../_lib/meta-packages.js';
 import { syncMetaTemplates } from '../_lib/meta-channel.js';
 import { runBatches } from '../_lib/batch-worker.js';
-import { labelReader } from '../ocr/analyze-label.js';
+import { labelReader, newPathsOn } from '../ocr/analyze-label.js';
+import { runShadow } from '../_lib/ocr/shadow-worker.js';
+import { httpLocalReader } from '../_lib/ocr/local-client.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
 const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
@@ -123,6 +125,18 @@ async function run(request: Request) {
   report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
   const { data: bh, error: bhe } = await svc.rpc('batch_housekeeping');
   report.batch_housekeeping = bhe ? { error: bhe.message } : bh;
+  // OCR novo (desligado por padrão): comparação silenciosa só DEPOIS do trabalho oficial e com orçamento pequeno;
+  // se o lote oficial usou o tempo (pressão), a comparação é a primeira a ser descartada nesta rodada.
+  if (newPathsOn() && optionalEnv('OCR_SERVICE_URL')) {
+    const busy = typeof (report.batches as any)?.done === 'number' && ((report.batches as any).done + (report.batches as any).review) >= 8;
+    if (!busy) {
+      const storage = svc.storage.from('tenant-private');
+      report.ocr_shadow = await runShadow(svc, async (p) => { const { data } = await storage.download(p); return data ? Buffer.from(await data.arrayBuffer()) : null; },
+        httpLocalReader(), { budgetMs: 8_000 }).catch((e) => ({ error: String(e?.code || e?.message || e).slice(0, 120) }));
+    } else report.ocr_shadow = { skipped: 'official_load' };
+    const { data: oh } = await svc.rpc('ocr_housekeeping');
+    report.ocr_housekeeping = oh;
+  }
 
   // Dispositivos gerenciados: retenção (eventos 180 dias, tokens vencidos, senhas Wi-Fi não entregues).
   const { data: mdm, error: me } = await svc.rpc('mdm_retention');

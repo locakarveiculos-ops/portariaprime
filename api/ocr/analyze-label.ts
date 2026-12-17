@@ -14,6 +14,47 @@ import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
 import { env, optionalEnv } from '../_lib/env.js';
 import { normalizeCnh, readCnh } from '../_lib/cnh.js';
 import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
+import { runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
+import { httpLocalReader } from '../_lib/ocr/local-client.js';
+
+/** Caminhos novos (PaddleOCR/híbrido) só existem com OCR_NEW_PATHS=on no servidor E política do condomínio. */
+export const newPathsOn = () => process.env.OCR_NEW_PATHS === 'on';
+const NEW_MODES = new Set(['hybrid', 'local', 'economy']);
+const OP_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+/** Resposta compatível com o PWA atual. Fora de "suggest", nada vem pré-selecionado (status vira escolha manual). */
+export function publicResult(r: PipelineResult) {
+  const m = r.label.match;
+  const suggest = r.decision.decision === 'suggest';
+  const match = !m ? null : suggest ? m : { ...m, unit_id: null, status: m.status === 'matched' || m.status === 'name_only' ? 'ambiguous' : m.status };
+  return { ...r.label, match, ocrEngine: r.engine, decision: r.decision.decision, reviewReasons: r.decision.reasons.slice(0, 6), hint: r.decision.hint,
+    candidateUnitId: suggest ? null : r.decision.unitId, bulkEligible: r.decision.bulkEligible, requiresConfirmation: true,
+    external: { called: r.external.called, status: r.external.status ?? null, refused: r.external.refused ?? null }, timingsMs: r.timings };
+}
+
+/** Dependências do pipeline com a sessão do operador (cadastro) e o service só para orçamento externo. */
+function pipelineDeps(client: SupabaseClient, tenantId: string, op: string, mode: OcrMode) {
+  const wantsGemini = (mode === 'hybrid' || mode === 'economy') && !!optionalEnv('GEMINI_API_KEY');
+  const svc = wantsGemini ? serviceClient() : null;
+  return {
+    reader: httpLocalReader(),
+    match: async (name: string | null, hyps: unknown[]) => {
+      const { data, error } = await client.rpc('match_recipient_hypotheses', { p_tenant: tenantId, p_name: name, p_hyps: hyps });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    },
+    gemini: wantsGemini ? new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }) : null,
+    budget: !svc ? null : {
+      reserve: async (reason: string, model: string) => {
+        const { data, error } = await svc.rpc('ocr_external_reserve', { p_tenant: tenantId, p_op: op, p_model: model, p_reason: reason });
+        return error ? { refused: 'budget_error' } : data;
+      },
+      finish: async (id: string, g: any) => {
+        await svc.rpc('ocr_external_finish', { p_id: id, p_status: g.status, p_model_returned: g.modelReturned, p_latency_ms: g.latencyMs, p_usage: g.usage });
+      },
+    },
+  };
+}
 
 const NSTR = { type: Type.STRING, nullable: true };
 const SCHEMA = {
@@ -148,7 +189,19 @@ async function viewCnhPhoto(client: SupabaseClient, tenantId: string, courierId:
 export const labelReader = (): BatchDeps => {
   // Criado só na primeira leitura: sem lote na fila, o worker não depende da chave da IA.
   let ai: GoogleGenAI | null = null;
-  return { read: async (mime, data) => normalizeLabel(await readLabel(ai ??= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data)) };
+  const deps: BatchDeps = { read: async (mime, data) => normalizeLabel(await readLabel(ai ??= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data)) };
+  if (!newPathsOn()) return deps;   // padrão: lote idêntico ao atual, sem consulta de modo
+  const svc = serviceClient();
+  deps.modeFor = async (itemId) => {
+    const { data, error } = await svc.rpc('batch_item_mode', { p_item: itemId });
+    return (error || typeof data !== 'string' ? 'current' : data) as OcrMode;
+  };
+  deps.local = (svcClient, itemId, tenantId) => {
+    const op = `item:${itemId}`;
+    const p = pipelineDeps(svcClient, tenantId, op, 'hybrid');
+    return { reader: p.reader, gemini: p.gemini, budget: p.budget };
+  };
+  return deps;
 };
 
 export const POST = handler(async (request) => {
@@ -174,6 +227,29 @@ export const POST = handler(async (request) => {
   const { client } = await requireUser(request);
   // Foto da CNH (opt-in do porteiro, entregador já confirmado): sem IA e sem franquia. Vercel Hobby: sem função nova.
   if (body.kind === 'cnh-photo') return json(await saveCnhPhoto(client, body.tenantId, body.courierId, m[1], m[2]));
+
+  // Modos novos: só etiqueta (CNH nunca), só com a chave do servidor ligada. Erro ao ler a política = fluxo atual.
+  let mode: OcrMode = 'current', uiDeadline = 8000;
+  if (newPathsOn() && body.kind !== 'cnh') {
+    const { data: pol, error: pe } = await client.rpc('ocr_policy_for', { p_tenant: body.tenantId });
+    if (!pe && typeof pol?.mode === 'string') { mode = pol.mode; uiDeadline = Math.min(8000, Number(pol.ui_deadline_ms) || 8000); }
+  }
+  if (NEW_MODES.has(mode)) {
+    const started = performance.now();
+    const op = `single:${typeof body.opId === 'string' && OP_ID.test(body.opId) ? body.opId : randomUUID()}`;
+    // Uma leitura lógica = um débito de franquia (repetição de transporte com o mesmo opId não debita de novo).
+    const { data: ok, error: ce } = await client.rpc('consume_ocr_op', { p_tenant: body.tenantId, p_op: op, p_mode: mode });
+    if (ce) rpcError(ce);
+    if (!ok) return json({ error: 'Leitura automática indisponível (plano ou franquia do mês). Digite os dados manualmente.', manual: true }, 402);
+    try {
+      const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, mode),
+        { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode, deadlineAt: started + uiDeadline - 600, requestId: op });
+      return json(publicResult(r));
+    } catch (e: any) {
+      console.error('[ocr-local] leitura indisponível', e?.code || e?.name || '');
+      return json({ error: 'Não foi possível ler a etiqueta agora. Digite os dados manualmente.', manual: true }, 502);
+    }
+  }
   const ai = new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') });
   const { data: allowed, error } = await client.rpc('consume_ocr', { p_tenant: body.tenantId });
   if (error) rpcError(error);
@@ -193,9 +269,15 @@ export const POST = handler(async (request) => {
   try {
     const label = normalizeLabel(await readLabel(ai, m[1], m[2], { retry: body.retry === true }));
     // Correspondência no servidor, com a sessão do operador (RLS/is_staff). Cadastros não vão para a IA.
-    const { data: match, error: me } = await client.rpc('match_recipient', {
+    const matchCall = client.rpc('match_recipient', {
       p_tenant: body.tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit,
     });
+    // Comparação silenciosa: a leitura individual não retém a foto; a amostra é só contabilizada (perda conhecida),
+    // em paralelo com a conferência oficial. Falha aqui nunca afeta a resposta.
+    const shadowCall = mode === 'shadow'
+      ? Promise.resolve(serviceClient().rpc('ocr_shadow_enqueue', { p_tenant: body.tenantId, p_flow: 'single', p_ref: randomUUID(), p_item: null }))
+      : null;
+    const [{ data: match, error: me }] = await Promise.all([matchCall, shadowCall?.catch(() => null)]);
     return json({ ...label, match: me ? null : match });
   } catch (e: any) {
     console.error('[ocr] leitura indisponível', e?.status || '');

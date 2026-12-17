@@ -6,6 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
 
 export interface Label {
   carrier: string; recipientName: string | null; block: string | null; unit: string | null;
@@ -14,11 +15,16 @@ export interface Label {
 export interface BatchDeps {
   /** Lê a etiqueta (OCR). Lança erro se indisponível. */
   read: (mimeType: string, base64: string) => Promise<Label>;
+  /** Modo congelado do item (batch_item_mode). Ausente = fluxo atual, sem nenhuma chamada extra. */
+  modeFor?: (itemId: string) => Promise<OcrMode>;
+  /** Pipeline local/híbrido (mesma regra da leitura individual). Só usado nos modos novos. */
+  local?: (svc: SupabaseClient, itemId: string, tenantId: string) => Omit<PipelineDeps, 'match'>;
 }
-interface Claimed { id: string; batch_id: string; tenant_id: string; position: number; photo_path: string; attempts: number; carrier: string | null }
+const NEW_MODES = new Set<OcrMode>(['hybrid', 'local', 'economy']);
+export interface Claimed { id: string; batch_id: string; tenant_id: string; position: number; photo_path: string; attempts: number; carrier: string | null }
 
 const BUCKET = 'tenant-private';
-const CONCURRENCY = 4;
+const CONCURRENCY = Math.min(8, Math.max(1, Number(process.env.BATCH_CONCURRENCY) || 4));
 
 async function rpc<T = any>(svc: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await svc.rpc(fn, args);
@@ -26,8 +32,36 @@ async function rpc<T = any>(svc: SupabaseClient, fn: string, args: Record<string
   return data as T;
 }
 
+/**
+ * Modos novos: leitura local (+ reserva no híbrido) → hipóteses → conferência no cadastro → SUGESTÃO para o operador.
+ * Nunca chama batch_receive: item claro fica "pronto para conferir" (ready_to_confirm); dúvida fica pendente.
+ */
+async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed, mode: OcrMode, bytes: Buffer): Promise<'review' | 'error'> {
+  const result = (status: 'review' | 'error', reason: string, ocr: unknown, unit: string | null) =>
+    rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit }).then(() => status);
+  if (!(await rpc<boolean>(svc, 'batch_consume_ocr_op', { p_item: it.id, p_mode: mode }))) return result('review', 'ocr_unavailable', null, null);
+  const r = await runLabelPipeline({
+    ...deps.local!(svc, it.id, it.tenant_id),
+    match: (name, hyps) => rpc(svc, 'batch_match_hypotheses', { p_item: it.id, p_name: name, p_hyps: hyps }),
+  }, { bytes, mime: 'image/jpeg', mode, deadlineAt: performance.now() + 15_000, requestId: `item:${it.id}` });
+  const suggest = r.decision.decision === 'suggest';
+  const ocr = { recipientName: r.label.recipientName, block: r.label.block, unit: r.label.unit, carrier: r.label.carrier,
+    trackingCode: r.label.trackingCode, alerts: r.label.alerts.slice(0, 4),
+    suggestion: { decision: r.decision.decision, reasons: r.decision.reasons.slice(0, 4), hint: r.decision.hint, bulk: suggest && r.decision.bulkEligible,
+      engine: r.engine, candidate_unit: suggest ? null : r.decision.unitId, mode } };
+  return result('review', suggest ? 'ready_to_confirm' : 'needs_review', ocr, suggest ? r.decision.unitId : null);
+}
+
 /** Um item: OCR → correspondência → registro (matched) ou pendência. Nunca lança: o resultado vai para o banco. */
 export async function processItem(svc: SupabaseClient, deps: BatchDeps, it: Claimed): Promise<'done' | 'review' | 'error'> {
+  const mode: OcrMode = deps.modeFor ? await deps.modeFor(it.id).catch(() => 'current' as OcrMode) : 'current';
+  const out = await processItemCurrentOrNew(svc, deps, it, mode);
+  // Comparação silenciosa: enfileirada DEPOIS do resultado oficial; falha nunca afeta o item.
+  if (mode === 'shadow' && out !== 'error') await svc.rpc('ocr_shadow_enqueue', { p_tenant: it.tenant_id, p_flow: 'batch', p_ref: it.id, p_item: it.id }).then(() => {}, () => {});
+  return out;
+}
+
+async function processItemCurrentOrNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed, mode: OcrMode): Promise<'done' | 'review' | 'error'> {
   const review = async (reason: string, ocr: unknown = null, unit: string | null = null, status: 'review' | 'error' = 'review') => {
     await rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit });
     return status;
@@ -35,6 +69,7 @@ export async function processItem(svc: SupabaseClient, deps: BatchDeps, it: Clai
   try {
     const { data: file, error: fe } = await svc.storage.from(BUCKET).download(it.photo_path);
     if (fe || !file) return await review('photo_missing', null, null, 'error');
+    if (NEW_MODES.has(mode) && deps.local) return await processItemNew(svc, deps, it, mode, Buffer.from(await file.arrayBuffer()));
     if (!(await rpc<boolean>(svc, 'batch_consume_ocr', { p_item: it.id }))) return await review('ocr_unavailable');
     let label: Label;
     try { label = await deps.read('image/jpeg', Buffer.from(await file.arrayBuffer()).toString('base64')); }
