@@ -17,7 +17,7 @@ function env(vars) {
   return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 }
 
-function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' } } = {}) {
+function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' }, requiredMs = 0 } = {}) {
   const hits = {};
   const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
   const fetch0 = globalThis.fetch;
@@ -38,6 +38,7 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
     if (u.startsWith('http://ocr.test')) {
       hit('ocr_service');
       if (localDown) throw new TypeError('fetch failed');
+      if (requiredMs > Number(new Headers(init.headers).get('x-deadline-ms'))) throw new DOMException('Prazo local', 'TimeoutError');
       assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + 'k'.repeat(40));
       return Response.json(LOCAL_READ);
     }
@@ -211,6 +212,25 @@ test('híbrido individual: sem sugestão segura do leitor local, a segunda opç�
       const r = await call(POST, { opId: 'op-12345678' });
       assert.deepEqual([r.body.decision, r.body.ocrEngine, h.hits.gemini], ['suggest', 'paddle', undefined]);
     } finally { h.restore(); }
+  } finally { restore(); }
+});
+
+test('híbrido individual: 9.318 ms de processamento cabem no prazo efetivo; excedê-lo mantém a reserva única', async () => {
+  const { POST, HYBRID_LOCAL_WINDOW_MS } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  try {
+    for (const requiredMs of [9318, 15000]) {
+      const h = harness({ policy: 'hybrid', requiredMs });
+      try {
+        const r = await call(POST, { opId: `op-prazo-${requiredMs}` });
+        assert.equal(r.status, 200);
+        assert.equal(h.hits.ocr_service, 1);
+        assert.equal(h.hits['rpc:consume_ocr_op'], 1);
+        assert.equal(r.body.ocrEngine, requiredMs === 9318 ? 'paddle' : 'gemini');
+        assert.equal(h.hits.gemini ?? 0, requiredMs === 9318 ? 0 : 1);
+      } finally { h.restore(); }
+    }
+    assert.ok(HYBRID_LOCAL_WINDOW_MS + 12000 <= 25000, 'deixar ao menos 5 s para demais etapas no cliente de 30 s');
   } finally { restore(); }
 });
 

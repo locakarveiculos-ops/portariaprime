@@ -35,10 +35,10 @@ export function publicResult(r: PipelineResult) {
 }
 
 /**
- * Janela do leitor local no híbrido individual. Etiquetas reais do piloto levaram até ~8,2 s no motor (muitas regiões);
- * com 6,5 s a leitura terminava na Oracle mas já tinha virado falha (Gemini). Depois da janela, a segunda opção.
+ * Híbrido individual: a janela inclui débito, margens e rede. Com 9,5 s sobraram 8,55 s para uma leitura de 9,32 s.
+ * O motor mantém o teto de 10 s; dos 30 s do cliente ficam 12 s para o Gemini e 6 s para as demais etapas.
  */
-export const HYBRID_LOCAL_WINDOW_MS = 9500;
+export const HYBRID_LOCAL_WINDOW_MS = 12_000;
 
 const REASON_CODES: [RegExp, string][] = [[/Leitor local indispon/, 'local_indisponivel'], [/Caractere duvidoso/, 'caractere_duvidoso'],
   [/outra unidade/, 'nome_de_outra_unidade'], [/Mais de uma unidade|homônimos/, 'ambiguo'], [/não identificados no complemento/, 'complemento_sem_unidade'],
