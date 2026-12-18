@@ -506,6 +506,18 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, Image.DecompressionBombError, Image.UnidentifiedImageError, OSError) as e:
             return self.send(422, {"error": "invalid_image", "detail": type(e).__name__})
 
+    def discard_body(self):
+        """Lê e descarta o corpo (limitado a MAX_BYTES) antes de responder com erro. Sem isso, quem está na frente
+        (túnel/proxy) vê a conexão reiniciada e devolve 502 no lugar do status real. Corpo acima do limite: fecha."""
+        try:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            n = 0
+        if 0 < n <= MAX_BYTES:
+            self.rfile.read(n)
+        elif n > MAX_BYTES:
+            self.close_connection = True
+
     def authorized(self) -> bool:
         got = self.headers.get("Authorization", "")
         return bool(TOKEN) and hmac.compare_digest(got.encode(), f"Bearer {TOKEN}".encode())
@@ -525,8 +537,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/v1/read", "/v1/crop"):
+            self.discard_body()
             return self.send(404, {"error": "not_found"})
         if not self.authorized():
+            self.discard_body()
             return self.send(401, {"error": "unauthorized"})
         if self.path == "/v1/crop":
             return self.crop()
@@ -534,6 +548,7 @@ class Handler(BaseHTTPRequestHandler):
         rid = self.headers.get("X-Request-Id", "")[:80]
         rid_h = hashlib.sha256(rid.encode()).hexdigest()[:10] if rid else None
         if not ENGINE.ready:
+            self.discard_body()
             return self.send(503, {"error": "not_ready", "reason": ENGINE.reason})
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -541,6 +556,7 @@ class Handler(BaseHTTPRequestHandler):
             length = -1
         if length <= 0 or length > MAX_BYTES:
             ENGINE.stats["bad_request"] += 1
+            self.discard_body()
             return self.send(413 if length > MAX_BYTES else 400, {"error": "invalid_size"})
         mime = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         try:

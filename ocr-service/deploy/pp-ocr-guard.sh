@@ -32,9 +32,25 @@ awk -v p="$psi_mem" 'BEGIN{exit !(p>5)}' && why="pressao_memoria_${psi_mem}"
 [ "$hi" -ge 3 ] && why="carga_${load}_3min"
 [ "$pm2" != "$(cat "$STATE/base_pm2")" ] && why="tubarao_pm2_mudou"
 [ "$dk" != "$(cat "$STATE/base_docker")" ] && why="containers_mudaram"
-case "$SIM" in memoria) why="simulado_memoria";; psi) why="simulado_psi";; carga) why="simulado_carga";; pm2) why="simulado_pm2";; containers) why="simulado_containers";; esac
+# Requisições do Tubarão (Cloudflare Analytics, só leitura) a cada 5 min: 2 janelas degradadas seguidas ou 3 falhas
+# seguidas de telemetria param o OCR. Amostra pequena não decide nada (fica registrada como "insufficient").
+tub="sem_checagem"
+if [ -f /etc/pp-ocr/guard.env ] && [ $(( $(date +%s) - $(cat "$STATE/tub_last" 2>/dev/null || echo 0) )) -ge 290 ]; then
+  date +%s > "$STATE/tub_last"
+  out=$(set -a; . /etc/pp-ocr/guard.env; set +a; timeout 60 python3 /opt/portariaprime-ocr/b/pp-ocr-tubarao-check.py 2>/dev/null)
+  verdict=$(echo "$out" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["verdict"])
+except Exception: print("telemetry_error")')
+  echo "$(date -u +%FT%TZ) $out" | sed -E 's/"host": "[^"]*", //' >> "$STATE/tubarao.log"; tail -n 2000 "$STATE/tubarao.log" > "$STATE/tubarao.tmp" && mv "$STATE/tubarao.tmp" "$STATE/tubarao.log"
+  deg=$(cat "$STATE/tub_deg" 2>/dev/null || echo 0); tel=$(cat "$STATE/tub_tel" 2>/dev/null || echo 0)
+  case "$verdict" in degraded) deg=$((deg+1)); tel=0;; telemetry_error) tel=$((tel+1));; *) deg=0; tel=0;; esac
+  echo "$deg" > "$STATE/tub_deg"; echo "$tel" > "$STATE/tub_tel"; tub="$verdict"
+fi
+[ "$(cat "$STATE/tub_deg" 2>/dev/null || echo 0)" -ge 2 ] && why="tubarao_degradado_2_janelas"
+[ "$(cat "$STATE/tub_tel" 2>/dev/null || echo 0)" -ge 3 ] && why="tubarao_sem_telemetria"
+case "$SIM" in memoria) why="simulado_memoria";; psi) why="simulado_psi";; carga) why="simulado_carga";; pm2) why="simulado_pm2";; containers) why="simulado_containers";; tubarao) why="simulado_tubarao";; esac
 
-echo "$(date -u +%FT%TZ) avail=${avail} psi_mem=${psi_mem} load=${load} swap=${swap_used} oom=${oom} pm2=${pm2} motivo=${why:-ok}" >> "$LOG"
+echo "$(date -u +%FT%TZ) avail=${avail} psi_mem=${psi_mem} load=${load} swap=${swap_used} oom=${oom} pm2=${pm2} tubarao=${tub} motivo=${why:-ok}" >> "$LOG"
 tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 if [ -n "$why" ]; then
   if [ "$DRY" = 1 ]; then echo "PARARIA: $why"; exit 0; fi
