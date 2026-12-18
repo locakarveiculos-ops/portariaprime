@@ -29,6 +29,8 @@ export interface DecisionOut {
   /** Classe do caso (A/B/C) para métricas. */
   klass: 'A' | 'B' | 'C';
   swappedByName: boolean;
+  /** Conflito de cadastro (nome de outra unidade, homônimos, dois destinos possíveis): nunca vai para a IA decidir. */
+  conflict: boolean;
 }
 
 const SWAP_ALERT = /trocados na etiqueta/i;
@@ -45,7 +47,7 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
     : q.includes('glare') ? 'Incline a etiqueta para tirar o reflexo e fotografe de novo.'
     : q.includes('blur') ? 'Segure firme e aproxime: a foto ficou tremida.' : null;
   const out = (decision: Decision, klass: 'A' | 'B' | 'C', extra: Partial<DecisionOut> = {}): DecisionOut =>
-    ({ decision, klass, unitId: null, match: null, reasons, hint, bulkEligible: false, swappedByName: false, ...extra });
+    ({ decision, klass, unitId: null, match: null, reasons, hint, bulkEligible: false, swappedByName: false, conflict: false, ...extra });
 
   if (opts.localFailed) { reasons.push('Leitor local indisponível.'); return out('fallback', 'B'); }
   // Duas leituras incompatíveis do complemento: dúvida visual (pixels existem). Nunca escolher sozinho.
@@ -56,11 +58,11 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
   // Hipótese de caractere duvidoso que aponta para unidade existente: dúvida real entre destinos (ex.: 128 × 12B).
   if (confusable.some((c) => c.unitExists)) {
     reasons.push(`Caractere duvidoso no endereço (${confusable.map((c) => c.hypothesis.transforms.at(-1)).join('; ')}): confira na foto.`);
-    return out('review', 'C');
+    return out('review', 'C', { conflict: true });
   }
   const statuses = solid.map((c) => c.match.status);
-  if (statuses.includes('conflict')) { reasons.push('O nome lido é de morador de outra unidade.'); return out('review', 'C', { match: solid.find((c) => c.match.status === 'conflict')!.match }); }
-  if (statuses.includes('ambiguous')) { reasons.push('Mais de uma unidade ou homônimos: escolha o destino.'); return out('review', 'C', { match: solid.find((c) => c.match.status === 'ambiguous')!.match }); }
+  if (statuses.includes('conflict')) { reasons.push('O nome lido é de morador de outra unidade.'); return out('review', 'C', { conflict: true, match: solid.find((c) => c.match.status === 'conflict')!.match }); }
+  if (statuses.includes('ambiguous')) { reasons.push('Mais de uma unidade ou homônimos: escolha o destino.'); return out('review', 'C', { conflict: true, match: solid.find((c) => c.match.status === 'ambiguous')!.match }); }
 
   const existing = solid.filter((c) => c.unitExists);
   const matchedUnits = [...new Set(solid.filter((c) => c.match.status === 'matched' && c.match.unit_id).map((c) => c.match.unit_id!))];
@@ -76,16 +78,16 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
   // Duas orientações sem marcador apontando para unidades que existem: risco real, sempre revisão.
   const unmarked = solid.filter((c) => c.hypothesis.origin === 'ordem_bloco_unidade' || c.hypothesis.origin === 'ordem_unidade_bloco'
     || (c.hypothesis.origin === 'campos' && solid.length === 2));
-  if (matchedUnits.length > 1) { reasons.push('Leituras levam a unidades diferentes: confira.'); return out('review', 'C'); }
+  if (matchedUnits.length > 1) { reasons.push('Leituras levam a unidades diferentes: confira.'); return out('review', 'C', { conflict: true }); }
   if (unmarked.length === 2 && unmarked.every((c) => c.unitExists)) {
     reasons.push('As duas leituras (bloco/apartamento e apartamento/bloco) existem neste condomínio: confira o destino.');
     // O destino confirmado pelo nome aparece como candidato (com o motivo), nunca pré-selecionado em silêncio.
     if (matchedUnits.length === 1) {
       const hit = solid.find((c) => c.match.unit_id === matchedUnits[0] && c.match.status === 'matched')!;
       reasons.push('O nome confere com uma delas: confirme antes de registrar.');
-      return out('review', 'C', { unitId: hit.match.unit_id, match: hit.match });
+      return out('review', 'C', { conflict: true, unitId: hit.match.unit_id, match: hit.match });
     }
-    return out('review', 'C');
+    return out('review', 'C', { conflict: true });
   }
 
   if (matchedUnits.length === 1) {
@@ -94,11 +96,11 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
     const inverted = hit.hypothesis.origin === 'ordem_unidade_bloco' || swapAlert;
     if (hit.hypothesis.explicit && swapAlert) {
       reasons.push('A ordem impressa (com marcador) contraria o cadastro: confira bloco e apartamento.');
-      return out('review', 'C', { match: hit.match, unitId: hit.match.unit_id });
+      return out('review', 'C', { conflict: true, match: hit.match, unitId: hit.match.unit_id });
     }
     if (existing.length > 1 && existing.some((c) => c.match.unit_id !== matchedUnits[0] && c.unitExists && c.hypothesis.origin !== 'campos')) {
       reasons.push('Outra leitura também corresponde a uma unidade existente: confira.');
-      return out('review', 'C', { match: hit.match, unitId: hit.match.unit_id });
+      return out('review', 'C', { conflict: true, match: hit.match, unitId: hit.match.unit_id });
     }
     if (inverted) reasons.push('Ordem conferida pelo nome.');
     const clean = !inverted && !visualDoubt && !(hit.match.alerts || []).length && !hypAlerts.length;

@@ -34,6 +34,35 @@ export function publicResult(r: PipelineResult) {
     external: { called: r.external.called, status: r.external.status ?? null, refused: r.external.refused ?? null }, timingsMs: r.timings };
 }
 
+/** Janela do leitor local no híbrido individual (variante B na Oracle: ~4,2 s de motor + rede). Depois, a segunda opção. */
+export const HYBRID_LOCAL_WINDOW_MS = 6500;
+
+/**
+ * Segunda opção do híbrido: o MESMO fluxo atual do Gemini (prompt, esquema, normalização e conferência no cadastro), com
+ * UM modelo e UMA chamada por leitura lógica, dentro do orçamento do condomínio. Sem novo débito de franquia (a leitura
+ * já foi debitada uma vez). Recusa de orçamento ou falha = null (vale a pendência do leitor local).
+ */
+async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string) {
+  if (!optionalEnv('GEMINI_API_KEY')) return null;
+  const model = optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon';
+  const svc = serviceClient();
+  const { data: res, error } = await svc.rpc('ocr_external_reserve', { p_tenant: tenantId, p_op: op, p_model: model, p_reason: reason });
+  if (error || !res?.id) return null;
+  const t0 = performance.now();
+  const finish = (status: string) => svc.rpc('ocr_external_finish', { p_id: res.id, p_status: status, p_model_returned: model,
+    p_latency_ms: Math.round(performance.now() - t0), p_usage: null }).then(() => {}, () => {});
+  try {
+    const label = normalizeLabel(await readLabel(new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data, { only: model }));
+    const { data: match, error: me } = await client.rpc('match_recipient', { p_tenant: tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
+    await finish('ok');
+    return { ...label, match: me ? null : match, ocrEngine: 'gemini', secondOption: true, requiresConfirmation: true };
+  } catch (e: any) {
+    console.error('[ocr-hibrido] segunda opção indisponível', e?.status || e?.name || '');
+    await finish('error');
+    return null;
+  }
+}
+
 /** Dependências do pipeline com a sessão do operador (cadastro) e o service só para orçamento externo. */
 function pipelineDeps(client: SupabaseClient, tenantId: string, op: string, mode: OcrMode) {
   const wantsGemini = (mode === 'hybrid' || mode === 'economy') && !!optionalEnv('GEMINI_API_KEY');
@@ -88,8 +117,9 @@ Campo ilegível ou ausente = null; não invente. confidence de 0 a 100, honesta.
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
-export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string, { retry = false } = {}) {
-  const models = [optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon', optionalEnv('GEMINI_OCR_FALLBACK_MODEL') || 'gemini-2.5-flash']
+export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string, { retry = false, only }: { retry?: boolean; only?: string } = {}) {
+  // only: UM modelo (segunda opção do híbrido = no máximo uma chamada paga por leitura lógica).
+  const models = only ? [only] : [optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon', optionalEnv('GEMINI_OCR_FALLBACK_MODEL') || 'gemini-2.5-flash']
     .filter((v, i, a) => a.indexOf(v) === i);
   // O botão de releitura prioriza o outro modelo sem duplicar chamadas em toda etiqueta incompleta.
   if (retry) models.reverse();
@@ -246,6 +276,14 @@ export const POST = handler(async (request) => {
     if (ce) rpcError(ce);
     if (!ok) return json({ error: 'Leitura automática indisponível (plano ou franquia do mês). Digite os dados manualmente.', manual: true }, 402);
     try {
+      if (mode === 'hybrid') {
+        // Híbrido individual: leitor local primeiro; sem sugestão segura (e sem conflito de cadastro), o Gemini atual responde.
+        const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, 'local'),
+          { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op });
+        if (r.decision.decision === 'suggest' || r.decision.conflict) return json({ ...publicResult(r), ocrEngine: r.engine });
+        const second = await geminiSecondOption(client, body.tenantId, op, m[1], m[2], r.localError ? 'local_failure' : 'no_destination');
+        return json(second ?? publicResult(r));
+      }
       const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, mode),
         { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode, deadlineAt: started + uiDeadline - 600, requestId: op });
       return json(publicResult(r));

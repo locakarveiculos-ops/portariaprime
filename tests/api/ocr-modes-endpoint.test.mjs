@@ -17,7 +17,7 @@ function env(vars) {
   return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 }
 
-function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100 } = {}) {
+function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' } } = {}) {
   const hits = {};
   const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
   const fetch0 = globalThis.fetch;
@@ -30,7 +30,8 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
       if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000, hybrid_pct: hybridPct });
       if (rpc === 'consume_ocr' || rpc === 'consume_ocr_op') return Response.json(true);
       if (rpc === 'match_recipient') return Response.json({ status: 'matched', unit_id: 'unit-1', alerts: [] });
-      if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: 'matched', unit_id: 'unit-1', alerts: [] }, unit_exists: true }]);
+      if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: hypStatus, unit_id: hypStatus === 'matched' ? 'unit-1' : null, alerts: [] }, unit_exists: hypStatus !== 'not_found' }]);
+      if (rpc === 'ocr_external_reserve') return Response.json(reserve);
       if (rpc === 'ocr_shadow_enqueue') return Response.json('unavailable');
       return Response.json(null);
     }
@@ -174,5 +175,41 @@ test('híbrido liberado só para a fração configurada das leituras individuais
         assert.equal(h.hits.gemini, local ? undefined : 1, 'fora da fração: Gemini atual, uma vez');
       } finally { h.restore(); }
     }
+  } finally { restore(); }
+});
+
+test('híbrido individual: sem sugestão segura do leitor local, a segunda opção é o Gemini ATUAL (1 chamada, 1 modelo, sem novo débito)', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on', GEMINI_OCR_MODEL: 'modelo-aprovado-teste' });
+  try {
+    for (const [why, opts] of [['nenhum morador confere', { hypStatus: 'not_found' }], ['leitor local fora do ar', { localDown: true }]]) {
+      const h = harness({ policy: 'hybrid', ...opts });
+      try {
+        const r = await call(POST, { opId: 'op-12345678' });
+        assert.equal(r.status, 200, why);
+        assert.deepEqual([r.body.ocrEngine, r.body.secondOption, r.body.match?.unit_id], ['gemini', true, 'unit-1'], `${why}: resposta do fluxo atual`);
+        assert.equal(h.hits.gemini, 1, `${why}: uma única chamada paga`);
+        assert.deepEqual([h.hits['rpc:ocr_external_reserve'], h.hits['rpc:ocr_external_finish'], h.hits['rpc:consume_ocr_op'], h.hits['rpc:consume_ocr']], [1, 1, 1, undefined],
+          `${why}: orçamento registrado; franquia debitada uma vez só`);
+      } finally { h.restore(); }
+    }
+    // Conflito de cadastro: nunca vai para a IA decidir a pessoa.
+    let h = harness({ policy: 'hybrid', hypStatus: 'conflict' });
+    try {
+      const r = await call(POST, { opId: 'op-12345678' });
+      assert.deepEqual([r.body.decision, h.hits.gemini], ['review', undefined], 'conflito: revisão humana, zero Gemini');
+    } finally { h.restore(); }
+    // Orçamento recusado (limite/disjuntor): fica a pendência do leitor local, sem chamada paga.
+    h = harness({ policy: 'hybrid', hypStatus: 'not_found', reserve: { refused: 'daily_limit' } });
+    try {
+      const r = await call(POST, { opId: 'op-12345678' });
+      assert.deepEqual([r.body.decision, h.hits.gemini], ['review', undefined]);
+    } finally { h.restore(); }
+    // Foto clara: o leitor local resolve; nenhuma chamada ao Gemini.
+    h = harness({ policy: 'hybrid' });
+    try {
+      const r = await call(POST, { opId: 'op-12345678' });
+      assert.deepEqual([r.body.decision, r.body.ocrEngine, h.hits.gemini], ['suggest', 'paddle', undefined]);
+    } finally { h.restore(); }
   } finally { restore(); }
 });
