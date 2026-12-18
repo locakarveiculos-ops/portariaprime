@@ -50,12 +50,12 @@ Toda alteração exige permissão de plataforma (`modules_manage`), motivo, hist
     - estado ou reinícios do `tubarao-backend` mudarem;
     - estado ou reinícios de qualquer container mudarem.
   - Com esse arquivo presente, o serviço **não religa** (`ConditionPathExists`).
-  - Testado com métricas simuladas: .
-  - **Requisições do Tubarão** (, a cada 5 min, só leitura): Cloudflare Analytics da API real  (a que chega à VM). A janela de 15 min é comparada com a mesma janela de 24 h antes: volume, 5xx, 52x (timeout ou origem) e p95 da origem.
+  - Testado com métricas simuladas: `pp-ocr-guard.sh --simulate memoria`.
+  - **Requisições do Tubarão** (`pp-ocr-tubarao-check.py`, a cada 5 min, só leitura): Cloudflare Analytics da API real `app-api.tubaraoemprestimo.com.br` (a que chega à VM). A janela de 15 min é comparada com a mesma janela de 24 h antes: volume, 5xx, 52x (timeout ou origem) e p95 da origem.
     - Para o OCR com 2 janelas degradadas seguidas, ou seja: 5xx ≥ 3 e mais que o dobro da referência, 52x ≥ 2 acima da referência, ou p95 mais de 20% **e** mais de 50 ms acima.
     - Também para com 3 falhas seguidas de telemetria.
-    - Com menos de 20 requisições em alguma das duas janelas, não decide ().
-    - Token só de leitura da zona do Tubarão em  (root, 600); ele nunca vai para a Vercel nem para o processo de OCR.
+    - Com menos de 20 requisições em alguma das duas janelas, não decide (`insufficient`).
+    - Token só de leitura da zona do Tubarão em `/etc/pp-ocr/guard.env` (root, 600); ele nunca vai para a Vercel nem para o processo de OCR.
 - **Variante anterior (A):** o `pp-ocr` continua instalado, parado e desativado, para recuperação. Nunca rodar as duas variantes juntas: o instalador recusa se a A estiver ativa.
 
 Verificação, só leitura:
@@ -73,11 +73,11 @@ sudo tail -n 5 /var/lib/pp-ocr-guard/guard.log
   - Os túneis `cloudflared` que existem na VM são do Tubarão e **não podem** ser alterados.
   - Sem esse caminho, o OCR fica fora do tráfego real.
 - **Provisionado (18/12/2026, valores não secretos):**
-  - Zero Trust: time ; service token  (expira em 17/12/2027); política reutilizável  (Service Auth, só esse token); aplicação Access  em , com 401 em vez de redirecionamento.
-  - Túnel dedicado  (configuração remota): só  vai para , com Access obrigatório e audiência conferida no conector; o resto responde 404 ( e  não são publicados). DNS  em CNAME com proxy, criado por último.
-  - Na VM:  (conector próprio, 20% de CPU, 256 MB) com  (root, 600). Os conectores do Tubarão não foram tocados (mesmos PIDs).
-  - Vercel, só produção e como : , , , , . O Preview não tem nenhuma delas.
-  - Rotação: novo service token no Access, trocar as duas variáveis na Vercel e publicar de novo; o token do túnel se troca em  e depois com .
+  - Zero Trust: time `icy-silence-9c8f`; service token `portariaprime-ocr-vercel` (expira em 17/12/2027); política reutilizável `pp-ocr-service-auth` (Service Auth, só esse token); aplicação Access `Portaria Prime OCR (piloto)` em `ocr.portariaprime.com.br`, com 401 em vez de redirecionamento.
+  - Túnel dedicado `portariaprime-ocr` (configuração remota): só `^/v1/(read|crop)$` vai para `http://127.0.0.1:8765`, com Access obrigatório e audiência conferida no conector; o resto responde 404 (`/v1/stats` e `/readyz` não são publicados). DNS `ocr` em CNAME com proxy, criado por último.
+  - Na VM: `pp-ocr-tunnel.service` (conector próprio, 20% de CPU, 256 MB) com `/etc/pp-ocr/tunnel.env` (root, 600). Os conectores do Tubarão não foram tocados (mesmos PIDs).
+  - Vercel, só produção e como `Sensitive`: `OCR_SERVICE_URL`, `OCR_SERVICE_TOKEN`, `OCR_ACCESS_CLIENT_ID`, `OCR_ACCESS_CLIENT_SECRET`, `OCR_NEW_PATHS`. O Preview não tem nenhuma delas.
+  - Rotação: novo service token no Access, trocar as duas variáveis na Vercel e publicar de novo; o token do túnel se troca em `/etc/pp-ocr/tunnel.env` e depois com `systemctl restart pp-ocr-tunnel`.
 - **Já pronto no código:**
   - `local-client.ts` envia `CF-Access-Client-Id` e `CF-Access-Client-Secret` (variáveis `OCR_ACCESS_CLIENT_ID` e `OCR_ACCESS_CLIENT_SECRET`) **só** ao host HTTPS exato de `OCR_SERVICE_URL`, recusa redirecionamento e mantém o token interno, o prazo e a validação da resposta.
   - Sonda interna: `POST /api/jobs/tick?sonda=ocr` com o segredo do cron. Usa uma etiqueta fictícia (`api/_lib/ocr/probe-label.ts`) e devolve versão, tempos e acertos. Não toca banco, franquia, Gemini, avisos nem a fila.
