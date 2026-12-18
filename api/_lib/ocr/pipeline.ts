@@ -151,3 +151,13 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
     timings: Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, Math.round(v)])),
   };
 }
+
+/**
+ * Unidade candidata para conferência quando não há sugestão: a da decisão ou, se o leitor achou a unidade no cadastro
+ * só pelo endereço (nome diferente) ou só pelo nome, essa unidade. Nunca vem pré-selecionada: o operador confirma.
+ */
+export function reviewCandidate(r: PipelineResult): string | null {
+  if (r.localError || r.decision.decision === 'suggest') return null;
+  const m = r.label.match;
+  return r.decision.unitId ?? (m && (m.status === 'unit_only' || m.status === 'name_only') ? m.unit_id : null);
+}

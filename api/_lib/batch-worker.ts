@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
+import { reviewCandidate, runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
 
 export interface Label {
   carrier: string; recipientName: string | null; block: string | null; unit: string | null;
@@ -65,7 +65,7 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op }));
   const suggest = r.decision.decision === 'suggest';
   // Conflito de cadastro (duas orientações, nome de outra unidade…) é dúvida real: vai para a portaria, sem Gemini.
-  if (mode === 'hybrid' && !suggest && !r.decision.conflict && deps.second) {
+  if (mode === 'hybrid' && !suggest && !r.decision.conflict && !reviewCandidate(r) && deps.second) {
     const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination').catch(() => null);
     if (label) {
       const match = await rpc<any>(svc, 'batch_match', { p_item: it.id, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
@@ -82,7 +82,7 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   const ocr = { recipientName: r.label.recipientName, block: r.label.block, unit: r.label.unit, carrier: r.label.carrier,
     trackingCode: r.label.trackingCode, alerts: r.label.alerts.slice(0, 4),
     suggestion: { decision: r.decision.decision, reasons: r.decision.reasons.slice(0, 4), hint: r.decision.hint, bulk: suggest && r.decision.bulkEligible,
-      engine: r.engine, candidate_unit: suggest ? null : r.decision.unitId, mode } };
+      engine: r.engine, candidate_unit: reviewCandidate(r), mode } };
   return result('review', suggest ? 'ready_to_confirm' : 'needs_review', ocr, suggest ? r.decision.unitId : null);
 }
 

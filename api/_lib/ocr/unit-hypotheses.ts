@@ -44,7 +44,7 @@ const ROUTE_CODE = /^[A-Z]{1,4}\d?-\d{1,4}$/;                          // RJ2-2,
 const CEP = /\b\d{5}-?\d{3}\b/;
 const CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/;
 const PHONE = /\(?\d{2}\)?\s?9?\d{4}-?\d{4}\b/;
-const CONFUSABLE: Record<string, string> = { '8': 'B', B: '8', '0': 'O', O: '0', '1': 'I', I: '1', '5': 'S', S: '5', '2': 'Z', Z: '2' };
+const CONFUSABLE: Record<string, string> = { '8': 'B', B: '8', '0': 'O', O: '0', '1': 'I', I: '1', '5': 'S', S: '5', '2': 'Z', Z: '2', '4': 'A', A: '4' };
 
 const strip = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 
@@ -155,7 +155,10 @@ export function unitHypotheses(input: HypothesisInput): { hypotheses: UnitHypoth
     const tokens = tokenize(text);
     const { marked, loose } = parseMarked(tokens);
     const blocks = marked.filter((m) => m.role === 'block'), units = marked.filter((m) => m.role === 'unit');
-    const looseVals = loose.filter((t) => VALUE.test(t));
+    // Só ignorar texto de localidade após o par. Nunca juntar dígitos dispersos de rota, peso ou volume.
+    const pair = !marked.length && loose.length > 2 && loose.slice(0, 2).every((v) => VALUE.test(v) && /\d/.test(v))
+      && loose.slice(2).every((v) => /^[A-Z]+$/.test(v)) ? loose.slice(0, 2) : loose;
+    const looseVals = pair.filter((t) => VALUE.test(t) && (/\d/.test(t) || t.length === 1));
     if (blocks.length > 1 || units.length > 1) {
       alerts.push('Mais de um bloco ou unidade no complemento (etiqueta sobreposta?).');
     } else if (blocks.length === 1 && units.length === 1) {
@@ -172,18 +175,25 @@ export function unitHypotheses(input: HypothesisInput): { hypotheses: UnitHypoth
     } else if (blocks.length === 0 && units.length === 1 && looseVals.length === 0) {
       const h: UnitHypothesis = { block: null, unit: units[0].value, origin: 'marcadores', explicit: true, tokens: units[0].raw, transforms: [], alerts: [], lowConfidence: false };
       push(h); addConfusables(h);
-    } else if (marked.length === 0 && looseVals.length === 2 && loose.length === 2) {
-      // Sem marcador: as duas orientações, como campos inteiros.
+    } else if (marked.length === 0 && looseVals.length === 2 && pair.length === 2) {
+      // Sem marcador: as duas orientações, como campos inteiros (palavras sem dígito, como a cidade, não contam).
       const [a, b] = looseVals;
       const h1: UnitHypothesis = { block: a, unit: b, origin: 'ordem_bloco_unidade', explicit: false, tokens: [a, b], transforms: [], alerts: [], lowConfidence: false };
       const h2: UnitHypothesis = { block: b, unit: a, origin: 'ordem_unidade_bloco', explicit: false, tokens: [a, b], transforms: ['inverteu campos inteiros'], alerts: [], lowConfidence: false };
       push(h1); push(h2); addConfusables(h1);
-    } else if (marked.length === 0 && looseVals.length === 1 && loose.length === 1) {
+    } else if (marked.length === 0 && looseVals.length === 1 && pair.length === 1) {
       if (/^\d{3,}$/.test(looseVals[0])) alerts.push('Número corrido sem separador: bloco e unidade não são deduzidos.');
       else push({ block: null, unit: looseVals[0], origin: 'campos', explicit: false, tokens: looseVals, transforms: [], alerts: [], lowConfidence: false });
     } else if (tokens.length) {
       alerts.push('Complemento sem formato reconhecível: confira bloco e unidade.');
     }
+  }
+
+  // Zero à esquerda é formatação ("06A" = "6A"): variante com o mesmo papel, conferida no cadastro.
+  for (const h of [...out]) {
+    if (h.lowConfidence) continue;
+    const z = (v: string | null) => (v && /^0+\d/.test(v) ? v.replace(/^0+(?=\d)/, '') : v);
+    if (z(h.block) !== h.block || z(h.unit) !== h.unit) push({ ...h, block: z(h.block), unit: z(h.unit), transforms: [...h.transforms, 'zero à esquerda'] });
   }
 
   if (!out.length && (input.block || input.unit)) {

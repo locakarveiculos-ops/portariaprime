@@ -312,7 +312,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
             {!unitId && ocr?.candidateUnitId && (() => {
               const cu = units.find((u) => u.id === ocr.candidateUnitId);
               return cu && <Button type="button" variant="secondary" onClick={() => { setUnitId(cu.id); setUnitQuery(unitName(cu.block, cu.label, labels)); }}>
-                Candidato pelo nome: {unitName(cu.block, cu.label, labels)} — confira na foto</Button>;
+                Unidade para conferir: {unitName(cu.block, cu.label, labels)} — compare com a etiqueta</Button>;
             })()}
             {ocr && [...ocr.alerts, ...(ocr.match?.alerts || [])].length > 0 && (
               <ul className="text-xs list-disc pl-4" aria-label="Alertas da leitura">{[...ocr.alerts, ...(ocr.match?.alerts || [])].map((a, i) => <li key={i}>{a}</li>)}</ul>
@@ -461,7 +461,9 @@ function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
           {row(labels.number, unit?.label ?? ocr.unit)}
           {row('Destinatário lido', ocr.recipientName)}
         </dl>
-        {ocr.match?.status === 'name_only' && unit
+        {ocr.candidateUnitId && ocr.decision === 'review'
+          ? <Alert tone="warning">{ocr.match?.status === 'unit_only' ? 'O endereço confere, mas o nome não.' : ocr.match?.status === 'name_only' ? 'Unidade sugerida pelo nome, sem confirmação do endereço.' : 'Há dúvida sobre o destino.'} Confira a etiqueta e escolha a unidade na próxima tela.</Alert>
+          : ocr.match?.status === 'name_only' && unit
           ? <Alert tone="warning">Unidade sugerida pelo nome, não confirmada pela foto. Confira a etiqueta antes de registrar.</Alert>
           : linked
           ? <p className="rounded-xl border-2 border-success p-3 text-lg font-semibold text-success">✔ Morador vinculado na unidade: {linked}</p>

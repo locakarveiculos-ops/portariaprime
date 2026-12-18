@@ -252,3 +252,42 @@ test('orçamento do híbrido: local só com o prazo restante menos a reserva do 
     assert.equal(ry.decision.unitId ?? null, ry.decision.decision === 'suggest' ? u.ana : null);
   } finally { await db.raw.close(); }
 });
+
+test('etiquetas do piloto (fictícias): datas nunca são complemento; marcadores colados, cidade no fim, zero à esquerda', () => {
+  const parse = (...lines) => parseLocalRead(read(lines));
+  const pairs = (s) => unitHypotheses({ complement: s }).hypotheses.map((h) => `${h.block}|${h.unit}`);
+  for (const c of ['BLOCO3B APTO12', 'Bloco 3B Apto 12, Jardim Fictício, SP', 'Bloco 3B Apto 12, Vila Nova', 'BL 3B AP 12, Cidade, SP']) {
+    const r = parse('DESTINATÁRIO', 'Maria Fictícia', c);
+    assert.ok(r.complement, c);
+    assert.deepEqual(pairs(r.complement), ['3B|12'], c);
+  }
+  assert.ok(pairs('BLOCO 06A APARTAMENTO 12 TEST, CIDADE, SP').includes('6A|12'), 'zero à esquerda é formatação');
+  assert.deepEqual(pairs(parse('DESTINATÁRIO', 'Maria Fictícia', '12/2026', '3B 12, Cidade, SP').complement), ['3B|12', '12|3B'], 'mês/ano não toma o lugar do complemento');
+  assert.deepEqual(pairs(parse('DESTINATÁRIO', 'Maria Fictícia', '277, 3B 12, Cidade').complement), ['3B|12', '12|3B']);
+  assert.deepEqual(pairs('3B 12 CIDADE SP'), ['3B|12', '12|3B']);
+  // Rótulo de destinatário depois das linhas de endereço também é comum; o nome continua vindo de depois do rótulo.
+  const late = parse('BLOCO 3B APTO 12, CIDADE', 'DESTINATÁRIO', 'Maria Fictícia');
+  assert.deepEqual(pairs(late.complement), ['3B|12']);
+  assert.equal(late.recipientName, 'Maria Fictícia');
+});
+
+test('endereço do remetente e números de logística não viram destino; marcador explícito vence fração', () => {
+  const comp = (...lines) => parseLocalRead(read(lines)).complement;
+  assert.equal(comp('REMETENTE', 'Loja Fictícia', 'Setor industrial', 'Brasil', 'Centro', 'Bloco 2 AP 99', 'DESTINATÁRIO', 'Ana Martins'), null);
+  assert.equal(comp('DESTINATÁRIO', 'Ana Martins', '23/12', 'BLOCO3B APTO12'), 'BLOCO 3B APTO 12');
+  assert.equal(comp('DESTINATÁRIO', 'Ana Martins', 'Rua Exemplo, 210, 3B 12, Cidade'), '3B 12');
+  assert.equal(comp('DESTINATÁRIO', 'Ana Martins', 'Impressão 18/12/2026', 'BLOCO3B APTO12, CEP 01234-567'), 'BLOCO 3B APTO 12');
+  assert.equal(comp('DESTINATÁRIO', 'Ana Martins', 'REMETENTE', 'Loja Fictícia', 'BL 4 AP 90'), null);
+  assert.deepEqual(unitHypotheses({ complement: 'Rota 4 volume 12' }).hypotheses, []);
+  assert.equal(unitHypotheses({ complement: 'B apto 23' }).hypotheses[0].block, 'B');
+});
+
+test('rastreio Shopee: BR + 12 dígitos e letra; pedido, código truncado e divergência não são escolhidos', () => {
+  const code = 'BR123456789012Z';
+  const parse = (...lines) => parseLocalRead(read(['DESTINATÁRIO', 'Ana Martins', ...lines], { barcode: null }));
+  assert.equal(parse(code).trackingCode, code);
+  assert.equal(parse(code).carrier, 'Shopee');
+  assert.equal(parse('BR123456789012').trackingCode, null);
+  assert.equal(parse('Pedido: ' + code).trackingCode, null);
+  assert.equal(parse(code, 'BR123456789012X').trackingCode, null);
+});

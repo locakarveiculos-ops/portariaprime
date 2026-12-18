@@ -30,7 +30,7 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
       if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000, hybrid_pct: hybridPct });
       if (rpc === 'consume_ocr' || rpc === 'consume_ocr_op') return Response.json(true);
       if (rpc === 'match_recipient') return Response.json({ status: 'matched', unit_id: 'unit-1', alerts: [] });
-      if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: hypStatus, unit_id: hypStatus === 'matched' ? 'unit-1' : null, alerts: [] }, unit_exists: hypStatus !== 'not_found' }]);
+      if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: hypStatus, unit_id: ['matched', 'unit_only', 'name_only'].includes(hypStatus) ? 'unit-1' : null, alerts: [] }, unit_exists: hypStatus !== 'not_found' }]);
       if (rpc === 'ocr_external_reserve') return Response.json(reserve);
       if (rpc === 'ocr_shadow_enqueue') return Response.json('unavailable');
       return Response.json(null);
@@ -227,4 +227,30 @@ test('híbrido: janela do leitor local cobre leituras reais longas; diagnóstico
   for (const pii of ['Maria', '12B', '23"', 'I2B']) assert.equal(s.includes(pii), false, `sem ${pii}`);
   assert.equal(ocrDiag(r, null).second, 'indisponivel');
   assert.equal(ocrDiag(r).second, null);
+});
+
+test('híbrido: Paddle encontrou uma unidade no cadastro só pelo endereço ou só pelo nome → candidata para conferir, sem Gemini', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
+  try {
+    for (const hypStatus of ['unit_only', 'name_only']) {
+      const h = harness({ policy: 'hybrid', hypStatus });
+      try {
+        const r = await call(POST, { opId: 'op-candidate-123' });
+        assert.equal(r.status, 200);
+        const j = r.body;
+        assert.equal(j.ocrEngine, 'paddle');
+        assert.equal(j.decision, 'review', 'sem nome+unidade conferidos nunca sugere sozinho');
+        assert.equal(j.candidateUnitId, 'unit-1', 'o porteiro tem uma opção para conferir');
+        assert.equal(j.requiresConfirmation, true);
+        assert.equal(h.hits.gemini, undefined, 'Paddle já encontrou a candidata; nada de consulta paga');
+        assert.equal(j.match.unit_id, null);
+        assert.equal(j.match.status, hypStatus);
+        assert.equal(j.bulkEligible, false);
+        const retry = await call(POST, { opId: 'op-retry-123', retry: true });
+        assert.equal(retry.body.secondOption, true, 'releitura explícita permite a segunda opção');
+        assert.equal(h.hits.gemini, 1);
+      } finally { h.restore(); }
+    }
+  } finally { restore(); }
 });

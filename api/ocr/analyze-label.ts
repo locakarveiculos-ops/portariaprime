@@ -14,7 +14,7 @@ import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
 import { env, optionalEnv } from '../_lib/env.js';
 import { normalizeCnh, readCnh } from '../_lib/cnh.js';
 import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
-import { runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
+import { reviewCandidate, runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 
 /** Caminhos novos (PaddleOCR/híbrido) só existem com OCR_NEW_PATHS=on no servidor E política do condomínio. */
@@ -28,9 +28,9 @@ export const inFraction = (id: string, pct: number) => !!id && pct > 0 && create
 export function publicResult(r: PipelineResult) {
   const m = r.label.match;
   const suggest = r.decision.decision === 'suggest';
-  const match = !m ? null : suggest ? m : { ...m, unit_id: null, status: m.status === 'matched' || m.status === 'name_only' ? 'ambiguous' : m.status };
+  const match = !m ? null : suggest ? m : { ...m, unit_id: null, status: m.status === 'matched' ? 'ambiguous' : m.status };
   return { ...r.label, match, ocrEngine: r.engine, decision: r.decision.decision, reviewReasons: r.decision.reasons.slice(0, 6), hint: r.decision.hint,
-    candidateUnitId: suggest ? null : r.decision.unitId, bulkEligible: r.decision.bulkEligible, requiresConfirmation: true,
+    candidateUnitId: reviewCandidate(r), bulkEligible: r.decision.bulkEligible, requiresConfirmation: true,
     external: { called: r.external.called, status: r.external.status ?? null, refused: r.external.refused ?? null }, timingsMs: r.timings };
 }
 
@@ -309,7 +309,11 @@ export const POST = handler(async (request) => {
         // Híbrido individual: leitor local primeiro; sem sugestão segura (e sem conflito de cadastro), o Gemini atual responde.
         const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, 'local'),
           { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op });
-        if (r.decision.decision === 'suggest' || r.decision.conflict) { await saveDiag(body.tenantId, op, ocrDiag(r)); return json({ ...publicResult(r), ocrEngine: r.engine }); }
+        // Uma candidata parcial exige escolha manual. Na releitura explícita, a reserva pode completar os campos.
+        if (r.decision.decision === 'suggest' || r.decision.conflict || (body.retry !== true && reviewCandidate(r))) {
+          await saveDiag(body.tenantId, op, ocrDiag(r));
+          return json(publicResult(r));
+        }
         const second = await geminiSecondOption(client, body.tenantId, op, m[1], m[2], r.localError ? 'local_failure' : 'no_destination');
         await saveDiag(body.tenantId, op, ocrDiag(r, second));
         return json(second ?? publicResult(r));

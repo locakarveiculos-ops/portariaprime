@@ -416,7 +416,7 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
           return cu && (
             <button type="button" className="min-h-11 px-3 rounded-lg border border-warning bg-warning-bg text-sm text-left"
               onClick={() => { setUnitId(cu.id); setQ(unitName(cu.block, cu.label, t.unitLabels)); }}>
-              Candidato pelo nome: {unitName(cu.block, cu.label, t.unitLabels)} — confira na foto antes de usar
+              Unidade para conferir: {unitName(cu.block, cu.label, t.unitLabels)} — compare com a etiqueta antes de usar
             </button>);
         })()}
         {item.reason === 'possible_duplicate' && <p className="text-sm text-muted">Registro anterior: {item.ocr?.duplicateReceivedAt ? new Date(item.ocr.duplicateReceivedAt).toLocaleString('pt-BR') : '—'}. Rastreio: {item.ocr?.duplicateTracking || 'não informado'}. Se for o mesmo volume, escolha “Tirar do lote”.</p>}

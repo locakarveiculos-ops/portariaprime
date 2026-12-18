@@ -67,7 +67,18 @@ const STREET = /^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOV
 const UNIT_WORDS = /\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN|EDIFICIO|ED)\b/;
 const COMPACT_UNIT = /^\d{1,4}[A-Z]{0,2}\s*[\/\-\s]\s*\d{1,4}[A-Z]{0,2}$|^\d{1,4}[A-Z]{1,2}\s+\d{1,4}$/;
 const CEP_LINE = /\b(CEP)\b|\b\d{5}-\d{3}\b/;
-const NOISE = /\b(PEDIDO|CPF|CNPJ|NF-?E|NOTA FISCAL|CHAVE|TEL|TELEFONE|PESO|VOLUME|DATA|BAIRRO|JARDIM|VILA|CENTRO)\b/;
+// "23/12" sozinho pode ser bloco/unidade, mas perde para um endereço com marcador.
+const DATE = /^\d{1,2}[/.](19|20)\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/;
+// Marcador colado no valor ("BLOCO10B", "BL3B", "APTO12"): separa para reconhecer o complemento.
+const unglueMarkers = (u: string) => u.replace(/\b(BLOCO|BLC|BL|TORRE|APARTAMENTO|APTO|APT|AP|QUADRA|QD|LOTE|LT|CASA|CS)(?=\d)/g, '$1 ');
+/** Sem marcador, aceita o par isolado ou após o número do logradouro, nunca dois números perdidos no texto. */
+function compactSegment(u: string) {
+  const parts = u.split(',').map((x) => x.trim().replace(/[.;]+$/, ''));
+  const part = /^\d+$/.test(parts[0]) ? parts[1] : parts[0];
+  return part && COMPACT_UNIT.test(part) && !DATE.test(part) ? part : null;
+}
+const DOC_NOISE = /\b(PEDIDO|CPF|CNPJ|NF-?E|NOTA FISCAL|CHAVE|TEL|TELEFONE|PESO|VOLUME|DATA)\b/;
+const PLACE = /\b(BAIRRO|JARDIM|VILA|CENTRO)\b/;
 const INJECTION = /\b(INSTRUC|IGNORE|RESPONDA|SISTEMA|PROMPT|UNIT\s*=)/;
 const ROUTE_CODE = /^[A-Z]{1,4}\d?-\d{1,4}$/;
 
@@ -85,7 +96,7 @@ export function validS10(code: string): boolean {
 export function trackingCarrier(code: string): string | null {
   if (validS10(code)) return 'Correios';
   if (/^TBA\d{12}$/.test(code)) return 'Amazon';
-  if (/^BR\d{13}[A-Z]?$/.test(code)) return 'Shopee';
+  if (/^BR(?:\d{12}[A-Z]|\d{13}[A-Z]?)$/.test(code)) return 'Shopee';
   if (/^LG[A-Z0-9]{10}$/.test(code)) return 'Loggi';
   if (/^4\d{10}$/.test(code)) return 'Mercado Livre';
   return null;
@@ -105,7 +116,7 @@ export function parseLocalRead(read: LocalRead): ParsedLabel {
   const alerts: string[] = [];
   const evidence: { field: string; text: string }[] = [];
   const lines = toLines(read.regions || []);
-  const U = lines.map((l) => fixMarkers(strip(l.text)));
+  const U = lines.map((l) => unglueMarkers(fixMarkers(strip(l.text))));
   let injected = false;
   const all = U.join(' \n ');
 
@@ -113,35 +124,40 @@ export function parseLocalRead(read: LocalRead): ParsedLabel {
   const di = U.findIndex((t) => DEST.test(t));
   const si = U.findIndex((t, i) => SENDER.test(t) && i !== di);
   const destStart = di >= 0 ? di : 0;
-  const destEnd = si > destStart ? si : U.length;
+  const destEnd = U.findIndex((u, i) => i >= destStart && SENDER.test(u));
   const destIdx: number[] = [];
-  for (let i = destStart; i < destEnd; i++) destIdx.push(i);
+  for (let i = destStart; i < (destEnd < 0 ? U.length : destEnd); i++) destIdx.push(i);
 
   let recipientName: string | null = null, recipientLine: Line | null = null;
   let complementLine: Line | null = null, complementText: string | null = null;
-  const destLines = destIdx.map((i) => ({ i, l: lines[i], u: U[i] }));
-  for (const { i, l, u } of destLines) {
+  // Rótulo depois do endereço: só linhas próximas com marcador explícito e sem seção de remetente anterior.
+  const before = di > 0 && (si < 0 || si > di) ? U.slice(0, di).map((_, i) => i).slice(-3).reverse() : [];
+  let priority = 0;
+  for (const i of [...destIdx, ...before]) {
+    const l = lines[i];
+    const u = U[i];
     if (INJECTION.test(u)) { injected = true; continue; }
+    if (i < destStart && (complementText || !UNIT_WORDS.test(u))) continue;
     if (i === di) {
       // "DESTINATÁRIO: Ana Martins" na mesma linha
       const rest = cleanName(l.text.replace(/^.*?destinat[aá]ri[oa]\s*:?/i, ''));
       if (rest.split(' ').length >= 2 && !recipientName) { recipientName = rest; recipientLine = l; }
       continue;
     }
-    if (CEP_LINE.test(u) || NOISE.test(u)) continue;
+    if (DOC_NOISE.test(u) || DATE.test(u.trim())) continue;
     const isStreet = STREET.test(u);
-    const hasUnit = UNIT_WORDS.test(u) || COMPACT_UNIT.test(u.trim());
-    if (!recipientName && !isStreet && !hasUnit && !/\d/.test(u)) {
+    if (!recipientName && i >= destStart && !isStreet && !UNIT_WORDS.test(u) && !PLACE.test(u) && !CEP_LINE.test(u) && !/\d/.test(u)) {
       const n = cleanName(l.text);
       if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = l; continue; }
     }
-    if (!complementText && hasUnit && !isStreet) { complementText = l.text.trim(); complementLine = l; continue; }
-    if (!complementText && isStreet) {
-      // Complemento colado no logradouro: "Rua X, 250 Bloco 12B Apto 23", "Av. Brasil 1500 | Bloco B | Apto 12B"
-      // (o número do logradouro fica de fora; a leitura usa os marcadores já corrigidos).
-      const m = /^(.*?\d+[A-Z]?)[\s,|;-]+((?:BLOCO|BL|TORRE|APTO|AP|QUADRA|QD|LOTE|CASA)\b.*)$/.exec(u);
-      if (m) { complementText = m[2].trim(); complementLine = l; }
-    }
+    // Não misturar número do logradouro, bairro ou CEP com o bloco/apartamento.
+    const address = isStreet ? /^.*?\d+[A-Z]?[\s,|;-]+(.+)$/.exec(u)?.[1] : u;
+    if (!address) continue;
+    const part = address.split(/[,;|]?\s*\b(?:BAIRRO|JARDIM|VILA|CENTRO|CEP|\d{5}-\d{3})\b/)[0].trim();
+    const marked = UNIT_WORDS.test(part);
+    const value = marked ? (part === strip(l.text) ? l.text.trim() : part) : compactSegment(part);
+    const rank = marked ? 2 : 1;
+    if (value && rank > priority) { priority = rank; complementText = value; complementLine = l; }
   }
   // Remetente: primeira linha de nome após o marcador.
   let senderName: string | null = null;
