@@ -42,6 +42,12 @@ if [ -f /etc/pp-ocr/guard.env ] && [ $(( $(date +%s) - $(cat "$STATE/tub_last" 2
 try: print(json.load(sys.stdin)["verdict"])
 except Exception: print("telemetry_error")')
   echo "$(date -u +%FT%TZ) $out" | sed -E 's/"host": "[^"]*", //' >> "$STATE/tubarao.log"; tail -n 2000 "$STATE/tubarao.log" > "$STATE/tubarao.tmp" && mv "$STATE/tubarao.tmp" "$STATE/tubarao.log"
+  # Piora do Tubarão com o OCR ocioso na mesma janela (nenhuma leitura em 20 min) não pode ter sido causada por ele:
+  # fica registrada, mas não conta para parar. Evita paradas por oscilação noturna de amostra pequena (18/12/2026).
+  if [ "$verdict" = degraded ]; then
+    reads=$(journalctl -u pp-ocr-b --since "-20min" -o cat --no-pager 2>/dev/null | grep -c '"event": "\(read\|rejected\|error\)"')
+    [ "${reads:-0}" -eq 0 ] && verdict="degraded_ocr_ocioso"
+  fi
   deg=$(cat "$STATE/tub_deg" 2>/dev/null || echo 0); tel=$(cat "$STATE/tub_tel" 2>/dev/null || echo 0)
   case "$verdict" in degraded) deg=$((deg+1)); tel=0;; telemetry_error) tel=$((tel+1));; *) deg=0; tel=0;; esac
   echo "$deg" > "$STATE/tub_deg"; echo "$tel" > "$STATE/tub_tel"; tub="$verdict"
