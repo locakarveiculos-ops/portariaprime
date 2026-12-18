@@ -27,7 +27,7 @@ export interface BatchDeps {
 }
 const NEW_MODES = new Set<OcrMode>(['hybrid', 'local', 'economy']);
 /** Janela do leitor local por item do lote (variante B: ~4,2 s de motor + rede), contada quando chega a vez do item. */
-const BATCH_LOCAL_WINDOW_MS = 8000;
+const BATCH_LOCAL_WINDOW_MS = 10000;
 
 // O serviço local tem um leitor e fila curta: o lote manda UMA foto por vez (por instância), deixando a fila livre
 // para a leitura individual da portaria. A segunda opção (Gemini) não entra nesta fila.

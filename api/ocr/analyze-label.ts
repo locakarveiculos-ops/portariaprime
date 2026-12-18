@@ -34,8 +34,25 @@ export function publicResult(r: PipelineResult) {
     external: { called: r.external.called, status: r.external.status ?? null, refused: r.external.refused ?? null }, timingsMs: r.timings };
 }
 
-/** Janela do leitor local no híbrido individual (variante B na Oracle: ~4,2 s de motor + rede). Depois, a segunda opção. */
-export const HYBRID_LOCAL_WINDOW_MS = 6500;
+/**
+ * Janela do leitor local no híbrido individual. Etiquetas reais do piloto levaram até ~8,2 s no motor (muitas regiões);
+ * com 6,5 s a leitura terminava na Oracle mas já tinha virado falha (Gemini). Depois da janela, a segunda opção.
+ */
+export const HYBRID_LOCAL_WINDOW_MS = 9500;
+
+const REASON_CODES: [RegExp, string][] = [[/Leitor local indispon/, 'local_indisponivel'], [/Caractere duvidoso/, 'caractere_duvidoso'],
+  [/outra unidade/, 'nome_de_outra_unidade'], [/Mais de uma unidade|homônimos/, 'ambiguo'], [/não identificados no complemento/, 'complemento_sem_unidade'],
+  [/sem informação legível/, 'ilegivel'], [/Complemento .* não lido/, 'sem_complemento'], [/unidades diferentes/, 'leituras_divergentes'],
+  [/duas leituras/, 'duas_orientacoes'], [/sugerida só pelo nome/, 'so_nome'], [/nome não confere/, 'so_unidade'], [/Nenhum morador ativo/, 'sem_morador']];
+/** Diagnóstico SEM dado pessoal (só códigos, presença de campos e tempos) para medir por que o Paddle não resolveu. */
+export function ocrDiag(r: PipelineResult, second?: { match?: { status?: string } | null } | null) {
+  return { engine: r.engine, local_error: r.localError, local_ms: Math.round(r.timings.local ?? 0), decision: r.decision.decision,
+    reasons: r.decision.reasons.map((x) => REASON_CODES.find(([re]) => re.test(x))?.[1] || 'outro').slice(0, 4),
+    read: { nome: !!r.label.recipientName, bloco: !!r.label.block, unidade: !!r.label.unit, rastreio: !!r.label.trackingCode },
+    match: r.label.match?.status ?? null, second: second === undefined ? null : second ? (second.match?.status ?? 'sem_conferencia') : 'indisponivel' };
+}
+const saveDiag = (tenant: string, op: string, diag: unknown) => serviceClient().from('ocr_operations').update({ diag })
+  .eq('tenant_id', tenant).eq('op_id', op).then(() => {}, () => {});
 
 /**
  * Segunda opção do híbrido (individual e lote): o MESMO fluxo atual do Gemini (prompt, esquema e normalização), com
@@ -292,8 +309,9 @@ export const POST = handler(async (request) => {
         // Híbrido individual: leitor local primeiro; sem sugestão segura (e sem conflito de cadastro), o Gemini atual responde.
         const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, 'local'),
           { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op });
-        if (r.decision.decision === 'suggest' || r.decision.conflict) return json({ ...publicResult(r), ocrEngine: r.engine });
+        if (r.decision.decision === 'suggest' || r.decision.conflict) { await saveDiag(body.tenantId, op, ocrDiag(r)); return json({ ...publicResult(r), ocrEngine: r.engine }); }
         const second = await geminiSecondOption(client, body.tenantId, op, m[1], m[2], r.localError ? 'local_failure' : 'no_destination');
+        await saveDiag(body.tenantId, op, ocrDiag(r, second));
         return json(second ?? publicResult(r));
       }
       const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, mode),

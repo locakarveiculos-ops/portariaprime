@@ -213,3 +213,18 @@ test('híbrido individual: sem sugestão segura do leitor local, a segunda opç�
     } finally { h.restore(); }
   } finally { restore(); }
 });
+
+test('híbrido: janela do leitor local cobre leituras reais longas; diagnóstico só com códigos (sem nome, unidade ou texto)', async () => {
+  const { HYBRID_LOCAL_WINDOW_MS, ocrDiag } = await import('../../api/ocr/analyze-label.ts');
+  assert.ok(HYBRID_LOCAL_WINDOW_MS >= 9000, 'motor real do piloto chegou a ~8,2 s');
+  const r = { engine: 'paddle', localError: null, timings: { local: 4123.4 },
+    decision: { decision: 'fallback', reasons: ['Caractere duvidoso no endereço (12B→I2B): confira na foto.', 'Nenhum morador ativo corresponde à leitura.'] },
+    label: { recipientName: 'Maria Fictícia', block: '12B', unit: '23', trackingCode: null, match: { status: 'not_found' } } };
+  const d = ocrDiag(r, { match: { status: 'matched' } });
+  assert.deepEqual(d, { engine: 'paddle', local_error: null, local_ms: 4123, decision: 'fallback', reasons: ['caractere_duvidoso', 'sem_morador'],
+    read: { nome: true, bloco: true, unidade: true, rastreio: false }, match: 'not_found', second: 'matched' });
+  const s = JSON.stringify(d);
+  for (const pii of ['Maria', '12B', '23"', 'I2B']) assert.equal(s.includes(pii), false, `sem ${pii}`);
+  assert.equal(ocrDiag(r, null).second, 'indisponivel');
+  assert.equal(ocrDiag(r).second, null);
+});
