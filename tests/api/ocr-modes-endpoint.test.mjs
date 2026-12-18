@@ -166,12 +166,12 @@ test('híbrido liberado só para a fração configurada das leituras individuais
   assert.deepEqual(ids.map((id) => inFraction(id, 10)), ids.map((id) => inFraction(id, 10)), 'estável');
   const restore = env({ ...BASE_ENV, OCR_NEW_PATHS: 'on' });
   try {
-    for (const [pct, body, local] of [[0, { opId: 'op-12345678' }, undefined], [100, {}, undefined], [100, { opId: 'op-12345678' }, 1]]) {
+    for (const [pct, body, local] of [[0, { opId: 'op-12345678' }, undefined], [100, {}, 1], [100, { opId: 'op-12345678' }, 1]]) {
       const h = harness({ policy: 'hybrid', hybridPct: pct });
       try {
         const r = await call(POST, body);
         assert.equal(r.status, 200);
-        assert.equal(h.hits.ocr_service, local, `pct ${pct}, opId ${!!body.opId}: leitor local`);
+        assert.equal(h.hits.ocr_service, local, `pct ${pct}, opId ${!!body.opId}: leitor local (sem opId = app antigo; o servidor gera o id)`);
         assert.equal(h.hits.gemini, local ? undefined : 1, 'fora da fração: Gemini atual, uma vez');
       } finally { h.restore(); }
     }

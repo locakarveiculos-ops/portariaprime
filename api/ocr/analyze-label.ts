@@ -271,15 +271,18 @@ export const POST = handler(async (request) => {
 
   // Modos novos: só etiqueta (CNH nunca), só com a chave do servidor ligada. Erro ao ler a política = fluxo atual.
   let mode: OcrMode = 'current', uiDeadline = 8000;
+  // Cliente sem id da operação (versão antiga do app ainda em cache no aparelho): o servidor gera um, para a leitura
+  // seguir a política do condomínio em vez de cair sempre no fluxo atual (Gemini).
+  const opId = typeof body.opId === 'string' && OP_ID.test(body.opId) ? body.opId : randomUUID();
   if (newPathsOn() && body.kind !== 'cnh') {
     const { data: pol, error: pe } = await client.rpc('ocr_policy_for', { p_tenant: body.tenantId });
     if (!pe && typeof pol?.mode === 'string') { mode = pol.mode; uiDeadline = Math.min(8000, Number(pol.ui_deadline_ms) || 8000); }
     // Híbrido liberado só para uma fração das leituras individuais (pelo id da operação); o restante segue o fluxo atual.
-    if (mode === 'hybrid' && !inFraction(typeof body.opId === 'string' && OP_ID.test(body.opId) ? body.opId : '', Number(pol?.hybrid_pct) || 0)) mode = 'current';
+    if (mode === 'hybrid' && !inFraction(opId, Number(pol?.hybrid_pct) || 0)) mode = 'current';
   }
   if (NEW_MODES.has(mode)) {
     const started = performance.now();
-    const op = `single:${typeof body.opId === 'string' && OP_ID.test(body.opId) ? body.opId : randomUUID()}`;
+    const op = `single:${opId}`;
     // Uma leitura lógica = um débito de franquia (repetição de transporte com o mesmo opId não debita de novo).
     const { data: ok, error: ce } = await client.rpc('consume_ocr_op', { p_tenant: body.tenantId, p_op: op, p_mode: mode });
     if (ce) rpcError(ce);
