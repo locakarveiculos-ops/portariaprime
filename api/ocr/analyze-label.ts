@@ -38,11 +38,11 @@ export function publicResult(r: PipelineResult) {
 export const HYBRID_LOCAL_WINDOW_MS = 6500;
 
 /**
- * Segunda opção do híbrido: o MESMO fluxo atual do Gemini (prompt, esquema, normalização e conferência no cadastro), com
+ * Segunda opção do híbrido (individual e lote): o MESMO fluxo atual do Gemini (prompt, esquema e normalização), com
  * UM modelo e UMA chamada por leitura lógica, dentro do orçamento do condomínio. Sem novo débito de franquia (a leitura
  * já foi debitada uma vez). Recusa de orçamento ou falha = null (vale a pendência do leitor local).
  */
-async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string) {
+async function geminiSecondRead(tenantId: string, op: string, mime: string, data: string, reason: string) {
   if (!optionalEnv('GEMINI_API_KEY')) return null;
   const model = optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon';
   const svc = serviceClient();
@@ -53,14 +53,21 @@ async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: 
     p_latency_ms: Math.round(performance.now() - t0), p_usage: null }).then(() => {}, () => {});
   try {
     const label = normalizeLabel(await readLabel(new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data, { only: model }));
-    const { data: match, error: me } = await client.rpc('match_recipient', { p_tenant: tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
     await finish('ok');
-    return { ...label, match: me ? null : match, ocrEngine: 'gemini', secondOption: true, requiresConfirmation: true };
+    return label;
   } catch (e: any) {
     console.error('[ocr-hibrido] segunda opção indisponível', e?.status || e?.name || '');
     await finish('error');
     return null;
   }
+}
+
+/** Individual: a segunda opção é conferida no cadastro com a sessão do operador, como no fluxo atual. */
+async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string) {
+  const label = await geminiSecondRead(tenantId, op, mime, data, reason);
+  if (!label) return null;
+  const { data: match, error: me } = await client.rpc('match_recipient', { p_tenant: tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
+  return { ...label, match: me ? null : match, ocrEngine: 'gemini', secondOption: true, requiresConfirmation: true };
 }
 
 /** Dependências do pipeline com a sessão do operador (cadastro) e o service só para orçamento externo. */
@@ -228,11 +235,11 @@ export const labelReader = (): BatchDeps => {
     const { data, error } = await svc.rpc('batch_item_mode', { p_item: itemId });
     return (error || typeof data !== 'string' ? 'current' : data) as OcrMode;
   };
-  deps.local = (svcClient, itemId, tenantId) => {
-    const op = `item:${itemId}`;
-    const p = pipelineDeps(svcClient, tenantId, op, 'hybrid');
+  deps.local = (svcClient, itemId, tenantId, mode) => {
+    const p = pipelineDeps(svcClient, tenantId, `item:${itemId}`, mode);
     return { reader: p.reader, gemini: p.gemini, budget: p.budget };
   };
+  deps.second = geminiSecondRead;
   return deps;
 };
 
@@ -246,7 +253,9 @@ export const POST = handler(async (request) => {
     const { data: st, error } = await client.rpc('batch_status', { p_batch: body.batchId });
     if (error) rpcError(error);
     if (st?.status !== 'processing') return json({ status: st?.status || 'unknown' });
-    return json(await runBatches(serviceClient(), labelReader(), { batchId: body.batchId, budgetMs: 50_000 }));
+    // Leitor local lê uma foto por vez (~4,5 s): o disparo segue até ~170 s para o lote não esperar o agendador.
+    // Sem itens na fila, termina na hora (fluxo atual inalterado). Prazo da função: 300 s (Fluid).
+    return json(await runBatches(serviceClient(), labelReader(), { batchId: body.batchId, budgetMs: 170_000 }));
   }
   if (body.kind === 'cnh-photo-view') {
     const { client } = await requireUser(request);

@@ -153,6 +153,8 @@ sudo tail -n 5 /var/lib/pp-ocr-guard/guard.log
   - economia líquida demonstrada.
 - **Primeira liberação:** `hybrid_pct` pequeno (por exemplo 5%), só leituras individuais (`hybrid_batch = false`), com decisão explícita. Lote é uma ativação separada.
 - **Orçamento do híbrido:** o leitor local recebe só o prazo restante, menos a reserva do Gemini (no mínimo 2,5 s, ou `OCR_GEMINI_P95_MS` se maior) e as margens. Sem tempo útil, vai direto à reserva única, com o **mesmo modelo já aprovado** (`GEMINI_OCR_MODEL`).
+- **Segunda opção (individual e lote):** quando o leitor local não dá sugestão segura e não há conflito de cadastro, responde o **fluxo atual do Gemini** (mesmo prompt, esquema e normalização), com 1 modelo e 1 chamada por leitura, dentro do limite diário e mensal, sem novo débito de franquia. Conflito (duas orientações, nome de outra unidade) vai direto para a portaria.
+- **Lote híbrido (`hybrid_batch = true`):** nada é registrado sem o operador. Casou no cadastro = "Pronto para conferir"; com alerta da leitura, a conferência é individual. O lote manda **uma foto por vez** ao leitor local (~4,5 s cada), deixando a fila do serviço para a leitura individual; o disparo após o envio segue até ~170 s, e o restante fica para o agendador.
 
 ## 8. Riscos residuais conhecidos
 

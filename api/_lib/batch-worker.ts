@@ -17,10 +17,26 @@ export interface BatchDeps {
   read: (mimeType: string, base64: string) => Promise<Label>;
   /** Modo congelado do item (batch_item_mode). Ausente = fluxo atual, sem nenhuma chamada extra. */
   modeFor?: (itemId: string) => Promise<OcrMode>;
-  /** Pipeline local/híbrido (mesma regra da leitura individual). Só usado nos modos novos. */
-  local?: (svc: SupabaseClient, itemId: string, tenantId: string) => Omit<PipelineDeps, 'match'>;
+  /** Pipeline local (mesma regra da leitura individual). Só usado nos modos novos; no híbrido roda como 'local'. */
+  local?: (svc: SupabaseClient, itemId: string, tenantId: string, mode: OcrMode) => Omit<PipelineDeps, 'match'>;
+  /**
+   * Segunda opção do híbrido: o fluxo ATUAL do Gemini (um modelo, uma chamada por item, orçamento do condomínio).
+   * Devolve a leitura normalizada ou null (recusa de orçamento/falha: vale a pendência do leitor local).
+   */
+  second?: (tenantId: string, op: string, mime: string, base64: string, reason: string) => Promise<Label | null>;
 }
 const NEW_MODES = new Set<OcrMode>(['hybrid', 'local', 'economy']);
+/** Janela do leitor local por item do lote (variante B: ~4,2 s de motor + rede), contada quando chega a vez do item. */
+const BATCH_LOCAL_WINDOW_MS = 8000;
+
+// O serviço local tem um leitor e fila curta: o lote manda UMA foto por vez (por instância), deixando a fila livre
+// para a leitura individual da portaria. A segunda opção (Gemini) não entra nesta fila.
+let localTail: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const run = localTail.then(fn, fn);
+  localTail = run.catch(() => {});
+  return run;
+}
 export interface Claimed { id: string; batch_id: string; tenant_id: string; position: number; photo_path: string; attempts: number; carrier: string | null }
 
 const BUCKET = 'tenant-private';
@@ -40,11 +56,29 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   const result = (status: 'review' | 'error', reason: string, ocr: unknown, unit: string | null) =>
     rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit }).then(() => status);
   if (!(await rpc<boolean>(svc, 'batch_consume_ocr_op', { p_item: it.id, p_mode: mode }))) return result('review', 'ocr_unavailable', null, null);
-  const r = await runLabelPipeline({
-    ...deps.local!(svc, it.id, it.tenant_id),
+  const op = `item:${it.id}`;
+  // Híbrido: leitor local primeiro (sem Gemini dentro do pipeline); sem sugestão segura, a segunda opção abaixo.
+  const pipeMode: OcrMode = mode === 'hybrid' ? 'local' : mode;
+  const r = await oneAtATime(() => runLabelPipeline({
+    ...deps.local!(svc, it.id, it.tenant_id, pipeMode),
     match: (name, hyps) => rpc(svc, 'batch_match_hypotheses', { p_item: it.id, p_name: name, p_hyps: hyps }),
-  }, { bytes, mime: 'image/jpeg', mode, deadlineAt: performance.now() + 15_000, requestId: `item:${it.id}` });
+  }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op }));
   const suggest = r.decision.decision === 'suggest';
+  // Conflito de cadastro (duas orientações, nome de outra unidade…) é dúvida real: vai para a portaria, sem Gemini.
+  if (mode === 'hybrid' && !suggest && !r.decision.conflict && deps.second) {
+    const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination').catch(() => null);
+    if (label) {
+      const match = await rpc<any>(svc, 'batch_match', { p_item: it.id, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
+      const ok = match?.status === 'matched' && !!match.unit_id;
+      const alerts = label.alerts.slice(0, 4);
+      const ocr = { recipientName: label.recipientName, block: label.block, unit: label.unit, carrier: label.carrier,
+        trackingCode: label.trackingCode, alerts,
+        suggestion: { decision: ok ? 'suggest' : 'review', reasons: alerts, hint: null, bulk: ok && !alerts.length,
+          engine: 'gemini', candidate_unit: ok ? null : match?.unit_id || null, mode, second_option: true } };
+      // Nunca registra aqui: casou = "pronto para conferir"; senão a pendência leva o motivo do cadastro (texto na tela).
+      return result('review', ok ? 'ready_to_confirm' : String(match?.status || 'not_found'), ocr, ok ? match.unit_id : null);
+    }
+  }
   const ocr = { recipientName: r.label.recipientName, block: r.label.block, unit: r.label.unit, carrier: r.label.carrier,
     trackingCode: r.label.trackingCode, alerts: r.label.alerts.slice(0, 4),
     suggestion: { decision: r.decision.decision, reasons: r.decision.reasons.slice(0, 4), hint: r.decision.hint, bulk: suggest && r.decision.bulkEligible,

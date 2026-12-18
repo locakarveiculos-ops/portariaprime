@@ -145,6 +145,66 @@ test('híbrido: 40 = 37 prontos + 3 pendências; retomada entre invocações; co
   } finally { await db.raw.close(); }
 });
 
+test('híbrido em lote: local sem resposta → Gemini ATUAL como segunda opção (1 por item); conflito nunca chama; uma foto local por vez', async () => {
+  const { db, A, por, people, on } = await setup('b40-s', '11222333000181');
+  try {
+    await on({ mode: 'hybrid', hybrid_batch: true });
+    const files = new Map();
+    const P = people.slice(0, 5);
+    const specs = [
+      { name: P[0].name, comp: `Bloco ${P[0].block} Apto ${P[0].unit}` },            // claro no local
+      { name: P[1].name, comp: `Bloco ${P[1].block} Apto ${P[1].unit}` },            // claro no local
+      { fail: true, g: { name: P[2].name, block: P[2].block, unit: P[2].unit } },     // local falha → Gemini casa
+      { fail: true, g: { name: P[3].name, block: P[3].block, unit: P[3].unit, alerts: ['Complemento cortado.'] } }, // casa, com alerta
+      { fail: true, g: { name: 'Pessoa Inexistente', block: '9', unit: '999' } },      // local falha → Gemini não casa
+      { name: 'Ana Martins', comp: '23 12B' },                                         // conflito: duas orientações
+    ];
+    const { batch, byPath } = await makeBatch(db, A, por, specs, files);
+    let inFlight = 0, maxInFlight = 0;
+    const reader = { read: async (bytes) => {
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 15));
+      inFlight--;
+      const s = byPath.get(bytes.toString());
+      if (s.fail) throw new Error('serviço local indisponível');
+      return regions(linesFor(s.name, s.comp, s.tr));
+    }, crop: async () => Buffer.from('') };
+    const secondCalls = [];
+    const second = async (tenantId, op, mime, b64, reason) => {
+      secondCalls.push({ tenantId, op, mime, reason });
+      const s = byPath.get(Buffer.from(b64, 'base64').toString());
+      return { carrier: 'Correios', recipientName: s.g.name, block: s.g.block, unit: s.g.unit, trackingCode: s.tr, alerts: s.g.alerts || [] };
+    };
+    const svc = svcOver(db, files);
+    const deps = { read: async () => { throw new Error('caminho atual não deve ser usado no híbrido'); },
+      modeFor: async (id) => (await svc.rpc('batch_item_mode', { p_item: id })).data,
+      local: (_s, _i, _t, mode) => { assert.equal(mode, 'local', 'no lote híbrido o pipeline roda sem Gemini interno'); return { reader, gemini: null, budget: null }; },
+      second };
+    const before = await effects(db, A);
+    for (let i = 0; i < 5; i++) await runBatches(svc, deps, { budgetMs: 40_000, batchId: batch });
+
+    assert.equal(maxInFlight, 1, 'o lote envia uma foto por vez ao serviço local');
+    const items = await db.sql(`select i.id, i.position, i.reason, i.unit_id, i.ocr->'suggestion'->>'engine' engine,
+      (i.ocr->'suggestion'->>'bulk')::boolean bulk from package_batch_items i where batch_id=$1 order by position`, [batch]);
+    assert.deepEqual(items.map((x) => [x.reason, x.engine, x.bulk]), [
+      ['ready_to_confirm', 'paddle', true], ['ready_to_confirm', 'paddle', true],
+      ['ready_to_confirm', 'gemini', true], ['ready_to_confirm', 'gemini', false],
+      ['not_found', 'gemini', false], ['needs_review', 'paddle', false]]);
+    assert.equal(items[2].unit_id, P[2].unitId);
+    assert.equal(items[3].unit_id, P[3].unitId);
+    assert.equal(items[4].unit_id, null, 'fora de "casou" nada vem pré-selecionado');
+    assert.deepEqual(secondCalls.map((c) => [c.tenantId, c.op, c.reason]),
+      [2, 3, 4].map((k) => [A, `item:${items[k].id}`, 'local_failure']), 'segunda opção só nos 3 itens sem leitura local, uma vez cada');
+    assert.deepEqual(await effects(db, A), { ...before, ocrUsage: before.ocrUsage + ((await db.sql('select app.has_feature($1,$2) ok', [A, 'ocr']))[0].ok ? 6 : 0) },
+      'nada registrado nem avisado antes da conferência; 1 débito por item (a segunda opção não debita de novo)');
+
+    const all = await db.sql("select id, unit_id from package_batch_items where batch_id=$1 order by position", [batch]);
+    const r = await db.rpc(por, 'batch_confirm_items', { p_items: JSON.stringify(all.map((x) => ({ id: x.id, unit_id: x.unit_id }))) });
+    assert.equal(r.confirmed.length, 3, 'coletiva: só os claros sem alerta (2 locais + 1 Gemini)');
+    assert.equal((await effects(db, A)).packages, 3);
+  } finally { await db.raw.close(); }
+});
+
 test('shadow: 40 itens com comparação = zero efeito operacional adicional vs. linha de base', async () => {
   const run = async (mode) => {
     const { db, A, por, people, on } = await setup(`b40-${mode}`, '04252011000110');
