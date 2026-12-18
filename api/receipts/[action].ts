@@ -7,12 +7,15 @@
 import { handler, json, readJson, isUuid, HttpError } from '../_lib/http.js';
 import { requireUser, serviceClient, rpcError } from '../_lib/supabase.js';
 import { renderReceiptPdf } from '../_lib/receipt-pdf.js';
+import { PHOTO_ACTIONS, photoAction } from '../_lib/pickup-photo-api.js';
 
 const FIELDS = ['template', 'color_primary', 'color_accent', 'logo_position', 'logo_size', 'title', 'message', 'footer',
   'address', 'contact', 'show_address', 'show_contact', 'show_document'] as const;
 
 export const POST = handler(async (request) => {
   const action = new URL(request.url).pathname.split('/').pop();
+  // Foto na retirada (módulo opcional, desligado por padrão): rotas próprias, inclusive o envio binário.
+  if (action && PHOTO_ACTIONS.has(action)) return photoAction(action, request);
   const body = await readJson(request, 8192);
   if (!isUuid(body.tenantId)) throw new HttpError(400, 'Condomínio inválido.');
   const { client } = await requireUser(request);

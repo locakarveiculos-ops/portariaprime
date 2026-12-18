@@ -17,6 +17,8 @@ import { createHash } from 'node:crypto';
 import { metaPackageJob } from '../_lib/meta-packages.js';
 import { syncMetaTemplates } from '../_lib/meta-channel.js';
 import { runBatches } from '../_lib/batch-worker.js';
+import { cleanupPickupPhotos } from '../_lib/pickup-photo-api.js';
+import { r2Config, r2Store } from '../_lib/pickup-photo.js';
 import { labelReader, newPathsOn } from '../ocr/analyze-label.js';
 import { runShadow } from '../_lib/ocr/shadow-worker.js';
 import { ocrProbe } from '../_lib/ocr/probe.js';
@@ -128,6 +130,8 @@ async function run(request: Request) {
   report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
   const { data: bh, error: bhe } = await svc.rpc('batch_housekeeping');
   report.batch_housekeeping = bhe ? { error: bhe.message } : bh;
+  // Foto na retirada: vencidas, falhas e envios abandonados saem do R2 (roda mesmo com a captura desligada/emergência).
+  { const c = r2Config(); report.pickup_photos = await cleanupPickupPhotos(svc, c ? r2Store(c) : null).catch((e) => ({ error: String(e?.message || e).slice(0, 200) })); }
   // OCR novo (desligado por padrão): comparação silenciosa só DEPOIS do trabalho oficial e com orçamento pequeno;
   // se o lote oficial usou o tempo (pressão), a comparação é a primeira a ser descartada nesta rodada.
   if (newPathsOn() && optionalEnv('OCR_SERVICE_URL')) {

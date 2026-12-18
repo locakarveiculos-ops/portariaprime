@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, Building2, ChevronRight, HelpCircle, LogOut, Palette, Plus, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { Bell, BellOff, Building2, ChevronRight, HelpCircle, LogOut, Palette, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { AppearancePanel } from '../../components/Appearance';
 import { supabase } from '../../lib/supabase';
 import { rpc } from '../../lib/api';
@@ -170,6 +170,10 @@ export function ContaPage() {
         )}
       </Section>
 
+      <Section id="privacidade" icon={ShieldCheck} title="Privacidade e LGPD">
+        <PrivacyNotices />
+      </Section>
+
       <InstallSection />
 
       <Section id="ajuda" icon={HelpCircle} title="Ajuda e suporte">
@@ -256,5 +260,53 @@ function InstallSection() {
     <Section id="instalar" icon={Smartphone} title="Instalar aplicativo">
       <InstallApp title="Aplicativo do condomínio" intro="Instale para abrir direto da tela inicial, com a marca do condomínio." />
     </Section>
+  );
+}
+
+type PrivacyNotice = { id: string; title: string; body: string; change_summary: string; effective_at: string; current: boolean;
+  opened_at: string | null; acknowledged_at: string | null; deferred_at: string | null; term: { version: string; title: string; content: string } | null };
+
+/**
+ * Avisos de privacidade do condomínio do vínculo ativo. Abrir, "Ler depois" e "Li o aviso" são registros separados;
+ * nenhum deles autoriza foto (a escolha é feita na portaria, a cada retirada) nem bloqueia o uso do app.
+ */
+function PrivacyNotices() {
+  const t = useTenant();
+  const [list, setList] = useState<PrivacyNotice[] | null>(null);
+  const [open, setOpen] = useState<PrivacyNotice | null>(null);
+  const { busy, run } = useAction();
+  const load = useCallback(() => rpc<{ notices: PrivacyNotice[] }>('my_privacy_notices', { p_tenant: t.tenant.id })
+    .then((r) => setList(r.notices)).catch(() => setList([])), [t.tenant.id]);
+  useEffect(() => { void load(); }, [load]);
+  const mark = (n: PrivacyNotice, action: 'opened' | 'acknowledged' | 'deferred') => run(async () => {
+    await rpc('privacy_notice_mark', { p_tenant: t.tenant.id, p_notice: n.id, p_action: action });
+    if (action !== 'opened') setOpen(null);
+    await load();
+  });
+  if (!list) return <Spinner />;
+  if (!list.length) return <p className="text-sm text-muted">Nenhuma atualização de privacidade do condomínio.</p>;
+  return (
+    <div className="space-y-2">
+      {list.map((n) => (
+        <div key={n.id} className="rounded-xl border border-line p-3 space-y-1">
+          <p className="font-medium text-sm">{n.title}{n.current ? '' : ' (anterior)'}</p>
+          <p className="text-xs text-muted">{dateOnly(n.effective_at)} · {n.acknowledged_at ? `ciência registrada em ${dateOnly(n.acknowledged_at)}` : 'pendente'}</p>
+          <Button variant="secondary" onClick={() => { setOpen(n); if (!n.opened_at) void mark(n, 'opened'); }}>Ver o que mudou</Button>
+        </div>
+      ))}
+      {open && (
+        <Modal title={open.title} onClose={() => setOpen(null)}
+          footer={<>{!open.acknowledged_at && <Button variant="secondary" onClick={() => mark(open, 'deferred')} loading={busy}>Ler depois</Button>}
+            {!open.acknowledged_at ? <Button onClick={() => mark(open, 'acknowledged')} loading={busy}>Li o aviso</Button> : <Button onClick={() => setOpen(null)}>Fechar</Button>}</>}>
+          <div className="space-y-3 text-sm">
+            <p>{open.body}</p>
+            <p className="text-xs text-muted">{open.change_summary}</p>
+            <p className="text-xs">Ler o aviso não autoriza nenhuma foto: a escolha é feita por quem retira, na portaria, a cada retirada. Você pode sempre retirar sem foto.</p>
+            {open.term && <details><summary className="cursor-pointer underline">Aviso completo (termo versão {open.term.version})</summary>
+              <p className="whitespace-pre-line mt-2 text-xs">{open.term.content}</p></details>}
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }

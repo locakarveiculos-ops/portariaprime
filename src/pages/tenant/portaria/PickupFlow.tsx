@@ -13,6 +13,8 @@ import { SignaturePad } from '../../../components/SignaturePad';
 import { CameraCapture } from '../../../components/CameraCapture';
 import { ExpandablePhoto, PackagePhotos } from '../../../components/PhotoGallery';
 import { DemoPhotoSample, DemoQrSample } from '../../../demo/samples';
+import { PickupPhotoCamera, CameraOffButton, type PickupPhotoCameraHandle } from '../../../components/PickupPhotoCamera';
+import { finishPickupPhoto, loadPickupPhotoPolicy, type PickupPhotoPolicy } from '../../../lib/pickup-photo';
 
 export type PickupPackage = PackageRow & {
   storage_rack?: string | null; storage_shelf?: string | null; concierge_name?: string | null;
@@ -118,6 +120,18 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
   const [error, setError] = useState<string | null>(null);
   const requests = useRef<Record<string, string>>({});
   const uploaded = useRef<Record<string, { sig?: string; photo?: string; sigSrc?: string; photoSrc?: Blob }>>({});
+  // Foto na retirada (opcional, por condomínio): escolha de quem retira; um quadro só em memória por ato.
+  const [photoPolicy, setPhotoPolicy] = useState<PickupPhotoPolicy>({ enabled: false });
+  const [photoChoice, setPhotoChoice] = useState<'com_foto' | 'sem_foto' | null>(null);
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
+  const [photoResult, setPhotoResult] = useState<string | null>(null);
+  const cam = useRef<PickupPhotoCameraHandle | null>(null);
+  const faceShot = useRef<Blob | null>(null);
+  const act = useRef(newKey());
+  const delivered = useRef<string[]>([]);
+  useEffect(() => { let live = true; loadPickupPhotoPolicy(t.tenant.id).then((p) => live && setPhotoPolicy(p)); return () => { live = false; faceShot.current = null; }; }, [t.tenant.id]);
+  const offerPhoto = photoPolicy.enabled && results.length === 0;
+  const cameraGone = React.useCallback((why: string) => { setPhotoChoice('sem_foto'); setPhotoNote(`${why} A retirada segue sem foto.`); }, []);
 
   // Captura em andamento: o aviso de nova versão não recarrega a página.
   useEffect(() => { setCaptureBusy(true); return () => setCaptureBusy(false); }, []);
@@ -175,8 +189,14 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
     if (!navigator.onLine) return setError('Sem conexão. A entrega só é confirmada com o servidor; tente quando a internet voltar.');
     if (!sig) return setError('Colete a assinatura de quem está retirando.');
     if (!photo) return setError('Fotografe o item entregue.');
+    if (offerPhoto && !photoChoice) return setError('Peça a quem retira para escolher “Continuar com foto” ou “Continuar sem foto”.');
     setBusy(true);
     setError(null);
+    // Um único quadro, só no toque final do primeiro item do ato; a câmera desliga em seguida.
+    if (offerPhoto && photoChoice === 'com_foto' && !faceShot.current) {
+      faceShot.current = await cam.current?.capture().catch(() => null) ?? null;
+      if (!faceShot.current) { setPhotoChoice('sem_foto'); setPhotoNote('A câmera não estava pronta. A retirada segue sem foto.'); }
+    }
     try {
       // Reenvia só o que mudou; retry reaproveita uploads anteriores. A assinatura é a mesma, gravada em cada encomenda.
       const up = (uploaded.current[current.id] ||= {});
@@ -195,9 +215,21 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
       });
       setResults((x) => [...x, { id: current.id, protocol: r.protocol, text: `${current.carrier}${current.tracking_code ? ` · ${current.tracking_code}` : ''}` }]);
       setPhoto(null); setPhotoUrl(null);
+      delivered.current = [...delivered.current, current.id];
       onDone();
-      if (idx + 1 < queue.length) setIdx(idx + 1); else setStep(4);
+      if (idx + 1 < queue.length) setIdx(idx + 1);
+      else {
+        setStep(4);
+        if (photoPolicy.enabled && photoChoice) {
+          const shot = faceShot.current; faceShot.current = null;
+          // Não bloqueia o próximo atendimento: a retirada já vale; a foto segue em segundo plano.
+          void finishPickupPhoto({ tenantId: t.tenant.id, actId: act.current, packageIds: delivered.current, choice: photoChoice,
+            termId: photoPolicy.privacy_term_id, photo: shot }).then((r) => setPhotoResult(r === 'indisponivel' ? 'Retirada confirmada. Foto indisponível.' : null));
+        }
+      }
     } catch (e: any) {
+      // Baixa não confirmada: a imagem é descartada; nova tentativa pede a escolha de novo.
+      if (results.length === 0 && faceShot.current) { faceShot.current = null; setPhotoChoice(null); }
       setError(`${e.message} Nada foi confirmado; você pode tentar de novo com segurança.`);
     } finally {
       setBusy(false);
@@ -218,7 +250,8 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
       <Button key="avancar" type="button" className={big} onClick={next}>Avançar</Button></>
     : step === 3 ? <>{problem}
       {results.length === 0 && <Button key="voltar" type="button" variant="secondary" className={big} disabled={busy} onClick={() => { setError(null); setSig(null); setStep(2); }}>Voltar</Button>}
-      <Button key="salvar" type="button" className={big} loading={busy} onClick={confirm} disabled={!sig || !photo}>Confirmar entrega</Button></>
+      <Button key="salvar" type="button" className={big} loading={busy} onClick={confirm} disabled={!sig || !photo || (offerPhoto && !photoChoice)}>
+        {offerPhoto && photoChoice === 'com_foto' ? 'Assinar e confirmar com foto' : 'Confirmar entrega'}</Button></>
     : <Button key="fim" type="button" className={big} onClick={onClose}>Encerrar entrega</Button>;
 
   return (
@@ -296,10 +329,33 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
             {photoUrl ? (
               <div className="flex items-center gap-3">
                 <img src={photoUrl} alt="Foto do item entregue" className="h-24 w-24 rounded-lg object-cover" />
-                <Button type="button" variant="ghost" onClick={() => { setPhoto(null); setPhotoUrl(null); }}>Refazer foto</Button>
+                <Button type="button" variant="ghost" onClick={() => { setPhoto(null); setPhotoUrl(null); if (photoChoice === 'com_foto') setPhotoChoice(null); }}>Refazer foto</Button>
               </div>
             ) : <><CameraCapture onCapture={takePhoto} label="Fotografar item entregue" /><DemoPhotoSample onPick={takePhoto} /></>}
           </div>
+          {offerPhoto && photo && (
+            <section className="rounded-xl border-2 border-primary/40 bg-surface p-3 space-y-3" aria-label="Foto na retirada" data-sensitive="true">
+              <p className="text-xs text-muted">Porteiro: vire a tela para quem retira. Menor de idade ou em dúvida: use “Continuar sem foto”.</p>
+              <h3 className="text-lg font-semibold">Foto na retirada</h3>
+              <p className="text-base leading-relaxed">{photoPolicy.notice}</p>
+              <details className="text-sm"><summary className="cursor-pointer underline min-h-11 flex items-center">Como meus dados são usados?</summary>
+                <p className="whitespace-pre-line mt-2">{photoPolicy.section}</p>
+                {photoPolicy.request_channel && <p className="mt-2">Pedidos de acesso e outros direitos: {photoPolicy.request_channel}</p>}
+              </details>
+              {photoChoice === null && (
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <Button type="button" className={big} onClick={() => { setPhotoNote(null); setPhotoChoice('com_foto'); }}>Continuar com foto</Button>
+                  <Button type="button" className={big} onClick={() => { setPhotoNote(null); setPhotoChoice('sem_foto'); }}>Continuar sem foto</Button>
+                </div>
+              )}
+              {photoChoice === 'com_foto' && <>
+                <PickupPhotoCamera ref={cam} onUnavailable={cameraGone} />
+                <CameraOffButton onClick={() => { cam.current?.stop(); setPhotoChoice('sem_foto'); setPhotoNote('Câmera desligada. A retirada segue sem foto.'); }} />
+              </>}
+              {photoChoice === 'sem_foto' && <p className="text-sm font-medium">Retirada sem foto.</p>}
+              {photoNote && <p className="text-sm text-muted">{photoNote}</p>}
+            </section>
+          )}
           <div>
             <p className="text-sm font-medium mb-1.5">Assinatura de quem retira{queue.length > 1 && <span className="text-muted font-normal"> (vale para todas as encomendas desta entrega)</span>}</p>
             <SignaturePad onSignatureChange={setSig} />
@@ -310,6 +366,7 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
       {step === 4 && (
         <div className="space-y-3">
           <Alert tone="success">Entrega registrada. Moradores da unidade avisados.</Alert>
+          {photoResult && <Alert tone="warning">{photoResult}</Alert>}
           <p className="text-sm">{where} · retirada por <strong>{who}</strong></p>
           <ul className="divide-y divide-line text-sm" aria-label="Encomendas entregues">
             {results.map((r) => (

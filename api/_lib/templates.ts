@@ -50,6 +50,12 @@ export function render(event: string, ctx: MessageCtx, payload: any, appUrl: str
   const receiptLink = p.id ? `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/comprovante?p=${encodeURIComponent(p.id)}` : home;
   const billingLink = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/assinatura`;
   switch (event) {
+    case 'privacy_update': {
+      // Só push, texto genérico (tela bloqueada): sem nome, unidade, foto ou entrega. O conteúdo fica no app, com login.
+      const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/conta#privacidade`;
+      return { subject: 'Atualização de privacidade', intro: 'Há uma atualização de privacidade no seu aplicativo.', lines: [], cta: ['Abrir no app', url],
+        push: { tag: payload?.notice_id ? `privacy:${payload.notice_id}` : undefined, title: 'Portaria Prime', body: 'Há uma atualização de privacidade no seu aplicativo.', url } };
+    }
     case 'announcement': {
       // Só push (o texto completo e a imagem ficam no app). Nunca vai por WhatsApp ou e-mail.
       const a = ctx.announcement || {};

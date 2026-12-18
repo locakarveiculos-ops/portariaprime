@@ -16,6 +16,7 @@ import { CondoCard } from './config/CondoCard';
 import { AddressingCard } from './config/AddressingCard';
 import { DevicesCard } from './config/DevicesCard';
 import { PrivacyTermCard } from './config/PrivacyTermCard';
+import { PickupPhotoCard } from './config/PickupPhotoCard';
 import { DivulgacaoCard } from './config/DivulgacaoCard';
 
 import { ConciergeSettingsCard } from './portaria/ConciergeParts';
@@ -47,6 +48,8 @@ export const MODULES: Mod[] = [
     allowed: settings, render: () => <><ChannelsCard /><RemindersCard /></> },
   { id: 'integracoes', title: 'Integrações e diagnóstico', desc: 'WhatsApp do condomínio, teste de envio, falhas e reenvio.', keys: 'whatsapp evolution conectar teste diagnostico falha reenviar fila',
     allowed: (t) => settings(t) && !!t.overview?.entitlements?.feature_whatsapp, render: (t) => <><OfficialWhatsAppCard /><WhatsAppCard />{t.link.role === 'admin' && <NotificationHealthCard />}</> },
+  { id: 'encomendas', title: 'Encomendas', desc: 'Foto na retirada (opcional), aviso de privacidade aos moradores e comunicados.', keys: 'foto retirada encomenda camera privacidade lgpd assinatura entrega',
+    allowed: settings, render: () => <PickupPhotoCard /> },
   { id: 'comprovantes', title: 'Comprovantes', desc: 'Modelo do PDF de entrega, cores, textos e prévia.', keys: 'pdf comprovante layout rodape modelo recibo',
     allowed: settings, render: () => <ReceiptLayoutCard /> },
   { id: 'totens', title: 'Totens e dispositivos', desc: 'Pareamento, estado e revogação dos totens.', keys: 'totem tablet parear dispositivo revogar',

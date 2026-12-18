@@ -9,6 +9,7 @@ import { useTenant } from '../../lib/tenant';
 import { query } from '../../lib/router';
 import { Alert, Button, Modal, Spinner } from '../../components/ui';
 import { PackagePhotos } from '../../components/PhotoGallery';
+import { PickupPhotoAccess } from '../../components/PickupPhotoAccess';
 
 /** Link estável enviado nas mensagens: exige login e vínculo com a unidade (RLS). */
 export function ReceiptPage() {
@@ -98,6 +99,8 @@ function ReceiptView({ packageId }: { packageId: string }) {
             <Button onClick={() => download()} loading={pdfBusy}><Download className="w-4 h-4" /> Baixar PDF</Button>
             <Button variant="secondary" onClick={() => window.print()}><Printer className="w-4 h-4" /> Imprimir</Button>
           </div>
+          {/* Foto na retirada: fora da área impressa e do PDF; só o síndico (o servidor confere de novo). */}
+          {t.can('settings') && <PickupPhotoAccess tenantId={t.tenant.id} packageId={packageId} />}
           {pdfMsg && <Alert tone="info">{pdfMsg}</Alert>}
         </div>
       )}
