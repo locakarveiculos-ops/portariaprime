@@ -125,7 +125,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
   useEffect(() => { if (!preregistered && !loc && suggested) setLoc(suggested.id); }, [suggested?.id, loc]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = locs.find((s) => s.id === loc);
 
-  const candidates = useMemo(() => matchUnits(units, unitQuery), [units, unitQuery]);
+  const candidates = useMemo(() => matchUnits(units, unitQuery, !!ocr?.ocrEngine), [units, unitQuery, ocr]);
   const unit = units.find((u) => u.id === unitId);
   const ocrEnabled = !!t.overview?.entitlements?.feature_ocr;
 
@@ -461,7 +461,9 @@ function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
           {row(labels.number, unit?.label ?? ocr.unit)}
           {row('Destinatário lido', ocr.recipientName)}
         </dl>
-        {ocr.candidateUnitId && ocr.decision === 'review'
+        {ocr.decision === 'review' && ocr.match?.status === 'ambiguous' && ocr.hint
+          ? <Alert tone="warning">{ocr.hint}</Alert>
+          : ocr.candidateUnitId && ocr.decision === 'review'
           ? <Alert tone="warning">{ocr.match?.status === 'unit_only' ? 'O endereço confere, mas o nome não.' : ocr.match?.status === 'name_only' ? 'Unidade sugerida pelo nome, sem confirmação do endereço.' : 'Há dúvida sobre o destino.'} Confira a etiqueta e escolha a unidade na próxima tela.</Alert>
           : ocr.match?.status === 'name_only' && unit
           ? <Alert tone="warning">Unidade sugerida pelo nome, não confirmada pela foto. Confira a etiqueta antes de registrar.</Alert>
@@ -469,7 +471,7 @@ function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
           ? <p className="rounded-xl border-2 border-success p-3 text-lg font-semibold text-success">✔ Morador vinculado na unidade: {linked}</p>
           : <p className="rounded-xl border-2 border-warning bg-warning-bg p-3 text-lg font-semibold text-warning" role="alert">⚠ Morador não identificado na unidade. Confira antes de registrar.</p>}
         <div className="grid grid-cols-2 gap-3">
-          <Button type="button" className="min-h-14 text-lg" onClick={onConfirm}>✅ Confirmar</Button>
+          <Button type="button" className="min-h-14 text-lg" onClick={onConfirm}>{ocr.decision === 'review' && !unit ? 'Conferir unidade' : '✅ Confirmar'}</Button>
           <Button type="button" variant="secondary" className="min-h-14 text-lg" onClick={onEdit}>✏️ Alterar</Button>
         </div>
       </div>

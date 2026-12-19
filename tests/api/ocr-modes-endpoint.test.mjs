@@ -17,7 +17,7 @@ function env(vars) {
   return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 }
 
-function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' }, requiredMs = 0 } = {}) {
+function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' }, requiredMs = 0, paired = false } = {}) {
   const hits = {};
   const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
   const fetch0 = globalThis.fetch;
@@ -30,6 +30,10 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
       if (rpc === 'ocr_policy_for') return policyError ? Response.json({ message: 'função ausente' }, { status: 404 }) : Response.json({ mode: policy, ui_deadline_ms: 8000, hybrid_pct: hybridPct });
       if (rpc === 'consume_ocr' || rpc === 'consume_ocr_op') return Response.json(true);
       if (rpc === 'match_recipient') return Response.json({ status: 'matched', unit_id: 'unit-1', alerts: [] });
+      if (paired && rpc === 'match_recipient_hypotheses') return Response.json([
+        { idx: 0, unit_exists: true, match: { status: 'conflict', unit_id: 'unit-5' } },
+        { idx: 1, unit_exists: true, match: { status: 'matched', unit_id: 'unit-15' } },
+      ]);
       if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: hypStatus, unit_id: ['matched', 'unit_only', 'name_only'].includes(hypStatus) ? 'unit-1' : null, alerts: [] }, unit_exists: hypStatus !== 'not_found' }]);
       if (rpc === 'ocr_external_reserve') return Response.json(reserve);
       if (rpc === 'ocr_shadow_enqueue') return Response.json('unavailable');
@@ -46,7 +50,7 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
       hit('gemini');
       const cnh = JSON.stringify(init?.body || '').includes('CNH');
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(cnh ? { name: 'Entregador Teste' }
-        : { carrier: 'Correios', recipientName: 'Ana Martins', block: '12B', unit: '23', confidence: 92 }) }] } }], usageMetadata: { promptTokenCount: 10 } });
+        : { carrier: 'Correios', recipientName: 'Ana Martins', block: paired ? '5B' : '12B', unit: '23', confidence: 92 }) }] } }], usageMetadata: { promptTokenCount: 10 } });
     }
     throw new Error('rede inesperada no teste: ' + u);
   };
@@ -194,6 +198,17 @@ test('híbrido individual: sem sugestão segura do leitor local, a segunda opç�
           `${why}: orçamento registrado; franquia debitada uma vez só`);
       } finally { h.restore(); }
     }
+    const paired = harness({ policy: 'hybrid', localDown: true, paired: true });
+    try {
+      const { body } = await call(POST, { opId: 'op-espelho-123' });
+      assert.equal(body.ocrEngine, 'gemini');
+      assert.equal(body.decision, 'review');
+      assert.equal(body.match.unit_id, null);
+      assert.equal(body.block, null);
+      assert.equal(body.candidateUnitId, 'unit-15');
+      assert.match(body.hint, /5B e 15B/);
+      assert.equal(paired.hits.gemini, 1);
+    } finally { paired.restore(); }
     // Conflito de cadastro: nunca vai para a IA decidir a pessoa.
     let h = harness({ policy: 'hybrid', hypStatus: 'conflict' });
     try {

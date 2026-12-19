@@ -14,7 +14,7 @@ import { requireUser, rpcError, serviceClient } from '../_lib/supabase.js';
 import { env, optionalEnv } from '../_lib/env.js';
 import { normalizeCnh, readCnh } from '../_lib/cnh.js';
 import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
-import { reviewCandidate, runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
+import { checkBlockPair, reviewCandidate, runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 
 /** Caminhos novos (PaddleOCR/híbrido) só existem com OCR_NEW_PATHS=on no servidor E política do condomínio. */
@@ -83,6 +83,9 @@ async function geminiSecondRead(tenantId: string, op: string, mime: string, data
 async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string) {
   const label = await geminiSecondRead(tenantId, op, mime, data, reason);
   if (!label) return null;
+  const pair = await checkBlockPair(pipelineDeps(client, tenantId, op, 'local').match, label.recipientName, label.block, label.unit);
+  if (pair) return { ...label, block: null, match: { status: 'ambiguous', unit_id: null }, ocrEngine: 'gemini', secondOption: true,
+    decision: 'review', requiresConfirmation: true, bulkEligible: false, hint: pair.reason, candidateUnitId: pair.candidate };
   const { data: match, error: me } = await client.rpc('match_recipient', { p_tenant: tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
   return { ...label, match: me ? null : match, ocrEngine: 'gemini', secondOption: true, requiresConfirmation: true };
 }

@@ -27,6 +27,14 @@ test('busca horizontal: quadra/lote, rua/casa e abreviações', () => {
   assert.deepEqual(ids('b 15'), ['h4']);
 });
 
+test('recebimento: busca por bloco e apartamento completos não confunde 5A com 15A', () => {
+  const same = ['15A', '5A', '5B'].map(block => ({ block, label: '12', id: block, active: true }));
+  assert.deepEqual(matchUnits(same,'5A 12',true).map(x => x.block), ['5A']);
+  assert.deepEqual(matchUnits(same,'Bloco 15A Apto 12',true).map(x => x.block), ['15A']);
+  assert.equal(matchUnits(same,'12',true).length,3);
+  assert.equal(matchUnits(same,'5A 12').length,2,'demais telas mantêm a busca parcial');
+});
+
 test('vazio lista ativas; limite de 30', () => {
   assert.equal(ids('').length, 5);
   const many = Array.from({ length: 50 }, (_, i) => ({ id: String(i), block: null, label: String(i), active: true }));

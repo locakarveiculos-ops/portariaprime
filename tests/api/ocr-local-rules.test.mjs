@@ -176,6 +176,32 @@ test('casos obrigatórios (seção 05) no cadastro real: sugere só com destino 
   } finally { await db.raw.close(); }
 });
 
+test('blocos 15 e 5: preservar dígitos separados, não adivinhar o 1 nem pré-selecionar o vizinho', async () => {
+  const { db, A, u, porA } = await setupRegistry();
+  try {
+    const [{ id: other }] = await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03') returning id", [A]);
+    const id = await db.createUser('espelho@ocr.invalid', { name: 'Nina Fictícia' });
+    await db.sql("insert into tenant_memberships(tenant_id,user_id,role,status) values ($1,$2,'morador','active')", [A,id]);
+    await db.sql('insert into unit_memberships(tenant_id,unit_id,user_id) values ($1,$2,$3)', [A,other,id]);
+    for (const [name, text, candidate] of [['Nina Fictícia','Bloco 1 5A Apto 03',other], ['Nina Fictícia','BL 15 A AP 3',other],
+      ['Joana Prado','BL 5A AP 3',u.joana], ['Nina Fictícia','BL 5A AP 3',other], ['Pessoa Desconhecida','BL 5A AP 3',null],
+      ['Nina Fictícia','3 5A',other], [null,'Bloco 15A apto 3',null]]) {
+      const input = deps(db,porA,A,label(name,text),{ gemini: () => assert.fail('conflito não usa reserva') });
+      const r = await run(input);
+      assert.equal(r.decision.decision,'review',text);
+      assert.equal(r.decision.conflict,true,text);
+      assert.equal(r.decision.unitId,candidate,text);
+      assert.equal(r.decision.bulkEligible,false);
+      assert.equal(r.label.block,null,'sem bloco sugerido antes de conferir');
+      assert.match(r.decision.hint,/5A e 15A/);
+      assert.equal(Number(r.label.unit),3,'manter o apartamento para a busca manual');
+      assert.equal(input.calls.gemini,0);
+    }
+    assert.deepEqual(unitHypotheses({complement:'BL 1 5 B AP 22'}).hypotheses.map(x=>[x.block,x.unit]),[['15B','22']]);
+    assert.deepEqual(unitHypotheses({complement:'BL 1 5'}).hypotheses.map(x=>[x.block,x.unit]),[['1','5']]);
+  } finally { await db.raw.close(); }
+});
+
 test('reserva simulada: foto clara = zero Gemini; dúvida visual = 1 chamada no máximo; conflito de cadastro = zero; modo local = zero', async () => {
   const { db, A, u, porA } = await setupRegistry();
   try {

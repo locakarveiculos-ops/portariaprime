@@ -81,7 +81,9 @@ function tokenize(text: string): string[] {
   const spaced = text
     .replace(/[\/,\-–—_:.º°#]+/g, ' ')
     .replace(/\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN)(\d)/g, '$1 $2');
-  return spaced.split(/\s+/).filter(Boolean);
+  // Um traço estreito pode virar região separada. Só juntar dígitos observados entre marcadores explícitos.
+  return spaced.replace(/\b(BLOCO|BLC|BL|TORRE|TR)\s+1\s+5(?:\s*([A-Z]))?\s+(?=(?:APARTAMENTO|APTO|APT|AP|UNIDADE|UN)\s+\d)/g, '$1 15$2 ')
+    .split(/\s+/).filter(Boolean);
 }
 
 interface Marked { role: 'block' | 'unit'; value: string; marker: string; raw: string[] }

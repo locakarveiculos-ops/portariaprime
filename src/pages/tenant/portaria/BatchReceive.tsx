@@ -425,7 +425,7 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
         </Field>
         {!unitId && q && (
           <div className="flex flex-wrap gap-2" role="listbox" aria-label="Unidades encontradas">
-            {matchUnits(units, q).slice(0, 12).map((u) => <button type="button" role="option" aria-selected={false} key={u.id} onClick={() => { setUnitId(u.id); setQ(unitName(u.block, u.label, t.unitLabels)); }}
+            {matchUnits(units, q, !!item.ocr?.suggestion?.engine).slice(0, 12).map((u) => <button type="button" role="option" aria-selected={false} key={u.id} onClick={() => { setUnitId(u.id); setQ(unitName(u.block, u.label, t.unitLabels)); }}
               className="min-h-11 px-3 rounded-lg border border-line bg-surface hover:bg-surface-2 text-sm">{unitName(u.block, u.label, t.unitLabels)}</button>)}
           </div>
         )}

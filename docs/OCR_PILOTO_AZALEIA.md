@@ -53,6 +53,7 @@ Toda alteração exige permissão de plataforma (`modules_manage`), motivo, hist
   - Testado com métricas simuladas: `pp-ocr-guard.sh --simulate memoria`.
   - **Requisições do Tubarão** (`pp-ocr-tubarao-check.py`, a cada 5 min, só leitura): Cloudflare Analytics da API real `app-api.tubaraoemprestimo.com.br` (a que chega à VM). A janela de 15 min é comparada com a mesma janela de 24 h antes: volume, 5xx, 52x (timeout ou origem) e p95 da origem.
     - Para o OCR com 2 janelas degradadas seguidas, ou seja: 5xx ≥ 3 e mais que o dobro da referência, 52x ≥ 2 acima da referência, ou p95 mais de 20% **e** mais de 50 ms acima.
+    - Em alarme apenas de p95 e sem 5xx, o verificador compara os minutos de tráfego com os intervalos de OCR (margem de 10 s) na mesma janela, que termina **5 minutos antes** da consulta. Sem coincidência, registra `degraded_ocr_sem_coincidencia` e não conta essa janela. Se os totais não baterem, houver erro na consulta auxiliar ou atividade não interpretável, mantém a avaliação original. Não há religamento automático.
     - Também para com 3 falhas seguidas de telemetria.
     - Com menos de 20 requisições em alguma das duas janelas, não decide (`insufficient`).
     - Token só de leitura da zona do Tubarão em `/etc/pp-ocr/guard.env` (root, 600); ele nunca vai para a Vercel nem para o processo de OCR.
@@ -155,6 +156,10 @@ sudo tail -n 5 /var/lib/pp-ocr-guard/guard.log
 - **Orçamento do híbrido:** o leitor local recebe só o prazo restante, menos a reserva do Gemini (no mínimo 2,5 s, ou `OCR_GEMINI_P95_MS` se maior) e as margens. Sem tempo útil, vai direto à reserva única, com o **mesmo modelo já aprovado** (`GEMINI_OCR_MODEL`).
 - **Segunda opção (individual e lote):** quando o leitor local não dá sugestão segura e não há conflito de cadastro, responde o **fluxo atual do Gemini** (mesmo prompt, esquema e normalização), com 1 modelo e 1 chamada por leitura, dentro do limite diário e mensal, sem novo débito de franquia. Conflito (duas orientações, nome de outra unidade) vai direto para a portaria.
 - **Lote híbrido (`hybrid_batch = true`):** nada é registrado sem o operador. Casou no cadastro = "Pronto para conferir"; com alerta da leitura, a conferência é individual. O lote manda **uma foto por vez** ao leitor local (~4,5 s cada), deixando a fila do serviço para a leitura individual; o disparo após o envio segue até ~170 s, e o restante fica para o agendador.
+
+### Conferência de blocos 5 e 15
+
+Nos modos novos, quando o mesmo apartamento existe em ambos os blocos com o mesmo sufixo, compare o primeiro dígito com a etiqueta e escolha a unidade. Vale também para a reserva do híbrido. A tela não seleciona o bloco, e a pendência não entra na confirmação coletiva. O nome pode indicar um candidato para conferência, não comprova entrega. Não transforme automaticamente 5 em 15 nem o contrário. Reprocessar etiquetas é uma avaliação, não treina os pesos do modelo nem altera encomendas já recebidas.
 
 ## 8. Riscos residuais conhecidos
 

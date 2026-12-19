@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { reviewCandidate, runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
+import { checkBlockPair, reviewCandidate, runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
 
 export interface Label {
   carrier: string; recipientName: string | null; block: string | null; unit: string | null;
@@ -59,15 +59,21 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   const op = `item:${it.id}`;
   // Híbrido: leitor local primeiro (sem Gemini dentro do pipeline); sem sugestão segura, a segunda opção abaixo.
   const pipeMode: OcrMode = mode === 'hybrid' ? 'local' : mode;
+  const check: PipelineDeps['match'] = (name, hyps) => rpc(svc, 'batch_match_hypotheses', { p_item: it.id, p_name: name, p_hyps: hyps });
   const r = await oneAtATime(() => runLabelPipeline({
-    ...deps.local!(svc, it.id, it.tenant_id, pipeMode),
-    match: (name, hyps) => rpc(svc, 'batch_match_hypotheses', { p_item: it.id, p_name: name, p_hyps: hyps }),
+    ...deps.local!(svc, it.id, it.tenant_id, pipeMode), match: check,
   }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op }));
   const suggest = r.decision.decision === 'suggest';
   // Conflito de cadastro (duas orientações, nome de outra unidade…) é dúvida real: vai para a portaria, sem Gemini.
   if (mode === 'hybrid' && !suggest && !r.decision.conflict && !reviewCandidate(r) && deps.second) {
     const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination').catch(() => null);
     if (label) {
+      const pair = await checkBlockPair(check, label.recipientName, label.block, label.unit);
+      if (pair) return result('review', 'needs_review', {
+        recipientName: label.recipientName, block: null, unit: label.unit, carrier: label.carrier,
+        trackingCode: label.trackingCode, alerts: label.alerts.slice(0, 4),
+        suggestion: { decision: 'review', hint: pair.reason, bulk: false, engine: 'gemini', candidate_unit: pair.candidate, mode, second_option: true },
+      }, null);
       const match = await rpc<any>(svc, 'batch_match', { p_item: it.id, p_name: label.recipientName, p_block: label.block, p_unit: label.unit });
       const ok = match?.status === 'matched' && !!match.unit_id;
       const alerts = label.alerts.slice(0, 4);

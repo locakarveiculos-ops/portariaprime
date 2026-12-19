@@ -53,6 +53,21 @@ function toChecked(hyps: UnitHypothesis[], raw: RawChecked[]): CheckedHypothesis
   return raw.filter((r) => r.idx >= 0 && hyps[r.idx]).map((r) => ({ hypothesis: hyps[r.idx], match: r.match, unitExists: !!r.unit_exists }));
 }
 
+/** Um 1 perdido distingue blocos reais com o mesmo apartamento. O cadastro só pode indicar um candidato manual. */
+export async function checkBlockPair(match: PipelineDeps['match'], name: string | null, block: string | null, unit: string | null) {
+  const pair = /^0*1?5\s*([A-Z]?)$/i.exec(block?.trim() || '');
+  if (!pair || !unit || !/^\d{1,4}[a-z]?$/i.test(unit)) return null;
+  const short = `5${pair[1].toUpperCase()}`, long = `1${short}`;
+  const rows = await match(name, [{ block: short, unit }, { block: long, unit }]);
+  const both = [0, 1].map(idx => rows.find(r => r.idx === idx));
+  if (both.some(r => !r)) throw new Error('Conferência de blocos incompleta.');
+  if (!both.every(r => r?.unit_exists)) return null;
+  const candidates = both.filter(r => r?.match.status === 'matched' && r.match.unit_id && !r.match.alerts?.length);
+  const candidate = candidates.length === 1 && !both.some(r => r?.match.status === 'ambiguous') ? candidates[0]!.match.unit_id : null;
+  const reason = `Os blocos ${short} e ${long} têm esse apartamento. Confira o primeiro dígito na etiqueta antes de escolher.`;
+  return { candidate, reason };
+}
+
 async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: string[] = [], opts: { localFailed?: boolean } = {}) {
   const { hypotheses, alerts } = unitHypotheses({ complement: label.complement, block: label.block, unit: label.unit, complementScore: label.local.complementScore });
   const raw = await deps.match(label.recipientName, hypotheses.map((h) => ({ block: h.block, unit: h.unit })));
@@ -60,6 +75,15 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
   const nameOnly = raw.find((r) => r.idx === -1)?.match || null;
   let d = decide(label, checked, [...alerts, ...extraAlerts], opts);
   if (!hypotheses.length && nameOnly && d.decision === 'review' && !d.match) d = { ...d, match: nameOnly };
+  for (const h of hypotheses) {
+    if (h.lowConfidence) continue;
+    const pair = await checkBlockPair(deps.match, label.recipientName, h.block, h.unit);
+    if (!pair) continue;
+    d = { ...d, decision: 'review', klass: 'C', conflict: true, bulkEligible: false,
+      unitId: label.local.complementAltConflict ? null : pair.candidate,
+      match: { status: 'ambiguous', unit_id: null }, hint: pair.reason, reasons: ['Bloco com possível perda do dígito inicial.'] };
+    return { d, hypotheses, checked, chosen: { ...h, block: null } };
+  }
   const chosen = checked.find((c) => c.match.unit_id && c.match.unit_id === d.unitId)?.hypothesis || hypotheses[0] || null;
   return { d, hypotheses, checked, chosen };
 }

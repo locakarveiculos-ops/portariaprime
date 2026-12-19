@@ -37,6 +37,24 @@ test('morador confirmado: registra como o porteiro, sem pendência', async () =>
   assert.equal(calls(log, 'batch_item_result').length, 0);
 });
 
+test('lote híbrido: reserva que lê 5B com 15B existente não entra na confirmação coletiva', async () => {
+  const { svc, log } = fake();
+  const original = svc.rpc;
+  svc.rpc = async (fn, args) => {
+    if (fn === 'batch_consume_ocr_op') return { data: true };
+    if (fn === 'batch_match_hypotheses') return { data: args.p_hyps.map(({ block }, idx) => ({ idx, unit_exists: true,
+      match: { status: block === '15B' ? 'matched' : 'conflict', unit_id: block } })) };
+    return original(fn, args);
+  };
+  const d = { ...deps(), modeFor: async () => 'hybrid', local: () => ({ reader: { read: async () => { throw new Error('offline'); } } }),
+    second: async () => label({ block: '5B', unit: '12' }) };
+  assert.equal(await processItem(svc, d, item('I1')), 'review');
+  const result = calls(log, 'batch_item_result')[0];
+  assert.deepEqual([result.p_reason, result.p_unit, result.p_ocr.block, result.p_ocr.suggestion.bulk, result.p_ocr.suggestion.candidate_unit],
+    ['needs_review', null, null, false, '15B']);
+  assert.equal(calls(log, 'batch_receive').length, 0);
+});
+
 test('transportadora do lote prevalece sobre a lida na etiqueta', async () => {
   const { svc, log } = fake();
   await processItem(svc, deps(), item('I1', { carrier: 'Mercado Livre' }));

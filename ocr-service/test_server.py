@@ -47,6 +47,8 @@ def jpeg(w=300, h=200):
 class ContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # O motor é simulado: não importar o Paddle real na primeira resposta cronometrada.
+        cls.previous_version, server._PV = server._PV, 'fake'
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.httpd.daemon_threads = True
         cls.port = cls.httpd.server_address[1]
@@ -55,6 +57,8 @@ class ContractTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.httpd.server_close()
+        server._PV = cls.previous_version
 
     def setUp(self):
         e = server.ENGINE
@@ -147,6 +151,28 @@ class ContractTest(unittest.TestCase):
             tmp.unlink(missing_ok=True)
         self.assertFalse(ok)
         self.assertIn("divergentes", why)
+
+
+class GuardWindowTest(unittest.TestCase):
+    def test_p95_only_discount_when_no_overlap_proven(self):
+        import runpy
+        from pathlib import Path
+        check = runpy.run_path(str(Path(__file__).parent / 'deploy' / 'pp-ocr-tubarao-check.py'))
+        separate = check['separate_minutes']
+        idle = check['idle_window']
+        self.assertTrue(idle([], 600, 1500))
+        self.assertTrue(idle([{'event': 'read', 't': 1780, 'ms': {'total': 500}}], 600, 1500))
+        self.assertFalse(idle([{'event': 'read', 't': 1501, 'ms': {'total': 9000}}], 600, 1500))
+        self.assertFalse(idle([{'event': 'ready'}], 600, 1500))
+        # Janela [600,1500), leitura de 8 s que cruza o minuto 900. Considerar também a margem de rede.
+        events = [{'event': 'read', 't': 902, 'ms': {'total': 8000}}]
+        self.assertTrue(separate(events, {720, 1020}, 600, 1500))
+        for minutes in [{840}, {900}, set()]:
+            self.assertFalse(separate(events, minutes, 600, 1500))
+        self.assertFalse(separate([], {780}, 600, 1500))
+        for bad in [{'event': 'error'}, {'event': 'rejected'}, {'event': 'read'}, {'event': 'ready'}]:
+            self.assertFalse(separate(events + [bad], {720}, 600, 1500))
+        self.assertFalse(separate([{'event': 'read', 't': 905, 'ms': {'total': 1000}}], {840}, 600, 1500))
 
 
 if __name__ == "__main__":

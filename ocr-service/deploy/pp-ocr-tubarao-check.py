@@ -39,6 +39,65 @@ def window(zone_id, start, end):
     return {"n": n, "e5": e5, "e52x": e52x, "p95": p95}
 
 
+def separate_minutes(events, traffic, start, end):
+    """Só descarta p95 com atividade conhecida, sem falha e sem tráfego nos minutos do OCR (+ margem)."""
+    if not traffic:
+        return False
+    seen = False
+    for event in events:
+        if event.get('event') != 'read':
+            return False
+        stop = event.get('t')
+        duration = (event.get('ms') or {}).get('total')
+        if not isinstance(stop, (int, float)) or not isinstance(duration, (int, float)) or not 0 < duration < 60000:
+            return False
+        first, last = stop - duration / 1000 - 10, stop + 10
+        if last < start or first >= end:
+            continue
+        seen = True
+        if any(t <= last and t + 60 > first for t in traffic):
+            return False
+    return seen
+
+
+def idle_window(events, start, end):
+    # Uma leitura iniciada DEPOIS da janela não explica o pico anterior. Incluir operações na borda.
+    for event in events:
+        stop = event.get('t')
+        duration = (event.get('ms') or {}).get('total')
+        if event.get('event') != 'read' or not isinstance(stop, (int, float)) or not isinstance(duration, (int, float)) or not 0 < duration < 60000:
+            return False
+        if stop >= start - 10 and stop - duration / 1000 < end + 10:
+            return False
+    return True
+
+
+def no_overlap(zone_id, start, end, expected):
+    # Só em alarme de latência. Dados ausentes, amostragem divergente ou journal incompleto mantêm o alarme original.
+    import subprocess
+    query = '''query($z: String!, $s: Time!, $e: Time!, $h: String!) { viewer { zones(filter: {zoneTag:$z}) {
+      httpRequestsAdaptiveGroups(limit: 16, filter: { datetime_geq:$s, datetime_lt:$e, clientRequestHTTPHost:$h }) {
+        count dimensions { datetimeMinute } } } } }'''
+    try:
+        data = call('https://api.cloudflare.com/client/v4/graphql', {'query': query, 'variables': {
+            'z': zone_id, 'h': HOST, 's': start.strftime('%Y-%m-%dT%H:%M:%SZ'), 'e': end.strftime('%Y-%m-%dT%H:%M:%SZ')}})
+        if data.get('errors'):
+            return False
+        rows = data['data']['viewer']['zones'][0]['httpRequestsAdaptiveGroups']
+        if sum(row['count'] for row in rows) != expected:
+            return False
+        minutes = {datetime.fromisoformat(row['dimensions']['datetimeMinute'].replace('Z', '+00:00')).timestamp() for row in rows}
+        if any(not start.timestamp() <= t < end.timestamp() for t in minutes):
+            return False
+        lines = subprocess.check_output(['journalctl', '-u', 'pp-ocr-b', '--no-pager', '-o', 'cat',
+            '--since', '@' + str(int(start.timestamp()) - 10), '--until', '@' + str(int(end.timestamp()) + 70)],
+            text=True, timeout=4).splitlines()
+        events = [json.loads(line) for line in lines if line.strip()]
+        return idle_window(events, start.timestamp(), end.timestamp()) or separate_minutes(events, minutes, start.timestamp(), end.timestamp())
+    except (KeyError, ValueError, TypeError, AttributeError, IndexError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def main():
     if not TOKEN:
         print(json.dumps({"verdict": "telemetry_error", "reason": "sem_token"})); return
@@ -58,6 +117,8 @@ def main():
         out["verdict"], out["reason"] = "degraded", "erros"
     elif cur["p95"] is not None and base["p95"] is not None and cur["p95"] > 1.2 * base["p95"] and cur["p95"] - base["p95"] > 50:
         out["verdict"], out["reason"] = "degraded", "p95"
+        if cur['e5'] == 0 and no_overlap(zone_id, start, end, cur['n']):
+            out['verdict'] = 'degraded_ocr_sem_coincidencia'
     else:
         out["verdict"] = "ok"
     print(json.dumps(out))
