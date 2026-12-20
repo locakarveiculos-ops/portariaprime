@@ -10,6 +10,7 @@
  */
 import { HttpError, json, randomToken, readJson, sha256Hex } from '../_lib/http.js';
 import { rpcError, serviceClient } from '../_lib/supabase.js';
+import { commandPublicKey, signCommands } from '../_lib/command-sign.js';
 
 const RESULTS = ['acknowledged', 'physically_confirmed', 'failed', 'unknown'];
 
@@ -28,7 +29,8 @@ export async function gateway(action: string, request: Request, limit: (key: str
     const secret = randomToken(32);
     const { data, error } = await svc.rpc('gateway_pair', { p_code: code, p_secret_hash: await sha256Hex(secret), p_agent_version: String(agentVersion || '').slice(0, 40) });
     if (error) rpcError(error);
-    return json({ gatewaySecret: secret, gatewayId: data.gateway_id });
+    // Chave pública dos comandos: o agente fixa no pareamento e recusa comando sem assinatura válida.
+    return json({ gatewaySecret: secret, gatewayId: data.gateway_id, commandPublicKey: commandPublicKey() });
   }
   if (action === 'gateway-heartbeat') {
     const hash = await secretHash(request);
@@ -39,7 +41,7 @@ export async function gateway(action: string, request: Request, limit: (key: str
       ? b.clock : new Date().toISOString();
     const { data, error } = await svc.rpc('gateway_heartbeat', { p_secret_hash: hash, p_clock: clock, p_devices: Array.isArray(b.devices) ? b.devices.slice(0, 50) : [] });
     if (error) rpcError(error);
-    return json({ gatewayId: data.gateway_id, commands: data.commands });
+    return json({ gatewayId: data.gateway_id, suspended: !!data.suspended, commands: signCommands(data.gateway_id, data.commands || []) });
   }
   if (action === 'gateway-result') {
     const hash = await secretHash(request);

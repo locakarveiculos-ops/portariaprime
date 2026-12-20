@@ -159,6 +159,11 @@ async function run(request: Request) {
   } else report.porter_retention = { removed: 0 };
 
   // Gateways sem contato há 2 min: offline (evento gateway.status_changed.v1). Eventos de domínio: retenção de 90 dias.
+  // As tarefas legadas não dependem da disponibilidade do expurgo V4.
+  try {
+    const { error } = await svc.rpc('prime_cleanup');
+    if (error) report.prime_cleanup = { error: error.code };
+  } catch { report.prime_cleanup = { error: 'unavailable' }; }
   const { data: swept, error: gse } = await svc.rpc('gateway_sweep');
   const { data: evRet, error: ere } = await svc.rpc('event_retention', { p_limit: 5000 });
   report.gateways = { offline: gse ? { error: gse.message } : swept, events_deleted: ere ? { error: ere.message } : evRet };
