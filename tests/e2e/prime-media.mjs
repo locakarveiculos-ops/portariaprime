@@ -64,8 +64,8 @@ try {
   const origin = 'http://127.0.0.1:3019';
   let queue = Promise.resolve(),
     chunks = 0;
-  async function open(role, user) {
-    const p = await b.newPage({ permissions: ['microphone'] });
+  async function open(role, user, browser = b, permissions = ['microphone']) {
+    const p = await browser.newPage({ permissions });
     p.setDefaultTimeout(18000);
     p.on('pageerror', (e) => errors.push(e.message));
     await p.exposeFunction('testRpc', (name, args) => {
@@ -115,7 +115,23 @@ try {
     await p.goto(origin + '/' + role);
     return p;
   }
-  if (process.env.MEDIA_CASE !== 'video') {
+  if (process.env.MEDIA_CASE === 'denied') {
+    // Sem a interface simulada o Chromium recusa o pedido de microfone que não foi concedido.
+    const nb = await chromium.launch({
+      executablePath: process.env.CHROME_BIN,
+      args: ['--use-fake-device-for-media-stream'],
+    });
+    try {
+      const resident = await open('morador', morA, nb, []);
+      await resident.getByRole('combobox').selectOption(uA);
+      await resident.getByText('Ligar para portaria').click();
+      await resident.getByText('Microfone sem permissão. Autorize no navegador para falar.').waitFor();
+      assert.equal((await db.sql('select count(*)::int n from prime_calls'))[0].n, 0);
+      console.log('Voz · microfone recusado, aviso exibido e nenhuma ligação criada.');
+    } finally {
+      await nb.close();
+    }
+  } else if (process.env.MEDIA_CASE !== 'video') {
     const resident = await open('morador', morA),
       staff = await open('porteiro', porA);
     await resident.getByRole('combobox').selectOption(uA);
