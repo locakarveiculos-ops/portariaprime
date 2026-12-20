@@ -53,6 +53,7 @@ test('módulos: encomendas ligado para todos; visitors só onde contratado; audi
     // Só owner da plataforma liga; síndico não.
     await assert.rejects(db.rpc(sindA, 'platform_module_set', { p_tenant: A, p_module: 'visitors', p_enabled: true, p_reason: 'quero ligar' }), /plataforma/);
     await assert.rejects(setModule(A, 'visitors', true, 'x'), /justificativa/);
+    await db.sql("update module_catalog set available=false where key='cctv'");
     await assert.rejects(setModule(A, 'cctv', true), /não está disponível/, 'módulo sem implementação não liga');
     const r1 = await setModule(A, 'visitors', true);
     assert.deepEqual([r1.enabled, r1.version, r1.changed], [true, 1, true]);
@@ -171,8 +172,10 @@ test('gateway simulado: pareamento, online/offline, comando assinado com TTL/seq
   try {
     await assert.rejects(asRecent(sindA, "select public.gateway_create($1, 'Portaria', 'simulator') r", [A]), /não contratado/);
     await setModule(A, 'concierge', true);
+    await setModule(A, 'access_control', true);
     await assert.rejects(db.rpc(sindA, 'gateway_create', { p_tenant: A, p_name: 'Portaria' }), /Confirme sua senha/, 'ação sensível pede senha recente');
-    await assert.rejects(asRecent(sindA, "select public.gateway_create($1, 'Portaria', 'linux') r", [A]), /pending_hardware/, 'P0: só simulador');
+    // V3 (20261217000200): gateway Linux (agente Go) pode ser criado; tipos fora da lista continuam recusados.
+    await assert.rejects(asRecent(sindA, "select public.gateway_create($1, 'Portaria', 'windows') r", [A]), /indisponível/);
     const [{ r: gw }] = await asRecent(sindA, "select public.gateway_create($1, 'Portaria', 'simulator') r", [A]);
     const secret = 'f'.repeat(64);
     await assert.rejects(db.service("select public.gateway_pair('ERRADO1234', $1, 'sim-1')", [sha(secret)]), /inválido/);
@@ -186,13 +189,19 @@ test('gateway simulado: pareamento, online/offline, comando assinado com TTL/seq
     ])]).then((r) => r[0].r);
     await hb();
     const devs = await db.sql('select id, driver, homologation_status from gateway_devices where tenant_id = $1', [A]);
-    assert.deepEqual(devs.map((d) => [d.id, d.driver, d.homologation_status]), [[dev, 'simulator', 'simulated']], 'driver real não é aceito sem homologação');
+    // V3: câmera real entra só como inventário 'candidate', sem capacidade de comando ('live_video' é descartado).
+    const byId = Object.fromEntries(devs.map((d) => [d.id, d]));
+    assert.deepEqual([byId[dev].driver, byId[dev].homologation_status, byId[cam].driver, byId[cam].homologation_status], ['simulator', 'simulated', 'onvif', 'candidate']);
+    assert.deepEqual((await db.sql('select capabilities from gateway_devices where id = $1', [cam]))[0].capabilities, []);
     await assert.rejects(hb('0'.repeat(64)), /não autorizado/);
     // B não vê o gateway de A; porteiro de A vê.
     assert.equal((await db.as(porB, 'select count(*)::int n from gateways'))[0].n, 0);
-    assert.equal((await db.as(porA, 'select count(*)::int n from gateway_devices'))[0].n, 1);
+    assert.equal((await db.as(porA, 'select count(*)::int n from gateway_devices'))[0].n, 2);
     await assert.rejects(db.as(porA, 'select secret_hash from gateways'), /permission denied/);
 
+    // V3: porteiro só comanda com autorização do síndico (porters_can_command); aqui ela é dada explicitamente.
+    await assert.rejects(asRecent(porA, "select public.access_command_request($1, $2, 'pulse_open', 'Sem autorização') r", [A, dev]), /não está liberado/);
+    await db.sql('insert into concierge_settings (tenant_id, porters_can_command) values ($1, true)', [A]);
     // Comando: porteiro de B não comanda dispositivo de A.
     await assert.rejects(asRecent(porB, "select public.access_command_request($1, $2, 'pulse_open', 'Teste de outro condomínio') r", [B, dev]), /não contratado|não encontrado/);
     const [{ r: cmd }] = await asRecent(porA, "select public.access_command_request($1, $2, 'pulse_open', 'Visitante autorizado pelo morador') r", [A, dev]);
