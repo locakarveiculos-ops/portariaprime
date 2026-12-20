@@ -181,7 +181,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       else if (retry && recipient === ocr?.recipientName) setRecipient('');
       // Unidade só vem pré-selecionada quando o servidor encontrou morador ativo; demais casos exigem escolha humana.
       const hit = r.match?.unit_id ? units.find((u) => u.id === r.match!.unit_id) : null;
-      if (hit && (r.match!.status === 'matched' || r.match!.status === 'name_only')) {
+      if (hit && (r.match!.status === 'matched' || r.match!.status === 'name_only' || (r.decision === 'suggest' && r.match!.status === 'unit_only'))) {
         setUnitId(hit.id); setUnitQuery(unitName(hit.block, hit.label, labels));
       } else {
         setUnitId(null); setUnitQuery([r.block, r.unit].filter(Boolean).join(' '));
@@ -302,7 +302,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
               <Button type="button" variant="secondary" onClick={() => runOcr(photo, true)} loading={ocrBusy}><ScanText className="w-4 h-4" /> {ocr ? 'Ler etiqueta de novo' : 'Ler etiqueta automaticamente'}</Button>
             )}
             {ocrMsg && <Alert tone={ocr && ocr.confidence >= 70 ? 'info' : 'warning'}>{ocrMsg}</Alert>}
-            {ocr?.match && <Alert tone={ocr.match.status === 'matched' ? 'success' : 'warning'}>{MATCH_TEXT[ocr.match.status]}</Alert>}
+            {ocr?.match && !(ocr.decision === 'suggest' && ocr.match.status === 'unit_only') && <Alert tone={ocr.match.status === 'matched' ? 'success' : 'warning'}>{MATCH_TEXT[ocr.match.status]}</Alert>}
             {/* Modos novos: motivo da dúvida, dica de nova foto e candidato (nunca pré-selecionado). */}
             {!!ocr?.reviewReasons?.length && ocr.decision !== 'suggest' && (
               <ul className="text-sm list-disc pl-4" aria-label="Por que precisa de conferência">{ocr.reviewReasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
@@ -461,7 +461,9 @@ function OcrConfirm({ ocr, unit, labels, onConfirm, onEdit }: {
           {row(labels.number, unit?.label ?? ocr.unit)}
           {row('Destinatário lido', ocr.recipientName)}
         </dl>
-        {ocr.decision === 'review' && ocr.match?.status === 'ambiguous' && ocr.hint
+        {ocr.decision === 'suggest' && ocr.match?.status === 'unit_only'
+          ? <Alert tone="warning">Unidade sugerida. Há mais de uma pessoa com esse nome na unidade. Confira o destinatário.</Alert>
+          : ocr.decision === 'review' && ocr.match?.status === 'ambiguous' && ocr.hint
           ? <Alert tone="warning">{ocr.hint}</Alert>
           : ocr.candidateUnitId && ocr.decision === 'review'
           ? <Alert tone="warning">{ocr.match?.status === 'unit_only' ? 'O endereço confere, mas o nome não.' : ocr.match?.status === 'name_only' ? 'Unidade sugerida pelo nome, sem confirmação do endereço.' : 'Há dúvida sobre o destino.'} Confira a etiqueta e escolha a unidade na próxima tela.</Alert>

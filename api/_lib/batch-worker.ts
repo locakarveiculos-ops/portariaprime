@@ -6,7 +6,8 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { checkBlockPair, reviewCandidate, runLabelPipeline, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
+import { checkBlockPair, reviewCandidate, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
+import { localWithD, verifySecondD, type CheckD } from './ocr/hybrid-d.js';
 
 export interface Label {
   carrier: string; recipientName: string | null; block: string | null; unit: string | null;
@@ -17,6 +18,7 @@ export interface BatchDeps {
   read: (mimeType: string, base64: string) => Promise<Label>;
   /** Modo congelado do item (batch_item_mode). Ausente = fluxo atual, sem nenhuma chamada extra. */
   modeFor?: (itemId: string) => Promise<OcrMode>;
+  verifyD?: (tenantId:string,op:string) => CheckD;
   /** Pipeline local (mesma regra da leitura individual). Só usado nos modos novos; no híbrido roda como 'local'. */
   local?: (svc: SupabaseClient, itemId: string, tenantId: string, mode: OcrMode) => Omit<PipelineDeps, 'match'>;
   /**
@@ -60,12 +62,21 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   // Híbrido: leitor local primeiro (sem Gemini dentro do pipeline); sem sugestão segura, a segunda opção abaixo.
   const pipeMode: OcrMode = mode === 'hybrid' ? 'local' : mode;
   const check: PipelineDeps['match'] = (name, hyps) => rpc(svc, 'batch_match_hypotheses', { p_item: it.id, p_name: name, p_hyps: hyps });
-  const r = await oneAtATime(() => runLabelPipeline({
+  const verify = mode==='hybrid' ? deps.verifyD?.(it.tenant_id,op) : undefined;
+  const {result:r,d} = await oneAtATime(() => localWithD({
     ...deps.local!(svc, it.id, it.tenant_id, pipeMode), match: check,
-  }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op }));
+  }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op },verify));
+  if (d?.action==='visual' && verify && deps.second) {
+    const label = await deps.second(it.tenant_id,op,'image/jpeg',bytes.toString('base64'),r.localError?'local_failure':'visual_doubt').catch(()=>null);
+    const second = label && await verifySecondD(label,verify);
+    if (second) return result('review',second.match.unit_id?'ready_to_confirm':'needs_review',{
+      recipientName:second.recipientName,block:second.block,unit:second.unit,carrier:second.carrier,trackingCode:second.trackingCode,
+      alerts:second.alerts.slice(0,4),suggestion:{decision:second.decision,reasons:second.reviewReasons,bulk:false,engine:'gemini',mode,second_option:true},
+    },second.match.unit_id);
+  }
   const suggest = r.decision.decision === 'suggest';
   // Conflito de cadastro (duas orientações, nome de outra unidade…) é dúvida real: vai para a portaria, sem Gemini.
-  if (mode === 'hybrid' && !suggest && !r.decision.conflict && !reviewCandidate(r) && deps.second) {
+  if (!d && mode === 'hybrid' && !suggest && !r.decision.conflict && !reviewCandidate(r) && deps.second) {
     const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination').catch(() => null);
     if (label) {
       const pair = await checkBlockPair(check, label.recipientName, label.block, label.unit);

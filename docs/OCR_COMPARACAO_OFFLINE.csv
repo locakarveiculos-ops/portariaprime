@@ -1,0 +1,780 @@
+fonte;particao;modalidade;regra;metrica;numerador;denominador;percentual
+inventario;historico;sem_lote;-;objetos;1461;1775;82.310
+inventario;historico;sem_lote;-;volumes;1459;1773;82.290
+inventario;historico;sem_lote;-;entradas_originais;0;1459;0.000
+inventario;historico;lote;-;objetos;245;1775;13.803
+inventario;historico;lote;-;volumes;245;1773;13.818
+inventario;historico;lote;-;entradas_originais;0;245;0.000
+inventario;historico;lote_nao_movido;-;objetos;69;1775;3.887
+inventario;historico;lote_nao_movido;-;volumes;69;1773;3.892
+inventario;historico;lote_nao_movido;-;entradas_originais;0;69;0.000
+inventario;historico;total;-;objetos;1775;1775;100.000
+inventario;historico;total;-;volumes;1773;1773;100.000
+inventario;historico;total;-;entradas_originais;0;1773;0.000
+operacoes;historico;individual;-;operacoes;163;167;97.605
+operacoes;historico;individual;-;paddle_com_diagnostico;60;163;36.810
+operacoes;historico;individual;-;reservas;124;163;76.074
+operacoes;historico;individual;-;respostas_ok;123;124;99.194
+operacoes;historico;individual;-;timeout_incerto;1;124;0.806
+comparacao_real;historico;individual;A;erro_destino;não medido;0;não medido
+comparacao_real;historico;individual;A;acerto_destino;não medido;0;não medido
+comparacao_real;historico;individual;A;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;individual;A;cobertura;não medido;0;não medido
+comparacao_real;historico;individual;A;precisao;não medido;0;não medido
+comparacao_real;historico;individual;A;revisao;não medido;0;não medido
+comparacao_real;historico;individual;A;visual;não medido;0;não medido
+comparacao_real;historico;individual;A;erro_5_15;não medido;0;não medido
+comparacao_real;historico;individual;A;erro_15_5;não medido;0;não medido
+comparacao_real;historico;individual;B;erro_destino;não medido;0;não medido
+comparacao_real;historico;individual;B;acerto_destino;não medido;0;não medido
+comparacao_real;historico;individual;B;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;individual;B;cobertura;não medido;0;não medido
+comparacao_real;historico;individual;B;precisao;não medido;0;não medido
+comparacao_real;historico;individual;B;revisao;não medido;0;não medido
+comparacao_real;historico;individual;B;visual;não medido;0;não medido
+comparacao_real;historico;individual;B;erro_5_15;não medido;0;não medido
+comparacao_real;historico;individual;B;erro_15_5;não medido;0;não medido
+comparacao_real;historico;individual;C;erro_destino;não medido;0;não medido
+comparacao_real;historico;individual;C;acerto_destino;não medido;0;não medido
+comparacao_real;historico;individual;C;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;individual;C;cobertura;não medido;0;não medido
+comparacao_real;historico;individual;C;precisao;não medido;0;não medido
+comparacao_real;historico;individual;C;revisao;não medido;0;não medido
+comparacao_real;historico;individual;C;visual;não medido;0;não medido
+comparacao_real;historico;individual;C;erro_5_15;não medido;0;não medido
+comparacao_real;historico;individual;C;erro_15_5;não medido;0;não medido
+comparacao_real;historico;individual;D;erro_destino;não medido;0;não medido
+comparacao_real;historico;individual;D;acerto_destino;não medido;0;não medido
+comparacao_real;historico;individual;D;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;individual;D;cobertura;não medido;0;não medido
+comparacao_real;historico;individual;D;precisao;não medido;0;não medido
+comparacao_real;historico;individual;D;revisao;não medido;0;não medido
+comparacao_real;historico;individual;D;visual;não medido;0;não medido
+comparacao_real;historico;individual;D;erro_5_15;não medido;0;não medido
+comparacao_real;historico;individual;D;erro_15_5;não medido;0;não medido
+operacoes;historico;lote;-;operacoes;4;167;2.395
+operacoes;historico;lote;-;paddle_com_diagnostico;0;4;0.000
+operacoes;historico;lote;-;reservas;0;4;0.000
+operacoes;historico;lote;-;respostas_ok;0;0;não medido
+operacoes;historico;lote;-;timeout_incerto;0;0;não medido
+comparacao_real;historico;lote;A;erro_destino;não medido;0;não medido
+comparacao_real;historico;lote;A;acerto_destino;não medido;0;não medido
+comparacao_real;historico;lote;A;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;lote;A;cobertura;não medido;0;não medido
+comparacao_real;historico;lote;A;precisao;não medido;0;não medido
+comparacao_real;historico;lote;A;revisao;não medido;0;não medido
+comparacao_real;historico;lote;A;visual;não medido;0;não medido
+comparacao_real;historico;lote;A;erro_5_15;não medido;0;não medido
+comparacao_real;historico;lote;A;erro_15_5;não medido;0;não medido
+comparacao_real;historico;lote;B;erro_destino;não medido;0;não medido
+comparacao_real;historico;lote;B;acerto_destino;não medido;0;não medido
+comparacao_real;historico;lote;B;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;lote;B;cobertura;não medido;0;não medido
+comparacao_real;historico;lote;B;precisao;não medido;0;não medido
+comparacao_real;historico;lote;B;revisao;não medido;0;não medido
+comparacao_real;historico;lote;B;visual;não medido;0;não medido
+comparacao_real;historico;lote;B;erro_5_15;não medido;0;não medido
+comparacao_real;historico;lote;B;erro_15_5;não medido;0;não medido
+comparacao_real;historico;lote;C;erro_destino;não medido;0;não medido
+comparacao_real;historico;lote;C;acerto_destino;não medido;0;não medido
+comparacao_real;historico;lote;C;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;lote;C;cobertura;não medido;0;não medido
+comparacao_real;historico;lote;C;precisao;não medido;0;não medido
+comparacao_real;historico;lote;C;revisao;não medido;0;não medido
+comparacao_real;historico;lote;C;visual;não medido;0;não medido
+comparacao_real;historico;lote;C;erro_5_15;não medido;0;não medido
+comparacao_real;historico;lote;C;erro_15_5;não medido;0;não medido
+comparacao_real;historico;lote;D;erro_destino;não medido;0;não medido
+comparacao_real;historico;lote;D;acerto_destino;não medido;0;não medido
+comparacao_real;historico;lote;D;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;lote;D;cobertura;não medido;0;não medido
+comparacao_real;historico;lote;D;precisao;não medido;0;não medido
+comparacao_real;historico;lote;D;revisao;não medido;0;não medido
+comparacao_real;historico;lote;D;visual;não medido;0;não medido
+comparacao_real;historico;lote;D;erro_5_15;não medido;0;não medido
+comparacao_real;historico;lote;D;erro_15_5;não medido;0;não medido
+operacoes;historico;total;-;operacoes;167;167;100.000
+operacoes;historico;total;-;paddle_com_diagnostico;60;167;35.928
+operacoes;historico;total;-;reservas;124;167;74.251
+operacoes;historico;total;-;respostas_ok;123;124;99.194
+operacoes;historico;total;-;timeout_incerto;1;124;0.806
+comparacao_real;historico;total;A;erro_destino;não medido;0;não medido
+comparacao_real;historico;total;A;acerto_destino;não medido;0;não medido
+comparacao_real;historico;total;A;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;total;A;cobertura;não medido;0;não medido
+comparacao_real;historico;total;A;precisao;não medido;0;não medido
+comparacao_real;historico;total;A;revisao;não medido;0;não medido
+comparacao_real;historico;total;A;visual;não medido;0;não medido
+comparacao_real;historico;total;A;erro_5_15;não medido;0;não medido
+comparacao_real;historico;total;A;erro_15_5;não medido;0;não medido
+comparacao_real;historico;total;B;erro_destino;não medido;0;não medido
+comparacao_real;historico;total;B;acerto_destino;não medido;0;não medido
+comparacao_real;historico;total;B;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;total;B;cobertura;não medido;0;não medido
+comparacao_real;historico;total;B;precisao;não medido;0;não medido
+comparacao_real;historico;total;B;revisao;não medido;0;não medido
+comparacao_real;historico;total;B;visual;não medido;0;não medido
+comparacao_real;historico;total;B;erro_5_15;não medido;0;não medido
+comparacao_real;historico;total;B;erro_15_5;não medido;0;não medido
+comparacao_real;historico;total;C;erro_destino;não medido;0;não medido
+comparacao_real;historico;total;C;acerto_destino;não medido;0;não medido
+comparacao_real;historico;total;C;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;total;C;cobertura;não medido;0;não medido
+comparacao_real;historico;total;C;precisao;não medido;0;não medido
+comparacao_real;historico;total;C;revisao;não medido;0;não medido
+comparacao_real;historico;total;C;visual;não medido;0;não medido
+comparacao_real;historico;total;C;erro_5_15;não medido;0;não medido
+comparacao_real;historico;total;C;erro_15_5;não medido;0;não medido
+comparacao_real;historico;total;D;erro_destino;não medido;0;não medido
+comparacao_real;historico;total;D;acerto_destino;não medido;0;não medido
+comparacao_real;historico;total;D;pessoa_correta;não medido;0;não medido
+comparacao_real;historico;total;D;cobertura;não medido;0;não medido
+comparacao_real;historico;total;D;precisao;não medido;0;não medido
+comparacao_real;historico;total;D;revisao;não medido;0;não medido
+comparacao_real;historico;total;D;visual;não medido;0;não medido
+comparacao_real;historico;total;D;erro_5_15;não medido;0;não medido
+comparacao_real;historico;total;D;erro_15_5;não medido;0;não medido
+operacoes;historico;individual;-;individuais_sem_diagnostico;19;163;11.656
+operacoes;historico;individual;-;individuais_falha_local_com_diag;84;163;51.534
+operacoes;historico;individual;-;individuais_paddle_com_diag;60;163;36.810
+ficticio;selecao;total;-;registros;45;45;100.000
+ficticio;selecao;total;-;edicoes_excluidas;1;45;2.222
+ficticio;selecao;total;-;repeticoes_excluidas;2;45;4.444
+ficticio;selecao;total;-;desenvolvimento;4;45;8.889
+ficticio;selecao;total;-;teste_final;38;45;84.444
+observado;historico;individual;-;sugestao;5;60;8.333
+observado;historico;individual;-;revisao_sem_reserva;30;60;50.000
+observado;historico;individual;-;segunda_opcao;25;60;41.667
+observado;historico;individual;-;tres_campos_presentes;32;60;53.333
+reservas;historico;individual;-;falha_local;91;124;73.387
+reservas;historico;individual;-;sem_destino;33;124;26.613
+ficticio;development;individual;A;avaliaveis;2;;não medido
+ficticio;development;individual;A;ref_unidade;2;2;100.000
+ficticio;development;individual;A;sem_ref_unidade;0;2;0.000
+ficticio;development;individual;A;ref_pessoa;2;2;100.000
+ficticio;development;individual;A;cobertura;2;2;100.000
+ficticio;development;individual;A;precisao;2;2;100.000
+ficticio;development;individual;A;erro_destino;0;2;0.000
+ficticio;development;individual;A;acerto_destino;2;2;100.000
+ficticio;development;individual;A;sem_sugestao_com_ref;0;2;0.000
+ficticio;development;individual;A;sem_confirmacao_sugerida;0;2;0.000
+ficticio;development;individual;A;revisao;0;2;0.000
+ficticio;development;individual;A;visual;0;2;0.000
+ficticio;development;individual;A;erro_5_15;0;0;não medido
+ficticio;development;individual;A;erro_15_5;0;0;não medido
+ficticio;development;individual;A;pessoas_sugeridas;0;2;0.000
+ficticio;development;individual;A;pessoa_correta;não medido;2;0.000
+ficticio;development;individual;A;pessoa_incorreta;não medido;2;0.000
+ficticio;development;individual;A;precisao_pessoa;não medido;0;não medido
+ficticio;development;individual;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;individual;B;avaliaveis;2;;não medido
+ficticio;development;individual;B;ref_unidade;2;2;100.000
+ficticio;development;individual;B;sem_ref_unidade;0;2;0.000
+ficticio;development;individual;B;ref_pessoa;2;2;100.000
+ficticio;development;individual;B;cobertura;2;2;100.000
+ficticio;development;individual;B;precisao;2;2;100.000
+ficticio;development;individual;B;erro_destino;0;2;0.000
+ficticio;development;individual;B;acerto_destino;2;2;100.000
+ficticio;development;individual;B;sem_sugestao_com_ref;0;2;0.000
+ficticio;development;individual;B;sem_confirmacao_sugerida;0;2;0.000
+ficticio;development;individual;B;revisao;0;2;0.000
+ficticio;development;individual;B;visual;0;2;0.000
+ficticio;development;individual;B;erro_5_15;0;0;não medido
+ficticio;development;individual;B;erro_15_5;0;0;não medido
+ficticio;development;individual;B;pessoas_sugeridas;2;2;100.000
+ficticio;development;individual;B;pessoa_correta;2;2;100.000
+ficticio;development;individual;B;pessoa_incorreta;0;2;0.000
+ficticio;development;individual;B;precisao_pessoa;2;2;100.000
+ficticio;development;individual;B;sem_confirmacao_pessoa;0;2;0.000
+ficticio;development;individual;C;avaliaveis;2;;não medido
+ficticio;development;individual;C;ref_unidade;2;2;100.000
+ficticio;development;individual;C;sem_ref_unidade;0;2;0.000
+ficticio;development;individual;C;ref_pessoa;2;2;100.000
+ficticio;development;individual;C;cobertura;2;2;100.000
+ficticio;development;individual;C;precisao;2;2;100.000
+ficticio;development;individual;C;erro_destino;0;2;0.000
+ficticio;development;individual;C;acerto_destino;2;2;100.000
+ficticio;development;individual;C;sem_sugestao_com_ref;0;2;0.000
+ficticio;development;individual;C;sem_confirmacao_sugerida;0;2;0.000
+ficticio;development;individual;C;revisao;0;2;0.000
+ficticio;development;individual;C;visual;0;2;0.000
+ficticio;development;individual;C;erro_5_15;0;0;não medido
+ficticio;development;individual;C;erro_15_5;0;0;não medido
+ficticio;development;individual;C;pessoas_sugeridas;0;2;0.000
+ficticio;development;individual;C;pessoa_correta;não medido;2;0.000
+ficticio;development;individual;C;pessoa_incorreta;não medido;2;0.000
+ficticio;development;individual;C;precisao_pessoa;não medido;0;não medido
+ficticio;development;individual;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;individual;D;avaliaveis;2;;não medido
+ficticio;development;individual;D;ref_unidade;2;2;100.000
+ficticio;development;individual;D;sem_ref_unidade;0;2;0.000
+ficticio;development;individual;D;ref_pessoa;2;2;100.000
+ficticio;development;individual;D;cobertura;2;2;100.000
+ficticio;development;individual;D;precisao;2;2;100.000
+ficticio;development;individual;D;erro_destino;0;2;0.000
+ficticio;development;individual;D;acerto_destino;2;2;100.000
+ficticio;development;individual;D;sem_sugestao_com_ref;0;2;0.000
+ficticio;development;individual;D;sem_confirmacao_sugerida;0;2;0.000
+ficticio;development;individual;D;revisao;0;2;0.000
+ficticio;development;individual;D;visual;0;2;0.000
+ficticio;development;individual;D;erro_5_15;0;0;não medido
+ficticio;development;individual;D;erro_15_5;0;0;não medido
+ficticio;development;individual;D;pessoas_sugeridas;2;2;100.000
+ficticio;development;individual;D;pessoa_correta;2;2;100.000
+ficticio;development;individual;D;pessoa_incorreta;0;2;0.000
+ficticio;development;individual;D;precisao_pessoa;2;2;100.000
+ficticio;development;individual;D;sem_confirmacao_pessoa;0;2;0.000
+transicao;development;individual;A_D;acerto_acerto;2;2;100.000
+transicao;development;individual;A_D;acerto_erro;0;2;0.000
+transicao;development;individual;A_D;acerto_revisar;0;2;0.000
+transicao;development;individual;A_D;acerto_visual;0;2;0.000
+transicao;development;individual;A_D;acerto_sem_ref;0;2;0.000
+transicao;development;individual;A_D;erro_acerto;0;2;0.000
+transicao;development;individual;A_D;erro_erro;0;2;0.000
+transicao;development;individual;A_D;erro_revisar;0;2;0.000
+transicao;development;individual;A_D;erro_visual;0;2;0.000
+transicao;development;individual;A_D;erro_sem_ref;0;2;0.000
+transicao;development;individual;A_D;revisar_acerto;0;2;0.000
+transicao;development;individual;A_D;revisar_erro;0;2;0.000
+transicao;development;individual;A_D;revisar_revisar;0;2;0.000
+transicao;development;individual;A_D;revisar_visual;0;2;0.000
+transicao;development;individual;A_D;revisar_sem_ref;0;2;0.000
+transicao;development;individual;A_D;visual_acerto;0;2;0.000
+transicao;development;individual;A_D;visual_erro;0;2;0.000
+transicao;development;individual;A_D;visual_revisar;0;2;0.000
+transicao;development;individual;A_D;visual_visual;0;2;0.000
+transicao;development;individual;A_D;visual_sem_ref;0;2;0.000
+transicao;development;individual;A_D;sem_ref_acerto;0;2;0.000
+transicao;development;individual;A_D;sem_ref_erro;0;2;0.000
+transicao;development;individual;A_D;sem_ref_revisar;0;2;0.000
+transicao;development;individual;A_D;sem_ref_visual;0;2;0.000
+transicao;development;individual;A_D;sem_ref_sem_ref;0;2;0.000
+transicao;development;individual;A_D;visuais_evitadas;0;0;não medido
+transicao;development;individual;A_D;novas_visuais;0;2;0.000
+transicao;development;individual;A_D;saldo_visual;0;0;não medido
+transicao;development;individual;A_D;delta_revisoes;0;2;0.000
+ficticio;development;lote;A;avaliaveis;2;;não medido
+ficticio;development;lote;A;ref_unidade;1;2;50.000
+ficticio;development;lote;A;sem_ref_unidade;1;2;50.000
+ficticio;development;lote;A;ref_pessoa;1;2;50.000
+ficticio;development;lote;A;cobertura;1;2;50.000
+ficticio;development;lote;A;precisao;1;1;100.000
+ficticio;development;lote;A;erro_destino;0;1;0.000
+ficticio;development;lote;A;acerto_destino;1;1;100.000
+ficticio;development;lote;A;sem_sugestao_com_ref;0;1;0.000
+ficticio;development;lote;A;sem_confirmacao_sugerida;0;1;0.000
+ficticio;development;lote;A;revisao;0;2;0.000
+ficticio;development;lote;A;visual;1;2;50.000
+ficticio;development;lote;A;erro_5_15;0;0;não medido
+ficticio;development;lote;A;erro_15_5;0;0;não medido
+ficticio;development;lote;A;pessoas_sugeridas;0;2;0.000
+ficticio;development;lote;A;pessoa_correta;não medido;1;0.000
+ficticio;development;lote;A;pessoa_incorreta;não medido;1;0.000
+ficticio;development;lote;A;precisao_pessoa;não medido;0;não medido
+ficticio;development;lote;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;lote;B;avaliaveis;2;;não medido
+ficticio;development;lote;B;ref_unidade;1;2;50.000
+ficticio;development;lote;B;sem_ref_unidade;1;2;50.000
+ficticio;development;lote;B;ref_pessoa;1;2;50.000
+ficticio;development;lote;B;cobertura;1;2;50.000
+ficticio;development;lote;B;precisao;1;1;100.000
+ficticio;development;lote;B;erro_destino;0;1;0.000
+ficticio;development;lote;B;acerto_destino;1;1;100.000
+ficticio;development;lote;B;sem_sugestao_com_ref;0;1;0.000
+ficticio;development;lote;B;sem_confirmacao_sugerida;0;1;0.000
+ficticio;development;lote;B;revisao;1;2;50.000
+ficticio;development;lote;B;visual;0;2;0.000
+ficticio;development;lote;B;erro_5_15;0;0;não medido
+ficticio;development;lote;B;erro_15_5;0;0;não medido
+ficticio;development;lote;B;pessoas_sugeridas;1;2;50.000
+ficticio;development;lote;B;pessoa_correta;1;1;100.000
+ficticio;development;lote;B;pessoa_incorreta;0;1;0.000
+ficticio;development;lote;B;precisao_pessoa;1;1;100.000
+ficticio;development;lote;B;sem_confirmacao_pessoa;0;1;0.000
+ficticio;development;lote;C;avaliaveis;2;;não medido
+ficticio;development;lote;C;ref_unidade;1;2;50.000
+ficticio;development;lote;C;sem_ref_unidade;1;2;50.000
+ficticio;development;lote;C;ref_pessoa;1;2;50.000
+ficticio;development;lote;C;cobertura;1;2;50.000
+ficticio;development;lote;C;precisao;1;1;100.000
+ficticio;development;lote;C;erro_destino;0;1;0.000
+ficticio;development;lote;C;acerto_destino;1;1;100.000
+ficticio;development;lote;C;sem_sugestao_com_ref;0;1;0.000
+ficticio;development;lote;C;sem_confirmacao_sugerida;0;1;0.000
+ficticio;development;lote;C;revisao;1;2;50.000
+ficticio;development;lote;C;visual;0;2;0.000
+ficticio;development;lote;C;erro_5_15;0;0;não medido
+ficticio;development;lote;C;erro_15_5;0;0;não medido
+ficticio;development;lote;C;pessoas_sugeridas;0;2;0.000
+ficticio;development;lote;C;pessoa_correta;não medido;1;0.000
+ficticio;development;lote;C;pessoa_incorreta;não medido;1;0.000
+ficticio;development;lote;C;precisao_pessoa;não medido;0;não medido
+ficticio;development;lote;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;lote;D;avaliaveis;2;;não medido
+ficticio;development;lote;D;ref_unidade;1;2;50.000
+ficticio;development;lote;D;sem_ref_unidade;1;2;50.000
+ficticio;development;lote;D;ref_pessoa;1;2;50.000
+ficticio;development;lote;D;cobertura;1;2;50.000
+ficticio;development;lote;D;precisao;1;1;100.000
+ficticio;development;lote;D;erro_destino;0;1;0.000
+ficticio;development;lote;D;acerto_destino;1;1;100.000
+ficticio;development;lote;D;sem_sugestao_com_ref;0;1;0.000
+ficticio;development;lote;D;sem_confirmacao_sugerida;0;1;0.000
+ficticio;development;lote;D;revisao;0;2;0.000
+ficticio;development;lote;D;visual;1;2;50.000
+ficticio;development;lote;D;erro_5_15;0;0;não medido
+ficticio;development;lote;D;erro_15_5;0;0;não medido
+ficticio;development;lote;D;pessoas_sugeridas;1;2;50.000
+ficticio;development;lote;D;pessoa_correta;1;1;100.000
+ficticio;development;lote;D;pessoa_incorreta;0;1;0.000
+ficticio;development;lote;D;precisao_pessoa;1;1;100.000
+ficticio;development;lote;D;sem_confirmacao_pessoa;0;1;0.000
+transicao;development;lote;A_D;acerto_acerto;1;2;50.000
+transicao;development;lote;A_D;acerto_erro;0;2;0.000
+transicao;development;lote;A_D;acerto_revisar;0;2;0.000
+transicao;development;lote;A_D;acerto_visual;0;2;0.000
+transicao;development;lote;A_D;acerto_sem_ref;0;2;0.000
+transicao;development;lote;A_D;erro_acerto;0;2;0.000
+transicao;development;lote;A_D;erro_erro;0;2;0.000
+transicao;development;lote;A_D;erro_revisar;0;2;0.000
+transicao;development;lote;A_D;erro_visual;0;2;0.000
+transicao;development;lote;A_D;erro_sem_ref;0;2;0.000
+transicao;development;lote;A_D;revisar_acerto;0;2;0.000
+transicao;development;lote;A_D;revisar_erro;0;2;0.000
+transicao;development;lote;A_D;revisar_revisar;0;2;0.000
+transicao;development;lote;A_D;revisar_visual;0;2;0.000
+transicao;development;lote;A_D;revisar_sem_ref;0;2;0.000
+transicao;development;lote;A_D;visual_acerto;0;2;0.000
+transicao;development;lote;A_D;visual_erro;0;2;0.000
+transicao;development;lote;A_D;visual_revisar;0;2;0.000
+transicao;development;lote;A_D;visual_visual;1;2;50.000
+transicao;development;lote;A_D;visual_sem_ref;0;2;0.000
+transicao;development;lote;A_D;sem_ref_acerto;0;2;0.000
+transicao;development;lote;A_D;sem_ref_erro;0;2;0.000
+transicao;development;lote;A_D;sem_ref_revisar;0;2;0.000
+transicao;development;lote;A_D;sem_ref_visual;0;2;0.000
+transicao;development;lote;A_D;sem_ref_sem_ref;0;2;0.000
+transicao;development;lote;A_D;visuais_evitadas;0;1;0.000
+transicao;development;lote;A_D;novas_visuais;0;2;0.000
+transicao;development;lote;A_D;saldo_visual;0;1;0.000
+transicao;development;lote;A_D;delta_revisoes;0;2;0.000
+ficticio;development;total;A;avaliaveis;4;;não medido
+ficticio;development;total;A;ref_unidade;3;4;75.000
+ficticio;development;total;A;sem_ref_unidade;1;4;25.000
+ficticio;development;total;A;ref_pessoa;3;4;75.000
+ficticio;development;total;A;cobertura;3;4;75.000
+ficticio;development;total;A;precisao;3;3;100.000
+ficticio;development;total;A;erro_destino;0;3;0.000
+ficticio;development;total;A;acerto_destino;3;3;100.000
+ficticio;development;total;A;sem_sugestao_com_ref;0;3;0.000
+ficticio;development;total;A;sem_confirmacao_sugerida;0;3;0.000
+ficticio;development;total;A;revisao;0;4;0.000
+ficticio;development;total;A;visual;1;4;25.000
+ficticio;development;total;A;erro_5_15;0;0;não medido
+ficticio;development;total;A;erro_15_5;0;0;não medido
+ficticio;development;total;A;pessoas_sugeridas;0;4;0.000
+ficticio;development;total;A;pessoa_correta;não medido;3;0.000
+ficticio;development;total;A;pessoa_incorreta;não medido;3;0.000
+ficticio;development;total;A;precisao_pessoa;não medido;0;não medido
+ficticio;development;total;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;total;B;avaliaveis;4;;não medido
+ficticio;development;total;B;ref_unidade;3;4;75.000
+ficticio;development;total;B;sem_ref_unidade;1;4;25.000
+ficticio;development;total;B;ref_pessoa;3;4;75.000
+ficticio;development;total;B;cobertura;3;4;75.000
+ficticio;development;total;B;precisao;3;3;100.000
+ficticio;development;total;B;erro_destino;0;3;0.000
+ficticio;development;total;B;acerto_destino;3;3;100.000
+ficticio;development;total;B;sem_sugestao_com_ref;0;3;0.000
+ficticio;development;total;B;sem_confirmacao_sugerida;0;3;0.000
+ficticio;development;total;B;revisao;1;4;25.000
+ficticio;development;total;B;visual;0;4;0.000
+ficticio;development;total;B;erro_5_15;0;0;não medido
+ficticio;development;total;B;erro_15_5;0;0;não medido
+ficticio;development;total;B;pessoas_sugeridas;3;4;75.000
+ficticio;development;total;B;pessoa_correta;3;3;100.000
+ficticio;development;total;B;pessoa_incorreta;0;3;0.000
+ficticio;development;total;B;precisao_pessoa;3;3;100.000
+ficticio;development;total;B;sem_confirmacao_pessoa;0;3;0.000
+ficticio;development;total;C;avaliaveis;4;;não medido
+ficticio;development;total;C;ref_unidade;3;4;75.000
+ficticio;development;total;C;sem_ref_unidade;1;4;25.000
+ficticio;development;total;C;ref_pessoa;3;4;75.000
+ficticio;development;total;C;cobertura;3;4;75.000
+ficticio;development;total;C;precisao;3;3;100.000
+ficticio;development;total;C;erro_destino;0;3;0.000
+ficticio;development;total;C;acerto_destino;3;3;100.000
+ficticio;development;total;C;sem_sugestao_com_ref;0;3;0.000
+ficticio;development;total;C;sem_confirmacao_sugerida;0;3;0.000
+ficticio;development;total;C;revisao;1;4;25.000
+ficticio;development;total;C;visual;0;4;0.000
+ficticio;development;total;C;erro_5_15;0;0;não medido
+ficticio;development;total;C;erro_15_5;0;0;não medido
+ficticio;development;total;C;pessoas_sugeridas;0;4;0.000
+ficticio;development;total;C;pessoa_correta;não medido;3;0.000
+ficticio;development;total;C;pessoa_incorreta;não medido;3;0.000
+ficticio;development;total;C;precisao_pessoa;não medido;0;não medido
+ficticio;development;total;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;development;total;D;avaliaveis;4;;não medido
+ficticio;development;total;D;ref_unidade;3;4;75.000
+ficticio;development;total;D;sem_ref_unidade;1;4;25.000
+ficticio;development;total;D;ref_pessoa;3;4;75.000
+ficticio;development;total;D;cobertura;3;4;75.000
+ficticio;development;total;D;precisao;3;3;100.000
+ficticio;development;total;D;erro_destino;0;3;0.000
+ficticio;development;total;D;acerto_destino;3;3;100.000
+ficticio;development;total;D;sem_sugestao_com_ref;0;3;0.000
+ficticio;development;total;D;sem_confirmacao_sugerida;0;3;0.000
+ficticio;development;total;D;revisao;0;4;0.000
+ficticio;development;total;D;visual;1;4;25.000
+ficticio;development;total;D;erro_5_15;0;0;não medido
+ficticio;development;total;D;erro_15_5;0;0;não medido
+ficticio;development;total;D;pessoas_sugeridas;3;4;75.000
+ficticio;development;total;D;pessoa_correta;3;3;100.000
+ficticio;development;total;D;pessoa_incorreta;0;3;0.000
+ficticio;development;total;D;precisao_pessoa;3;3;100.000
+ficticio;development;total;D;sem_confirmacao_pessoa;0;3;0.000
+transicao;development;total;A_D;acerto_acerto;3;4;75.000
+transicao;development;total;A_D;acerto_erro;0;4;0.000
+transicao;development;total;A_D;acerto_revisar;0;4;0.000
+transicao;development;total;A_D;acerto_visual;0;4;0.000
+transicao;development;total;A_D;acerto_sem_ref;0;4;0.000
+transicao;development;total;A_D;erro_acerto;0;4;0.000
+transicao;development;total;A_D;erro_erro;0;4;0.000
+transicao;development;total;A_D;erro_revisar;0;4;0.000
+transicao;development;total;A_D;erro_visual;0;4;0.000
+transicao;development;total;A_D;erro_sem_ref;0;4;0.000
+transicao;development;total;A_D;revisar_acerto;0;4;0.000
+transicao;development;total;A_D;revisar_erro;0;4;0.000
+transicao;development;total;A_D;revisar_revisar;0;4;0.000
+transicao;development;total;A_D;revisar_visual;0;4;0.000
+transicao;development;total;A_D;revisar_sem_ref;0;4;0.000
+transicao;development;total;A_D;visual_acerto;0;4;0.000
+transicao;development;total;A_D;visual_erro;0;4;0.000
+transicao;development;total;A_D;visual_revisar;0;4;0.000
+transicao;development;total;A_D;visual_visual;1;4;25.000
+transicao;development;total;A_D;visual_sem_ref;0;4;0.000
+transicao;development;total;A_D;sem_ref_acerto;0;4;0.000
+transicao;development;total;A_D;sem_ref_erro;0;4;0.000
+transicao;development;total;A_D;sem_ref_revisar;0;4;0.000
+transicao;development;total;A_D;sem_ref_visual;0;4;0.000
+transicao;development;total;A_D;sem_ref_sem_ref;0;4;0.000
+transicao;development;total;A_D;visuais_evitadas;0;1;0.000
+transicao;development;total;A_D;novas_visuais;0;4;0.000
+transicao;development;total;A_D;saldo_visual;0;1;0.000
+transicao;development;total;A_D;delta_revisoes;0;4;0.000
+ficticio;test;individual;A;avaliaveis;19;;não medido
+ficticio;test;individual;A;ref_unidade;16;19;84.211
+ficticio;test;individual;A;sem_ref_unidade;3;19;15.789
+ficticio;test;individual;A;ref_pessoa;12;19;63.158
+ficticio;test;individual;A;cobertura;5;19;26.316
+ficticio;test;individual;A;precisao;4;4;100.000
+ficticio;test;individual;A;erro_destino;0;16;0.000
+ficticio;test;individual;A;acerto_destino;4;16;25.000
+ficticio;test;individual;A;sem_sugestao_com_ref;12;16;75.000
+ficticio;test;individual;A;sem_confirmacao_sugerida;1;5;20.000
+ficticio;test;individual;A;revisao;10;19;52.632
+ficticio;test;individual;A;visual;4;19;21.053
+ficticio;test;individual;A;erro_5_15;0;0;não medido
+ficticio;test;individual;A;erro_15_5;0;3;0.000
+ficticio;test;individual;A;pessoas_sugeridas;0;19;0.000
+ficticio;test;individual;A;pessoa_correta;não medido;12;0.000
+ficticio;test;individual;A;pessoa_incorreta;não medido;12;0.000
+ficticio;test;individual;A;precisao_pessoa;não medido;0;não medido
+ficticio;test;individual;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;individual;B;avaliaveis;19;;não medido
+ficticio;test;individual;B;ref_unidade;16;19;84.211
+ficticio;test;individual;B;sem_ref_unidade;3;19;15.789
+ficticio;test;individual;B;ref_pessoa;12;19;63.158
+ficticio;test;individual;B;cobertura;12;19;63.158
+ficticio;test;individual;B;precisao;10;11;90.909
+ficticio;test;individual;B;erro_destino;1;16;6.250
+ficticio;test;individual;B;acerto_destino;10;16;62.500
+ficticio;test;individual;B;sem_sugestao_com_ref;5;16;31.250
+ficticio;test;individual;B;sem_confirmacao_sugerida;1;12;8.333
+ficticio;test;individual;B;revisao;7;19;36.842
+ficticio;test;individual;B;visual;0;19;0.000
+ficticio;test;individual;B;erro_5_15;0;0;não medido
+ficticio;test;individual;B;erro_15_5;1;3;33.333
+ficticio;test;individual;B;pessoas_sugeridas;12;19;63.158
+ficticio;test;individual;B;pessoa_correta;10;12;83.333
+ficticio;test;individual;B;pessoa_incorreta;0;12;0.000
+ficticio;test;individual;B;precisao_pessoa;10;10;100.000
+ficticio;test;individual;B;sem_confirmacao_pessoa;2;12;16.667
+ficticio;test;individual;C;avaliaveis;19;;não medido
+ficticio;test;individual;C;ref_unidade;16;19;84.211
+ficticio;test;individual;C;sem_ref_unidade;3;19;15.789
+ficticio;test;individual;C;ref_pessoa;12;19;63.158
+ficticio;test;individual;C;cobertura;15;19;78.947
+ficticio;test;individual;C;precisao;9;14;64.286
+ficticio;test;individual;C;erro_destino;5;16;31.250
+ficticio;test;individual;C;acerto_destino;9;16;56.250
+ficticio;test;individual;C;sem_sugestao_com_ref;2;16;12.500
+ficticio;test;individual;C;sem_confirmacao_sugerida;1;15;6.667
+ficticio;test;individual;C;revisao;4;19;21.053
+ficticio;test;individual;C;visual;0;19;0.000
+ficticio;test;individual;C;erro_5_15;0;0;não medido
+ficticio;test;individual;C;erro_15_5;2;3;66.667
+ficticio;test;individual;C;pessoas_sugeridas;0;19;0.000
+ficticio;test;individual;C;pessoa_correta;não medido;12;0.000
+ficticio;test;individual;C;pessoa_incorreta;não medido;12;0.000
+ficticio;test;individual;C;precisao_pessoa;não medido;0;não medido
+ficticio;test;individual;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;individual;D;avaliaveis;19;;não medido
+ficticio;test;individual;D;ref_unidade;16;19;84.211
+ficticio;test;individual;D;sem_ref_unidade;3;19;15.789
+ficticio;test;individual;D;ref_pessoa;12;19;63.158
+ficticio;test;individual;D;cobertura;3;19;15.789
+ficticio;test;individual;D;precisao;2;2;100.000
+ficticio;test;individual;D;erro_destino;0;16;0.000
+ficticio;test;individual;D;acerto_destino;2;16;12.500
+ficticio;test;individual;D;sem_sugestao_com_ref;14;16;87.500
+ficticio;test;individual;D;sem_confirmacao_sugerida;1;3;33.333
+ficticio;test;individual;D;revisao;14;19;73.684
+ficticio;test;individual;D;visual;2;19;10.526
+ficticio;test;individual;D;erro_5_15;0;0;não medido
+ficticio;test;individual;D;erro_15_5;0;3;0.000
+ficticio;test;individual;D;pessoas_sugeridas;3;19;15.789
+ficticio;test;individual;D;pessoa_correta;2;12;16.667
+ficticio;test;individual;D;pessoa_incorreta;0;12;0.000
+ficticio;test;individual;D;precisao_pessoa;2;2;100.000
+ficticio;test;individual;D;sem_confirmacao_pessoa;1;3;33.333
+transicao;test;individual;A_D;acerto_acerto;2;19;10.526
+transicao;test;individual;A_D;acerto_erro;0;19;0.000
+transicao;test;individual;A_D;acerto_revisar;2;19;10.526
+transicao;test;individual;A_D;acerto_visual;0;19;0.000
+transicao;test;individual;A_D;acerto_sem_ref;0;19;0.000
+transicao;test;individual;A_D;erro_acerto;0;19;0.000
+transicao;test;individual;A_D;erro_erro;0;19;0.000
+transicao;test;individual;A_D;erro_revisar;0;19;0.000
+transicao;test;individual;A_D;erro_visual;0;19;0.000
+transicao;test;individual;A_D;erro_sem_ref;0;19;0.000
+transicao;test;individual;A_D;revisar_acerto;0;19;0.000
+transicao;test;individual;A_D;revisar_erro;0;19;0.000
+transicao;test;individual;A_D;revisar_revisar;10;19;52.632
+transicao;test;individual;A_D;revisar_visual;0;19;0.000
+transicao;test;individual;A_D;revisar_sem_ref;0;19;0.000
+transicao;test;individual;A_D;visual_acerto;0;19;0.000
+transicao;test;individual;A_D;visual_erro;0;19;0.000
+transicao;test;individual;A_D;visual_revisar;2;19;10.526
+transicao;test;individual;A_D;visual_visual;2;19;10.526
+transicao;test;individual;A_D;visual_sem_ref;0;19;0.000
+transicao;test;individual;A_D;sem_ref_acerto;0;19;0.000
+transicao;test;individual;A_D;sem_ref_erro;0;19;0.000
+transicao;test;individual;A_D;sem_ref_revisar;0;19;0.000
+transicao;test;individual;A_D;sem_ref_visual;0;19;0.000
+transicao;test;individual;A_D;sem_ref_sem_ref;1;19;5.263
+transicao;test;individual;A_D;visuais_evitadas;2;4;50.000
+transicao;test;individual;A_D;novas_visuais;0;19;0.000
+transicao;test;individual;A_D;saldo_visual;2;4;50.000
+transicao;test;individual;A_D;delta_revisoes;4;19;21.053
+ficticio;test;lote;A;avaliaveis;19;;não medido
+ficticio;test;lote;A;ref_unidade;17;19;89.474
+ficticio;test;lote;A;sem_ref_unidade;2;19;10.526
+ficticio;test;lote;A;ref_pessoa;14;19;73.684
+ficticio;test;lote;A;cobertura;8;19;42.105
+ficticio;test;lote;A;precisao;7;8;87.500
+ficticio;test;lote;A;erro_destino;1;17;5.882
+ficticio;test;lote;A;acerto_destino;7;17;41.176
+ficticio;test;lote;A;sem_sugestao_com_ref;9;17;52.941
+ficticio;test;lote;A;sem_confirmacao_sugerida;0;8;0.000
+ficticio;test;lote;A;revisao;10;19;52.632
+ficticio;test;lote;A;visual;1;19;5.263
+ficticio;test;lote;A;erro_5_15;0;2;0.000
+ficticio;test;lote;A;erro_15_5;0;1;0.000
+ficticio;test;lote;A;pessoas_sugeridas;0;19;0.000
+ficticio;test;lote;A;pessoa_correta;não medido;14;0.000
+ficticio;test;lote;A;pessoa_incorreta;não medido;14;0.000
+ficticio;test;lote;A;precisao_pessoa;não medido;0;não medido
+ficticio;test;lote;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;lote;B;avaliaveis;19;;não medido
+ficticio;test;lote;B;ref_unidade;17;19;89.474
+ficticio;test;lote;B;sem_ref_unidade;2;19;10.526
+ficticio;test;lote;B;ref_pessoa;14;19;73.684
+ficticio;test;lote;B;cobertura;13;19;68.421
+ficticio;test;lote;B;precisao;12;13;92.308
+ficticio;test;lote;B;erro_destino;1;17;5.882
+ficticio;test;lote;B;acerto_destino;12;17;70.588
+ficticio;test;lote;B;sem_sugestao_com_ref;4;17;23.529
+ficticio;test;lote;B;sem_confirmacao_sugerida;0;13;0.000
+ficticio;test;lote;B;revisao;6;19;31.579
+ficticio;test;lote;B;visual;0;19;0.000
+ficticio;test;lote;B;erro_5_15;0;2;0.000
+ficticio;test;lote;B;erro_15_5;0;1;0.000
+ficticio;test;lote;B;pessoas_sugeridas;13;19;68.421
+ficticio;test;lote;B;pessoa_correta;12;14;85.714
+ficticio;test;lote;B;pessoa_incorreta;0;14;0.000
+ficticio;test;lote;B;precisao_pessoa;12;12;100.000
+ficticio;test;lote;B;sem_confirmacao_pessoa;1;13;7.692
+ficticio;test;lote;C;avaliaveis;19;;não medido
+ficticio;test;lote;C;ref_unidade;17;19;89.474
+ficticio;test;lote;C;sem_ref_unidade;2;19;10.526
+ficticio;test;lote;C;ref_pessoa;14;19;73.684
+ficticio;test;lote;C;cobertura;15;19;78.947
+ficticio;test;lote;C;precisao;13;15;86.667
+ficticio;test;lote;C;erro_destino;2;17;11.765
+ficticio;test;lote;C;acerto_destino;13;17;76.471
+ficticio;test;lote;C;sem_sugestao_com_ref;2;17;11.765
+ficticio;test;lote;C;sem_confirmacao_sugerida;0;15;0.000
+ficticio;test;lote;C;revisao;4;19;21.053
+ficticio;test;lote;C;visual;0;19;0.000
+ficticio;test;lote;C;erro_5_15;1;2;50.000
+ficticio;test;lote;C;erro_15_5;0;1;0.000
+ficticio;test;lote;C;pessoas_sugeridas;0;19;0.000
+ficticio;test;lote;C;pessoa_correta;não medido;14;0.000
+ficticio;test;lote;C;pessoa_incorreta;não medido;14;0.000
+ficticio;test;lote;C;precisao_pessoa;não medido;0;não medido
+ficticio;test;lote;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;lote;D;avaliaveis;19;;não medido
+ficticio;test;lote;D;ref_unidade;17;19;89.474
+ficticio;test;lote;D;sem_ref_unidade;2;19;10.526
+ficticio;test;lote;D;ref_pessoa;14;19;73.684
+ficticio;test;lote;D;cobertura;6;19;31.579
+ficticio;test;lote;D;precisao;6;6;100.000
+ficticio;test;lote;D;erro_destino;0;17;0.000
+ficticio;test;lote;D;acerto_destino;6;17;35.294
+ficticio;test;lote;D;sem_sugestao_com_ref;11;17;64.706
+ficticio;test;lote;D;sem_confirmacao_sugerida;0;6;0.000
+ficticio;test;lote;D;revisao;11;19;57.895
+ficticio;test;lote;D;visual;2;19;10.526
+ficticio;test;lote;D;erro_5_15;0;2;0.000
+ficticio;test;lote;D;erro_15_5;0;1;0.000
+ficticio;test;lote;D;pessoas_sugeridas;6;19;31.579
+ficticio;test;lote;D;pessoa_correta;6;14;42.857
+ficticio;test;lote;D;pessoa_incorreta;0;14;0.000
+ficticio;test;lote;D;precisao_pessoa;6;6;100.000
+ficticio;test;lote;D;sem_confirmacao_pessoa;0;6;0.000
+transicao;test;lote;A_D;acerto_acerto;5;19;26.316
+transicao;test;lote;A_D;acerto_erro;0;19;0.000
+transicao;test;lote;A_D;acerto_revisar;1;19;5.263
+transicao;test;lote;A_D;acerto_visual;1;19;5.263
+transicao;test;lote;A_D;acerto_sem_ref;0;19;0.000
+transicao;test;lote;A_D;erro_acerto;0;19;0.000
+transicao;test;lote;A_D;erro_erro;0;19;0.000
+transicao;test;lote;A_D;erro_revisar;1;19;5.263
+transicao;test;lote;A_D;erro_visual;0;19;0.000
+transicao;test;lote;A_D;erro_sem_ref;0;19;0.000
+transicao;test;lote;A_D;revisar_acerto;1;19;5.263
+transicao;test;lote;A_D;revisar_erro;0;19;0.000
+transicao;test;lote;A_D;revisar_revisar;8;19;42.105
+transicao;test;lote;A_D;revisar_visual;1;19;5.263
+transicao;test;lote;A_D;revisar_sem_ref;0;19;0.000
+transicao;test;lote;A_D;visual_acerto;0;19;0.000
+transicao;test;lote;A_D;visual_erro;0;19;0.000
+transicao;test;lote;A_D;visual_revisar;1;19;5.263
+transicao;test;lote;A_D;visual_visual;0;19;0.000
+transicao;test;lote;A_D;visual_sem_ref;0;19;0.000
+transicao;test;lote;A_D;sem_ref_acerto;0;19;0.000
+transicao;test;lote;A_D;sem_ref_erro;0;19;0.000
+transicao;test;lote;A_D;sem_ref_revisar;0;19;0.000
+transicao;test;lote;A_D;sem_ref_visual;0;19;0.000
+transicao;test;lote;A_D;sem_ref_sem_ref;0;19;0.000
+transicao;test;lote;A_D;visuais_evitadas;1;1;100.000
+transicao;test;lote;A_D;novas_visuais;2;19;10.526
+transicao;test;lote;A_D;saldo_visual;-1;1;-100.000
+transicao;test;lote;A_D;delta_revisoes;1;19;5.263
+ficticio;test;total;A;avaliaveis;38;;não medido
+ficticio;test;total;A;ref_unidade;33;38;86.842
+ficticio;test;total;A;sem_ref_unidade;5;38;13.158
+ficticio;test;total;A;ref_pessoa;26;38;68.421
+ficticio;test;total;A;cobertura;13;38;34.211
+ficticio;test;total;A;precisao;11;12;91.667
+ficticio;test;total;A;erro_destino;1;33;3.030
+ficticio;test;total;A;acerto_destino;11;33;33.333
+ficticio;test;total;A;sem_sugestao_com_ref;21;33;63.636
+ficticio;test;total;A;sem_confirmacao_sugerida;1;13;7.692
+ficticio;test;total;A;revisao;20;38;52.632
+ficticio;test;total;A;visual;5;38;13.158
+ficticio;test;total;A;erro_5_15;0;2;0.000
+ficticio;test;total;A;erro_15_5;0;4;0.000
+ficticio;test;total;A;pessoas_sugeridas;0;38;0.000
+ficticio;test;total;A;pessoa_correta;não medido;26;0.000
+ficticio;test;total;A;pessoa_incorreta;não medido;26;0.000
+ficticio;test;total;A;precisao_pessoa;não medido;0;não medido
+ficticio;test;total;A;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;total;B;avaliaveis;38;;não medido
+ficticio;test;total;B;ref_unidade;33;38;86.842
+ficticio;test;total;B;sem_ref_unidade;5;38;13.158
+ficticio;test;total;B;ref_pessoa;26;38;68.421
+ficticio;test;total;B;cobertura;25;38;65.789
+ficticio;test;total;B;precisao;22;24;91.667
+ficticio;test;total;B;erro_destino;2;33;6.061
+ficticio;test;total;B;acerto_destino;22;33;66.667
+ficticio;test;total;B;sem_sugestao_com_ref;9;33;27.273
+ficticio;test;total;B;sem_confirmacao_sugerida;1;25;4.000
+ficticio;test;total;B;revisao;13;38;34.211
+ficticio;test;total;B;visual;0;38;0.000
+ficticio;test;total;B;erro_5_15;0;2;0.000
+ficticio;test;total;B;erro_15_5;1;4;25.000
+ficticio;test;total;B;pessoas_sugeridas;25;38;65.789
+ficticio;test;total;B;pessoa_correta;22;26;84.615
+ficticio;test;total;B;pessoa_incorreta;0;26;0.000
+ficticio;test;total;B;precisao_pessoa;22;22;100.000
+ficticio;test;total;B;sem_confirmacao_pessoa;3;25;12.000
+ficticio;test;total;C;avaliaveis;38;;não medido
+ficticio;test;total;C;ref_unidade;33;38;86.842
+ficticio;test;total;C;sem_ref_unidade;5;38;13.158
+ficticio;test;total;C;ref_pessoa;26;38;68.421
+ficticio;test;total;C;cobertura;30;38;78.947
+ficticio;test;total;C;precisao;22;29;75.862
+ficticio;test;total;C;erro_destino;7;33;21.212
+ficticio;test;total;C;acerto_destino;22;33;66.667
+ficticio;test;total;C;sem_sugestao_com_ref;4;33;12.121
+ficticio;test;total;C;sem_confirmacao_sugerida;1;30;3.333
+ficticio;test;total;C;revisao;8;38;21.053
+ficticio;test;total;C;visual;0;38;0.000
+ficticio;test;total;C;erro_5_15;1;2;50.000
+ficticio;test;total;C;erro_15_5;2;4;50.000
+ficticio;test;total;C;pessoas_sugeridas;0;38;0.000
+ficticio;test;total;C;pessoa_correta;não medido;26;0.000
+ficticio;test;total;C;pessoa_incorreta;não medido;26;0.000
+ficticio;test;total;C;precisao_pessoa;não medido;0;não medido
+ficticio;test;total;C;sem_confirmacao_pessoa;não medido;0;não medido
+ficticio;test;total;D;avaliaveis;38;;não medido
+ficticio;test;total;D;ref_unidade;33;38;86.842
+ficticio;test;total;D;sem_ref_unidade;5;38;13.158
+ficticio;test;total;D;ref_pessoa;26;38;68.421
+ficticio;test;total;D;cobertura;9;38;23.684
+ficticio;test;total;D;precisao;8;8;100.000
+ficticio;test;total;D;erro_destino;0;33;0.000
+ficticio;test;total;D;acerto_destino;8;33;24.242
+ficticio;test;total;D;sem_sugestao_com_ref;25;33;75.758
+ficticio;test;total;D;sem_confirmacao_sugerida;1;9;11.111
+ficticio;test;total;D;revisao;25;38;65.789
+ficticio;test;total;D;visual;4;38;10.526
+ficticio;test;total;D;erro_5_15;0;2;0.000
+ficticio;test;total;D;erro_15_5;0;4;0.000
+ficticio;test;total;D;pessoas_sugeridas;9;38;23.684
+ficticio;test;total;D;pessoa_correta;8;26;30.769
+ficticio;test;total;D;pessoa_incorreta;0;26;0.000
+ficticio;test;total;D;precisao_pessoa;8;8;100.000
+ficticio;test;total;D;sem_confirmacao_pessoa;1;9;11.111
+transicao;test;total;A_D;acerto_acerto;7;38;18.421
+transicao;test;total;A_D;acerto_erro;0;38;0.000
+transicao;test;total;A_D;acerto_revisar;3;38;7.895
+transicao;test;total;A_D;acerto_visual;1;38;2.632
+transicao;test;total;A_D;acerto_sem_ref;0;38;0.000
+transicao;test;total;A_D;erro_acerto;0;38;0.000
+transicao;test;total;A_D;erro_erro;0;38;0.000
+transicao;test;total;A_D;erro_revisar;1;38;2.632
+transicao;test;total;A_D;erro_visual;0;38;0.000
+transicao;test;total;A_D;erro_sem_ref;0;38;0.000
+transicao;test;total;A_D;revisar_acerto;1;38;2.632
+transicao;test;total;A_D;revisar_erro;0;38;0.000
+transicao;test;total;A_D;revisar_revisar;18;38;47.368
+transicao;test;total;A_D;revisar_visual;1;38;2.632
+transicao;test;total;A_D;revisar_sem_ref;0;38;0.000
+transicao;test;total;A_D;visual_acerto;0;38;0.000
+transicao;test;total;A_D;visual_erro;0;38;0.000
+transicao;test;total;A_D;visual_revisar;3;38;7.895
+transicao;test;total;A_D;visual_visual;2;38;5.263
+transicao;test;total;A_D;visual_sem_ref;0;38;0.000
+transicao;test;total;A_D;sem_ref_acerto;0;38;0.000
+transicao;test;total;A_D;sem_ref_erro;0;38;0.000
+transicao;test;total;A_D;sem_ref_revisar;0;38;0.000
+transicao;test;total;A_D;sem_ref_visual;0;38;0.000
+transicao;test;total;A_D;sem_ref_sem_ref;1;38;2.632
+transicao;test;total;A_D;visuais_evitadas;3;5;60.000
+transicao;test;total;A_D;novas_visuais;2;38;5.263
+transicao;test;total;A_D;saldo_visual;1;5;20.000
+transicao;test;total;A_D;delta_revisoes;5;38;13.158

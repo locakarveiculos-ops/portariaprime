@@ -55,6 +55,20 @@ test('lote híbrido: reserva que lê 5B com 15B existente não entra na confirma
   assert.equal(calls(log, 'batch_receive').length, 0);
 });
 
+test('lote D2: reserva única também passa pelo cadastro exato; nenhum conflito vai para confirmação coletiva', async () => {
+  for(const paired of [true,false]){
+    const {svc,log}=fake(); const prev=svc.rpc;
+    svc.rpc=async(fn,args)=>fn==='batch_consume_ocr_op'?{data:true}:fn==='batch_match_hypotheses'?{data:[]}:prev(fn,args);
+    let callsSecond=0, checks=0;
+    const d={...deps(),modeFor:async()=>'hybrid',local:()=>({reader:{read:async()=>{throw Error('offline')}}}),
+      verifyD:()=>async()=>{checks++;return {enabled:true,paired:checks===2&&paired,unit:'U1',destinations:1,nameUnits:1,peopleHere:1}},
+      second:async()=>{callsSecond++;return label({block:paired?'5B':'3B',unit:'12',confidence:97})}};
+    assert.equal(await processItem(svc,d,item('I1')),'review');
+    const r=calls(log,'batch_item_result')[0];
+    assert.deepEqual([checks,callsSecond,r.p_unit,r.p_ocr.suggestion.bulk,calls(log,'batch_receive').length],[2,1,paired?null:'U1',false,0]);
+  }
+});
+
 test('transportadora do lote prevalece sobre a lida na etiqueta', async () => {
   const { svc, log } = fake();
   await processItem(svc, deps(), item('I1', { carrier: 'Mercado Livre' }));

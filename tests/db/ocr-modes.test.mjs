@@ -202,6 +202,37 @@ async function batchWithItems(db, A, por, n) {
   return { batch: b.id, ids };
 }
 
+test('D2: consulta de servidor limitada ao piloto, operação debitada, contatos e unidades ativas, sem vazar cadastro', async () => {
+  const { db, owner, A, B, por, unit, setPolicy } = await setup();
+  try {
+    await setPolicy({mode:'hybrid',hybrid_pct:100,hybrid_batch:true});
+    const op=`single:${uuid()}`;
+    const sql='select public.ocr_d_check($1,$2,$3,$4::jsonb) e';
+    const args=[A,op,'Ana Fictícia',JSON.stringify([{block:'12B',unit:'23'}])];
+    const check=async (params=args)=>(await db.service(sql,params))[0].e;
+    assert.deepEqual(await check(),{enabled:false});
+    await db.sql("insert into app.config values('ocr_d_tenant',$1)",[A]);
+    await assert.rejects(db.as(por,sql,args),/permission denied/);
+    await assert.rejects(db.as(null,sql,args),/permission denied/);
+    await assert.rejects(check(),/permissão/);
+    assert.deepEqual(await check([B,...args.slice(1)]),{enabled:false});
+    assert.ok(await db.rpc(por,'consume_ocr_op',{p_tenant:A,p_op:op,p_mode:'hybrid'}));
+    const empty=await check();assert.equal(empty.destinations,1);assert.equal(empty.peopleHere,0);
+    await db.sql("insert into resident_contacts(tenant_id,unit_id,name,active,notify_email,notify_whatsapp) values ($1,$2,'Ana Fictícia',true,false,false)",[A,unit]);
+    const e=await check();assert.deepEqual(e,{enabled:true,unit,nameUnits:1,peopleHere:1,destinations:1,paired:false});
+    assert.equal((await check([A,op,'Ana',args[3]])).peopleHere,0);
+    await db.sql('update resident_contacts set active=false where tenant_id=$1',[A]);
+    assert.equal((await check()).peopleHere,0);
+    const {ids}=await batchWithItems(db,A,por,1);
+    await db.service('select public.batch_claim_items(10,null)');
+    await db.service('select public.batch_item_mode($1)',[ids[0]]);
+    await db.service("select public.batch_consume_ocr_op($1,'hybrid')",[ids[0]]);
+    assert.equal((await check([A,`item:${ids[0]}`,...args.slice(2)])).enabled,true);
+    await db.rpc(owner,'platform_ocr_global_set',{p_on:false,p_reason:'Teste desativação'});
+    assert.deepEqual(await check(),{enabled:false});
+  } finally {await db.raw.close()}
+});
+
 test('lote: modo congelado por item (chave geral prevalece); confirmação coletiva só de itens claros, sem dúvidas', async () => {
   const { db, owner, A, por, unit, setPolicy } = await setup();
   try {

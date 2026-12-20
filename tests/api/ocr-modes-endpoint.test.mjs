@@ -17,7 +17,7 @@ function env(vars) {
   return () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
 }
 
-function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' }, requiredMs = 0, paired = false } = {}) {
+function harness({ policy = 'current', policyError = false, localDown = false, hybridPct = 100, hypStatus = 'matched', reserve = { id: 'res-1' }, requiredMs = 0, paired = false, evidence = { enabled:false } } = {}) {
   const hits = {};
   const hit = (k) => { hits[k] = (hits[k] || 0) + 1; };
   const fetch0 = globalThis.fetch;
@@ -35,6 +35,7 @@ function harness({ policy = 'current', policyError = false, localDown = false, h
         { idx: 1, unit_exists: true, match: { status: 'matched', unit_id: 'unit-15' } },
       ]);
       if (rpc === 'match_recipient_hypotheses') return Response.json([{ idx: 0, match: { status: hypStatus, unit_id: ['matched', 'unit_only', 'name_only'].includes(hypStatus) ? 'unit-1' : null, alerts: [] }, unit_exists: hypStatus !== 'not_found' }]);
+      if (rpc === 'ocr_d_check') return Response.json(evidence);
       if (rpc === 'ocr_external_reserve') return Response.json(reserve);
       if (rpc === 'ocr_shadow_enqueue') return Response.json('unavailable');
       return Response.json(null);
@@ -228,6 +229,26 @@ test('híbrido individual: sem sugestão segura do leitor local, a segunda opç�
       assert.deepEqual([r.body.decision, r.body.ocrEngine, h.hits.gemini], ['suggest', 'paddle', undefined]);
     } finally { h.restore(); }
   } finally { restore(); }
+});
+
+test('D2: apenas correspondência exata, sem preenchimento por nome parcial nem reserva em conflito', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS:'on' });
+  const exact = { enabled:true, destinations:1, nameUnits:1, peopleHere:1, paired:false, unit:'unit-1' };
+  try {
+    for (const [evidence,localDown,unit] of [[exact,false,'unit-1'],[{...exact,peopleHere:0},false,null],
+      [{...exact,paired:true},false,null],[null,false,null],[exact,true,'unit-1'],[{...exact,paired:true},true,null]]) {
+      const h=harness({ policy:'hybrid',evidence,localDown });
+      try {
+        const {body,status}=await call(POST,{opId:'op-d2-12345'});
+        assert.equal(status,200);assert.equal(body.match?.unit_id??null,unit);
+        assert.equal(body.decision,unit?'suggest':'review');assert.equal(body.bulkEligible,false);
+        assert.equal(body.requiresConfirmation,true);assert.equal(h.hits.ocr_service,1);
+        assert.equal(h.hits.gemini??0,localDown?1:0);assert.equal(h.hits['rpc:consume_ocr_op'],1);
+        assert.equal(h.hits['rpc:ocr_d_check'],localDown?2:1);
+      } finally {h.restore()}
+    }
+  } finally {restore()}
 });
 
 test('híbrido individual: 9.318 ms de processamento cabem no prazo efetivo; excedê-lo mantém a reserva única', async () => {

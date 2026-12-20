@@ -6,6 +6,7 @@ import { PlatformContext, Row, rowActions } from './platform-model';
 import { TenantModules } from './TenantModules';
 import { TenantMetaChannel } from './TenantMetaChannel';
 import { ComodatoList } from './ComodatoPanel';
+import { TenantPackageMandates } from './TenantPackageMandates';
 
 export default function TenantDetailModal({ tenantId, context, onClose, onAction }: { tenantId: string; context: PlatformContext; onClose: () => void; onAction: (name: string, row: Row) => void }) {
   const [data, setData] = useState<{ tenant: Row; subscription: Row; counts: Row; courtesies: Row[] } | null>(null);
@@ -47,6 +48,7 @@ export default function TenantDetailModal({ tenantId, context, onClose, onAction
         </div>
         <TenantModules tenantId={data.tenant.id} canManage={context.capabilities.includes('modules_manage')} />
         <TenantMetaChannel tenantId={data.tenant.id} canManage={context.capabilities.includes('modules_manage')} />
+        {context.role === 'owner' && <TenantPackageMandates tenantId={data.tenant.id} tenantName={data.tenant.name} />}
         {context.capabilities.includes('comodato') && <div className="rounded-xl border border-line p-3 space-y-2"><h3 className="font-semibold text-sm">📱 Aparelhos em comodato</h3><ComodatoList context={context} tenantId={data.tenant.id} tenantName={data.tenant.name} /></div>}
         <div className="flex flex-wrap gap-2 border-t border-line pt-3">
           {context.capabilities.includes('plans') && <Button variant="secondary" onClick={() => onAction('plan_change', { id: data.tenant.id, name: data.tenant.name, plan_code: data.subscription?.plan_code })}>Trocar plano</Button>}

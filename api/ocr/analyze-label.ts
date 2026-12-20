@@ -16,6 +16,7 @@ import { normalizeCnh, readCnh } from '../_lib/cnh.js';
 import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
 import { checkBlockPair, reviewCandidate, runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
+import { checkD, localWithD, verifySecondD } from '../_lib/ocr/hybrid-d.js';
 
 /** Caminhos novos (PaddleOCR/híbrido) só existem com OCR_NEW_PATHS=on no servidor E política do condomínio. */
 export const newPathsOn = () => process.env.OCR_NEW_PATHS === 'on';
@@ -260,6 +261,7 @@ export const labelReader = (): BatchDeps => {
     return { reader: p.reader, gemini: p.gemini, budget: p.budget };
   };
   deps.second = geminiSecondRead;
+  deps.verifyD = (tenant, op) => checkD(svc,tenant,op);
   return deps;
 };
 
@@ -310,8 +312,15 @@ export const POST = handler(async (request) => {
     try {
       if (mode === 'hybrid') {
         // Híbrido individual: leitor local primeiro; sem sugestão segura (e sem conflito de cadastro), o Gemini atual responde.
-        const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, 'local'),
-          { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op });
+        const verify = checkD(serviceClient(), body.tenantId, op);
+        const {result:r, d} = await localWithD(pipelineDeps(client, body.tenantId, op, 'local'),
+          { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op },verify);
+        if (d) {
+          const label = d.action==='visual' ? await geminiSecondRead(body.tenantId,op,m[1],m[2],r.localError?'local_failure':'visual_doubt') : null;
+          const second = label ? await verifySecondD(label,verify) : null;
+          await saveDiag(body.tenantId,op,ocrDiag(r,d.action==='visual'?second:undefined));
+          return json(second ?? publicResult(r));
+        }
         // Uma candidata parcial exige escolha manual. Na releitura explícita, a reserva pode completar os campos.
         if (r.decision.decision === 'suggest' || r.decision.conflict || (body.retry !== true && reviewCandidate(r))) {
           await saveDiag(body.tenantId, op, ocrDiag(r));

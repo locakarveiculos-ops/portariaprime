@@ -33,6 +33,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
   const [actions, setActions] = useState<PackageRow | null>(null);
   const [tracking, setTracking] = useState<PackageRow | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [move, setMove] = useState<PackageRow | null>(null);
   const [resolve, setResolve] = useState<PackageRow | null>(null);
   const [rejected, setRejected] = useState<PackageRow | null>(null);
@@ -137,7 +138,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </Card>
       )}
       {view === 'aguardando' && <KeywordsCard />}
-      {view === 'historico' && <HistorySearch onReceipt={setReceipt} />}
+      {view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={!totem && t.link.role === 'admin' ? setTracking : undefined} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
       {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}
@@ -145,7 +146,9 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
       {confirmPre && units && <ReceiveForm units={units} storage={storage} preregistered={confirmPre} onDone={refresh} onClose={() => setConfirmPre(null)} />}
       {pickup && <PickupModal start={pickup} waiting={waiting.filter((p) => !flags[p.id]?.rejected_at)} onClose={() => setPickup(null)} onDone={refresh} onReceipt={setReceipt} />}
       {receipt && <ReceiptModal packageId={receipt} onClose={() => setReceipt(null)} />}
-      {tracking && <PackageTrackingModal key={tracking.id} tenantId={t.tenant.id} item={tracking} onClose={() => setTracking(null)} onSaved={() => { setTracking(null); toast.success('Rastreio atualizado.'); void refresh(); }} />}
+      {tracking && <PackageTrackingModal key={tracking.id} tenantId={t.tenant.id} item={tracking} onClose={() => setTracking(null)}
+        onSaved={() => { setTracking(null); toast.success('Rastreio atualizado.'); setHistoryVersion((v) => v + 1); void refresh(); }}
+        onCorrected={(_, message) => { setTracking(null); toast.success(message); setHistoryVersion((v) => v + 1); void refresh(); }} />}
     {actions && (
         <Modal title={`${unitName(actions.unit_block, actions.unit_label, t.unitLabels)} · ${actions.carrier}`} onClose={() => setActions(null)}>
           <div className="space-y-3">
@@ -205,14 +208,17 @@ function KeywordsCard() {
   );
 }
 
-function HistorySearch({ onReceipt }: { onReceipt: (id: string) => void }) {
+function HistorySearch({ onReceipt, onEdit, version = 0 }: { onReceipt: (id: string) => void; onEdit?: (p: PackageRow) => void; version?: number }) {
   const t = useTenant();
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<PackageRow[] | null>(null);
-  const run = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try { setRows(await listPackages(t.tenant.id, { search: q, limit: 50 })); } catch (err: any) { toast.error(err.message); }
-  };
+  const [searched, setSearched] = useState<string | null>(null);
+  const search = useCallback(async (text: string) => {
+    try { setRows(await listPackages(t.tenant.id, { search: text, limit: 50 })); setSearched(text); } catch (err: any) { toast.error(err.message); }
+  }, [t.tenant.id]);
+  const run = async (e: React.FormEvent) => { e.preventDefault(); await search(q); };
+  // Depois de corrigir uma encomenda, repete a última busca para mostrar o registro atualizado.
+  useEffect(() => { if (version && searched !== null) void search(searched); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Card className="space-y-3" data-tour="historico-busca">
       <form onSubmit={run} className="flex gap-2 items-end">
@@ -227,6 +233,7 @@ function HistorySearch({ onReceipt }: { onReceipt: (id: string) => void }) {
               <span className="flex items-center gap-2">
                 <Badge tone={p.status === 'RETIRADA' ? 'success' : ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) ? 'danger' : 'warning'}>{STATUS_LABEL[p.status]}</Badge>
                 {p.status === 'RETIRADA' && <button className="text-secondary underline inline-flex items-center gap-1" onClick={() => onReceipt(p.id)}><FileText className="w-3 h-3" />Comprovante</button>}
+                {onEdit && <button type="button" className="min-h-11 text-secondary underline" onClick={() => onEdit(p)}>Foto e rastreio</button>}
               </span>
             </li>
           ))}

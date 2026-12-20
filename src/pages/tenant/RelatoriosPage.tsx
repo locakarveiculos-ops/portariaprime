@@ -159,7 +159,8 @@ function PackagesReport({ opt }: { opt: Opt }) {
 
   return (
     <div className="space-y-4">
-      {editing && <PackageTrackingModal key={editing.id} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }} />}
+      {editing && <PackageTrackingModal key={editing.id} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }}
+        onCorrected={(_, message) => { setEditing(null); toast.success(message); void load(); }} />}
       {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há mais de 72 h. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
       <Card className="space-y-2">
         <form onSubmit={runAsk} className="flex flex-wrap gap-2 items-end">
