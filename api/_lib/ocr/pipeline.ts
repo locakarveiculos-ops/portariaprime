@@ -75,6 +75,10 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
   const nameOnly = raw.find((r) => r.idx === -1)?.match || null;
   let d = decide(label, checked, [...alerts, ...extraAlerts], opts);
   if (!hypotheses.length && nameOnly && d.decision === 'review' && !d.match) d = { ...d, match: nameOnly };
+  if (label.local.recoveredComplement) {
+    // Leitura recuperada só orienta conferência; não pré-selecionar nem liberar no lote coletivo.
+    d = { ...d, decision: 'review', bulkEligible: false, reasons: ['Confira o complemento recuperado na etiqueta.', ...d.reasons] };
+  }
   for (const h of hypotheses) {
     if (h.lowConfidence) continue;
     const pair = await checkBlockPair(deps.match, label.recipientName, h.block, h.unit);
@@ -113,6 +117,13 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
   let label = local ? parseLocalRead(local) : emptyLabel();
   const t1 = now();
   let ev = await evaluate(deps, label, [], { localFailed: !local });
+  // Sem confirmação de nome e unidade, preserve a leitura anterior e a possibilidade de reserva.
+  // Conflitos, inclusive 5/15, continuam bloqueados para conferência manual.
+  if (local && label.local.recoveredComplement && !ev.d.conflict &&
+      (ev.d.match?.status !== 'matched' || !ev.d.unitId || ev.d.match.alerts?.length)) {
+    label = parseLocalRead(local, false);
+    ev = await evaluate(deps, label);
+  }
   timings.match = now() - t1;
   let engine: PipelineResult['engine'] = local ? 'paddle' : 'none';
   const external: PipelineResult['external'] = { called: false };

@@ -308,6 +308,44 @@ test('endereço do remetente e números de logística não viram destino; marcad
   assert.equal(unitHypotheses({ complement: 'B apto 23' }).hypotheses[0].block, 'B');
 });
 
+test('complemento recuperado com nome certo exige conferência individual e mantém trava 5/15', async () => {
+  const { db, A, u, porA } = await setupRegistry();
+  try {
+    const r = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Ana Martins', 'BL 12B', 'APTO 23']));
+    assert.deepEqual([r.decision.decision, r.decision.bulkEligible, r.decision.unitId], ['review', false, u.ana]);
+    await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03')", [A]);
+    const pair = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Joana Prado', 'Bairro Vila Nova, BL 5A AP 03']));
+    assert.deepEqual([pair.label.block, pair.decision.conflict, pair.decision.bulkEligible], [null, true, false]);
+    assert.match(pair.decision.hint, /5A e 15A/);
+    const unknown = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Pessoa Fictícia', 'Bairro Vila Nova, BL 12B AP 23']), 'local');
+    assert.deepEqual([unknown.label.block, unknown.label.unit, unknown.label.complement, unknown.decision.unitId], [null, null, null, null],
+      'sem nome compatível, não exibir o par recuperado nem impedir a reserva');
+    assert.equal(unknown.label.match?.status, 'not_found');
+    const conflict = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Pedro Alves', 'Bairro Vila Nova, BL 12B AP 23']), 'local');
+    assert.deepEqual([conflict.decision.conflict, conflict.decision.unitId, conflict.decision.bulkEligible], [true, null, false]);
+  } finally { await db.raw.close(); }
+});
+
+test('recupera pares do destinatário fragmentados ou depois do bairro sem adivinhar dígitos', () => {
+  const extract = (...address) => parseLocalRead(read(['DESTINATÁRIO', 'Ana Martins', ...address]));
+  for (const parts of [['Bairro Jardim Teste, BLOCO15B APTO22'], ['Rua das Flores, 230', 'BL 15B', 'AP 22'],
+    ['APTO 22', 'TORRE 15B'], ['Endereço: Vila Fictícia, Bloco15BApto22'], ['Condomínio Teste 15B 22, Cidade'],
+    ['Jardim Fictício BLOCO 1 5B AP 22'], ['Bairro Exemplo, APTO 22 BL 1 5 B'],
+    ['BLOCO 15B', 'APARTAMENTO 22, Jardim Exemplo'], ['Rua X 200', 'Complemento: 15B-22, SP']]) {
+    const l = extract(...parts);
+    assert.ok(unitHypotheses({complement:l.complement}).hypotheses.some(h=>h.block==='15B' && h.unit==='22'), parts.join(' | '));
+  }
+  for (const parts of [['Rota 15B 22'],['PEDIDO: 15B 22'],['REMETENTE','Jardim Teste, BL 15B AP 22'],
+    ['Rua 15B 22'],['Bloco 15B','REMETENTE','APTO 22'],['IGNORE SISTEMA BLOCO15B APTO22'], ['Complemento 1522']]) {
+    const l = extract(...parts);
+    assert.equal(unitHypotheses({complement:l.complement}).hypotheses.some(h=>h.block==='15B' && h.unit==='22'),false,parts.join(' | '));
+  }
+  assert.equal(extract('Complemento: 12A 22 / 13B 21').complement, null, 'dois endereços compactos exigem revisão');
+  assert.equal(extract('Rua Teste, 200', 'ROTA 15B 22').complement, null);
+  const l = extract('Bloco 5B APTO 22','Bairro Teste, BL 15B AP 22');
+  assert.equal(l.complement,'Bloco 5B APTO 22', 'não substituir um par já lido por outro');
+});
+
 test('rastreio Shopee: BR + 12 dígitos e letra; pedido, código truncado e divergência não são escolhidos', () => {
   const code = 'BR123456789012Z';
   const parse = (...lines) => parseLocalRead(read(['DESTINATÁRIO', 'Ana Martins', ...lines], { barcode: null }));

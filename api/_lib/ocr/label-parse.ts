@@ -4,7 +4,7 @@
  * Saída compatível com normalizeLabel (contrato atual do PWA) + metadados locais para a decisão.
  */
 
-import { fixMarkers } from './unit-hypotheses.js';
+import { fixMarkers, unitHypotheses } from './unit-hypotheses.js';
 
 export interface OcrRegion { text: string; score: number; box: [number, number, number, number]; alt?: { text: string; score: number; source: string } }
 export interface OcrBarcode { format: string; text: string; box: [number, number, number, number] }
@@ -31,6 +31,7 @@ export interface ParsedLabel {
     /** Segunda passagem leu o complemento de forma diferente (normalizado): duas leituras incompatíveis. */
     complementAltConflict: boolean; complementAlt: string | null;
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
+    recoveredComplement?: boolean;
   };
 }
 
@@ -112,7 +113,49 @@ const CARRIER_WORDS: [RegExp, string][] = [
 const unglue = (s: string) => (/\s/.test(s.trim()) ? s : s.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')); // só nome lido como UMA palavra
 const cleanName = (s: string) => unglue(s).replace(/^(DESTINATARIO|DESTINATARIA|PARA|NOME)\s*:?\s*/i, '').replace(/[^\p{L}\s'.-]/gu, ' ').replace(/\s+/g, ' ').trim();
 
-export function parseLocalRead(read: LocalRead): ParsedLabel {
+// Segunda interpretação da MESMA leitura, apenas se a primeira não trouxe bloco + unidade.
+// Exige marcadores ou contexto de complemento. Não usa cadastro para inventar um número ausente.
+const GROUP = String.raw`(?:BLOCO|BLC|BL|TORRE|TR)[ .:º°-]*((?:1 5|\d{1,2})(?: ?[A-Z])?)`;
+const APT = String.raw`(?:APARTAMENTO|APTO|APT|AP|UNIDADE)[ .:º°-]*(\d{1,4})`;
+const JOIN = String.raw`[ ,.;:/|–—-]*`;
+const DIRECT = new RegExp(`\\b${GROUP}${JOIN}${APT}\\b`);
+const REVERSE = new RegExp(`\\b${APT}${JOIN}${GROUP}\\b`);
+const ADDRESS_PAIR = /(?:^|[^A-Z0-9])(\d{1,2}[A-Z])[\s/–—-]+(\d{1,3})\b/;
+const HALF_MARKED = /\b(?:BLOCO|BLC|BL|TORRE|TR)\s*[.:º°-]*\s*(\d{1,2}[A-Z])[ ,;/–—-]+(\d{1,3})\b/;
+const BEFORE_APT = /\b(\d{1,2}[A-Z])[ ,;/–—-]+(?:APARTAMENTO|APTO|APT|AP)\s*[.:º°-]*\s*(\d{1,3})\b/;
+const SKIP = /\b(?:ROTA|TRIAGEM|RASTREIO|CODIGO|PACOTE|REMESSA|VOLUMES|OBJETO)\b/;
+
+function recoverComplement(lines: Line[], upper: string[], indexes: number[]) {
+  const found = new Map<string, { text: string; line: Line }>();
+  const eligible = (u: string) => !SENDER.test(u) && !DOC_NOISE.test(u) && !SKIP.test(u) && !INJECTION.test(u) && !DATE.test(u);
+  for (const i of indexes) {
+    const u = upper[i];
+    if (!eligible(u)) continue;
+    const next = upper[i + 1];
+    const adjacent = next && eligible(next) && !DEST.test(next) && UNIT_WORDS.test(u) && UNIT_WORDS.test(next)
+      && lines[i + 1].box[1] - lines[i].box[3] < 0.075;
+    const joined = adjacent && !DIRECT.test(u) && !REVERSE.test(u) ? `${u} ${next}` : u;
+    if ((joined.match(/\b(?:BLOCO|BLC|BL|TORRE|TR)(?=\s|[.:-])/g)?.length ?? 0) > 1 ||
+        (joined.match(/\b(?:APARTAMENTO|APTO|APT|AP|UNIDADE)(?=\s|[.:-])/g)?.length ?? 0) > 1) continue;
+    if ([...joined.matchAll(new RegExp(ADDRESS_PAIR, 'g'))].length > 1) return null;
+    const forward = DIRECT.exec(joined), reverse = REVERSE.exec(joined);
+    const contextual = /\b(?:COMPL|COMPLEMENTO|CONDOMINIO|RESIDENCIAL)\b/.test(u) ||
+      (i > 0 && indexes.includes(i - 1) && STREET.test(upper[i - 1]) && /\d/.test(upper[i - 1]));
+    const compact = !forward && !reverse && !STREET.test(u)
+      ? HALF_MARKED.exec(u) ?? BEFORE_APT.exec(u) ?? (contextual ? ADDRESS_PAIR.exec(u) : null)
+      : null;
+    const block = (forward?.[1] ?? reverse?.[2] ?? compact?.[1])?.trim().replace(/\s/g, '');
+    const unit = forward?.[2] ?? reverse?.[1] ?? compact?.[2];
+    if (!block || !unit) continue;
+    const text = compact ? `${block} ${unit}` : `BL ${block} AP ${unit}`;
+    const split = adjacent && !DIRECT.test(u) && !REVERSE.test(u) && !compact;
+    if (split && (lines[i].altText || lines[i + 1].altText)) continue;
+    found.set(`${block}:${unit}`, { text, line: split ? { ...lines[i], score: Math.min(lines[i].score, lines[i+1].score) } : lines[i] });
+  }
+  return found.size === 1 ? [...found.values()][0] : null;
+}
+
+export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const alerts: string[] = [];
   const evidence: { field: string; text: string }[] = [];
   const lines = toLines(read.regions || []);
@@ -158,6 +201,17 @@ export function parseLocalRead(read: LocalRead): ParsedLabel {
     const value = marked ? (part === strip(l.text) ? l.text.trim() : part) : compactSegment(part);
     const rank = marked ? 2 : 1;
     if (value && rank > priority) { priority = rank; complementText = value; complementLine = l; }
+  }
+  let recoveredComplement = false;
+  const initial = recover ? unitHypotheses({ complement: complementText?.slice(0, 60) }) : null;
+  if (initial && !initial.hypotheses.some(h => h.block && h.unit) && !initial.alerts.some(a => a.startsWith('Mais de um'))) {
+    const recovered = recoverComplement(lines, U, destIdx);
+    if (recovered) {
+      recoveredComplement = true;
+      complementText = recovered.text;
+      complementLine = recovered.line;
+      alerts.push('Complemento recuperado da etiqueta. Confira bloco e apartamento.');
+    }
   }
   // Remetente: primeira linha de nome após o marcador.
   let senderName: string | null = null;
@@ -217,7 +271,7 @@ export function parseLocalRead(read: LocalRead): ParsedLabel {
     block: null, unit: null, complement: complementText?.slice(0, 60) || null,
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
-    local: { recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
+    local: { recoveredComplement, recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
       complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, destinationFound: di >= 0, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };
 }
