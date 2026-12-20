@@ -1,6 +1,7 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Bell, Building2, ChevronsLeft, ChevronsRight, CircleHelp, ClipboardList, DoorOpen, House, UserRound } from 'lucide-react';
+import { Incoming } from '../tenant/operations/Incoming';
+import { Phone, Bell, Building2, ChevronsLeft, ChevronsRight, CircleHelp, ClipboardList, DoorOpen, House, UserRound } from 'lucide-react';
 import { AppearanceButton } from '../../components/Appearance';
 import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
@@ -23,7 +24,7 @@ export const useResident = () => useContext(Ctx);
 
 /** Área do morador → item da navegação ativo. */
 // Detalhe da encomenda é aberto de vários lugares: nenhum destino fica marcado por engano.
-const ACTIVE: Record<string, string> = { inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
+const ACTIVE: Record<string, string> = { interfonia: 'interfonia', inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
 /** Artigo de ajuda contextual por área. */
 export const HELP_FOR: Record<string, string> = { inicio: 'morador-chegou', encomenda: 'morador-retirar', historico: 'morador-comprovante', notificacoes: 'morador-notificacoes', conta: 'morador-notificacoes', visitantes: 'morador-visitantes' };
 
@@ -57,6 +58,7 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
   const items: [string, string, React.ElementType, number?][] = [
     ['inicio', 'Início', House], ['historico', 'Histórico', ClipboardList],
     ...(t.hasModule('visitors') ? [['visitantes', 'Visitas', DoorOpen] as [string, string, React.ElementType]] : []),
+    ...(t.hasModule('intercom') ? [['interfonia', 'Interfone', Phone] as [string, string, React.ElementType]] : []),
     ['notificacoes', 'Notificações', Bell, unread], ['conta', 'Minha conta', UserRound],
   ];
   const badge = (n?: number, cls = '') => n ? <span className={`min-w-5 h-5 px-1 rounded-full bg-danger text-white text-[11px] font-semibold grid place-items-center ${cls}`} aria-hidden>{n > 99 ? '99+' : n}</span> : null;
@@ -112,20 +114,21 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
 
         {session?.user.id && <AnnouncementPopup key={`${t.tenant.id}:${session.user.id}`} userId={session.user.id} onRead={refreshUnread} />}
       <main className="w-full max-w-3xl mx-auto px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10 flex-1">
-        {area === 'inicio' && <PushPermissionNotice />}
+        {t.hasModule('intercom') && <Incoming area={area} />}
+          {area === 'inicio' && <PushPermissionNotice />}
           {error ? <div className="space-y-3"><Alert tone="danger">Não foi possível carregar seus dados agora. {error}</Alert><Button onClick={reloadProfile}>Tentar novamente</Button></div>
             : !profile ? <Spinner />
             : <Ctx.Provider value={{ base, name: profile.full_name, email: profile.email, units, unit: current, setUnit, unread, refreshUnread, reloadProfile }}>{children}</Ctx.Provider>}
         </main>
 
         <nav aria-label="Principal" className="pp-glass md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-line shadow-float pb-[env(safe-area-inset-bottom)]">
-          <div className={`grid ${items.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+          <div className={`grid ${items.length === 6 ? 'grid-cols-6 text-[10px]' : items.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
             {items.map(([id, l, Icon, n]) => {
               const on = active === id;
               return (
                 <a key={id} href={`${base}/${id}`} onClick={onLink} aria-current={on ? 'page' : undefined} aria-label={label(l, n)}
-                  className={`relative flex flex-col items-center justify-center gap-1 min-h-16 text-[11px] ${on ? 'text-primary font-semibold' : 'text-muted font-medium'}`}>
-                  <span className={`grid place-items-center h-8 w-14 rounded-full transition-colors ${on ? 'bg-primary/12 ring-1 ring-primary/20' : ''}`}><Icon className="w-5 h-5" strokeWidth={on ? 2.25 : 1.85} aria-hidden /></span>
+                  className={`relative flex flex-col items-center justify-center gap-1 min-h-16 min-w-0 ${items.length===6?'text-[9px] sm:text-[11px]':'text-[11px]'} ${on ? 'text-primary font-semibold' : 'text-muted font-medium'}`}>
+                  <span className={`grid place-items-center h-8 w-full max-w-14 rounded-full transition-colors ${on ? 'bg-primary/12 ring-1 ring-primary/20' : ''}`}><Icon className="w-5 h-5" strokeWidth={on ? 2.25 : 1.85} aria-hidden /></span>
                   <span>{l}</span>
                   {badge(n, 'absolute top-1.5 left-1/2 ml-2')}
                 </a>

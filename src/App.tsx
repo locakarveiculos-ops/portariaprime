@@ -38,6 +38,7 @@ const Entregadores = lazy(() => import('./pages/tenant/EntregadoresPage').then(m
 const Conversas = lazy(() => import('./pages/tenant/ConversasPage').then(m => ({ default: m.ConversasPage })));
 const Comunicados = lazy(() => import('./pages/tenant/ComunicadosPage').then(m => ({ default: m.ComunicadosPage })));
 const Visitantes = lazy(() => import('./pages/tenant/VisitantesPage').then(m => ({ default: m.VisitantesPage })));
+const Operations = lazy(() => import('./pages/tenant/operations/Operations'));
 const Central = lazy(() => import('./pages/tenant/CentralPage').then(m => ({ default: m.CentralPage })));
 const Pessoas = lazy(() => import('./pages/tenant/PessoasPage').then(m => ({ default: m.PessoasPage })));
 const Config = lazy(() => import('./pages/tenant/ConfigPage').then(m => ({ default: m.ConfigPage })));
@@ -162,7 +163,7 @@ function Routes() {
       if (old[route.area]) return <Redirect to={`/c/${route.slug}/${old[route.area]}`} />;
       const pages: Record<string, React.ReactNode> = {
         inicio: <RInicio />, historico: <RHistorico />, notificacoes: <RNotificacoes />, conta: <RConta />,
-        encomenda: <REncomenda />, comprovante: <RComprovante />, ajuda: <Ajuda />, visitantes: <Visitantes />,
+        encomenda: <REncomenda />, comprovante: <RComprovante />, ajuda: <Ajuda />, visitantes: <Visitantes />, interfonia: <Operations area="interfonia" />,
       };
       const rpage = pages[route.area] || <Alert tone="warning">Esta área não faz parte do app do morador. <a className="underline" href={`/c/${route.slug}/inicio`} onClick={onLink}>Ir para o início</a></Alert>;
       return <TenantProvider key={link.tenant_id} link={link}><TourProvider><Suspense fallback={<Spinner />}><ResidentShell area={route.area}><Suspense fallback={<Spinner />}>{rpage}</Suspense></ResidentShell></Suspense></TourProvider></TenantProvider>;
@@ -183,6 +184,8 @@ function Routes() {
     // Módulos novos: a tela confere o contrato e o banco confere de novo em cada operação.
     if (route.area === 'visitantes' && staff) page = <Visitantes />;
     if (route.area === 'central' && staff) page = <Central />;
+    if (staff && ['cameras','controle-acesso','interfonia','central-remota','inteligencia'].includes(route.area))
+      page = <Operations area={route.area} />;
     if (route.area === 'pessoas' && admin) page = <Pessoas tab={query('aba')} />;
     // Cada módulo valida a própria permissão (settings/team/billing).
     if (route.area === 'configuracoes' && (perm('settings') || perm('team') || perm('billing'))) page = <Config section={query('m')} />;

@@ -7,11 +7,17 @@ import { fail, myUnits, staff, tenant, unitText, WAITING, type Handler } from '.
  */
 const CATALOG = [
   ['parcels', 'Encomendas', 'P0', false, true], ['visitors', 'Visitantes', 'P0', false, true], ['concierge', 'Portaria', 'P0', false, true],
-  ['incident', 'Ocorrências', 'P1', false, true], ['cctv', 'Câmeras', 'P1', true, false], ['access_control', 'Controle de acesso', 'P2', true, false],
-  ['intercom', 'Interfonia', 'P2', true, false], ['garage', 'Garagem', 'P2', true, false], ['remote_operations', 'Central remota', 'P3', true, false],
-  ['analytics_ai', 'Inteligência', 'P3', true, false],
+  ['incident', 'Ocorrências', 'P1', false, true], ['cctv', 'Câmeras', 'P1', true, true], ['access_control', 'Controle de acesso', 'P2', false, true],
+  ['intercom', 'Interfonia', 'P2', false, true], ['garage', 'Garagem', 'P1', false, true], ['remote_operations', 'Central remota', 'P3', false, true],
+  ['analytics_ai', 'Inteligência', 'P3', false, true],
 ] as const;
-const ON = new Set(['parcels', 'visitors', 'concierge', 'incident']);
+const ON = new Set(['parcels', 'visitors', 'concierge', 'incident', 'garage', 'access_control', 'cctv', 'intercom', 'analytics_ai', 'remote_operations']);
+// V3: turnos, bloqueios e veículos fictícios em memória (mesmas RPCs da migration 20261217000100).
+type Shift = { id: string; opened_by: string; opened_at: string; closed_at: string | null; closed_by_name: string | null; note: string | null; received_at: string | null; summary: any };
+const shifts: Shift[] = [];
+const blocked: { id: string; full_name: string; kind: string; company: string | null; document_last4: string | null; blocked_reason: string; blocked_at: string }[] = [];
+const vehicles: { id: string; unit_id: string; plate: string; model: string | null; color: string | null; owner_kind: string }[] = [];
+const normPlate = (v: unknown) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 type Incident = { id: string; category: string; severity: string; title: string; description: string | null; status: string; resolution: string | null; created_at: string; closed_at: string | null; unit_id: string | null; key: string };
 const incidents: Incident[] = [];
 const points: { id: string; name: string; kind: string; location: string | null }[] = [
@@ -32,7 +38,116 @@ const seed = () => {
   visits.push({ id: crypto.randomUUID(), pass_id: null, unit_id: u2 || u, visitor_name: 'Técnico da Internet (exemplo)', kind: 'prestador', method: 'manual', authorized_by_name: 'Morador pelo interfone', checked_in_at: hours(-0.5), checked_out_at: null, key: 'seed' });
 };
 
+// Somente /demonstracao. Nenhum ticket de vídeo, áudio ou comando de hardware.
+const exampleTasks = new Map<string, any[]>();
+const demoTeam = [{id:'op-demo',name:'Operador de exemplo',enabled:true}];
+function exampleBoard(key: string) {
+  const access=key==='access_control';
+  if (!exampleTasks.has(key)) exampleTasks.set(key,[{id:crypto.randomUUID(),subject:access?'Hall social · convite 42':'Conferir interfone do bloco B',
+    created_at:nowIso(),expires_at:access?new Date(Date.now()+900000).toISOString():null,priority:'normal',status:'pending',own:false}]);
+  return exampleTasks.get(key)!;
+}
+
 export const MODULE_HANDLERS: Record<string, Handler> = {
+  prime_cameras: a => {tenant(a);staff();return [{id:'cam-hall',name:'Entrada social',vendor:'Exemplo',driver:'onvif',state:'online',homologation:'candidate',gateway:'Simulador',ready:false}]},
+  prime_ringing: a => {tenant(a);return false},
+  prime_call: a => {tenant(a);if(a.p_action!=='list')fail('Sem áudio na demonstração.');return []},
+  prime_desks: () => {staff();return [{name:'Demonstração',slug:'demonstracao',waiting:exampleBoard('remote_operations').filter(r=>r.status==='pending').length}]},
+  prime_operator_set: a => {tenant(a);if(store.user.role!=='admin')fail('Sem permissão.');demoTeam[0].enabled=!!a.p_enabled;return null},
+  prime_board: a => {tenant(a);staff();return {manage:store.user.role==='admin',items:exampleBoard(a.p_module),team:demoTeam}},
+  prime_task: a => {
+    tenant(a);staff();const arr=exampleBoard(a.p_module);
+    if(a.p_action==='create'){arr.unshift({id:a.p_id,subject:a.p_text,priority:a.p_urgent?'urgent':'normal',status:'pending',created_at:nowIso(),own:true});return a.p_id}
+    const row=arr.find(x=>x.id===a.p_id);
+    if(!row)fail('Solicitação ausente.');
+    if(['approve','deny'].includes(a.p_action)&&(row.own||store.user.role!=='admin'))fail('A aprovação exige outro responsável.');
+    row.status=({claim:'accepted',release:'pending',approve:'accepted',deny:'denied',revoke:'revoked',consume:'completed',close:'completed'} as Record<string,string>)[a.p_action];
+    row.mine=true;row.note=a.p_text;return row.id
+  },
+  prime_analytics: a => {
+    tenant(a);if(store.user.role!=='admin')fail('Sem permissão.');
+    return {days:[22,29,23,26,30,24,28,41].map((received,i)=>({received,picked:received-3,day:new Date(Date.now()-(7-i)*86400000).toISOString().slice(0,10),exceptions:0})),
+      baseline:26,active_days:7,alerts:{peak:true,exceptions:false,backlog:0}}
+  },
+  concierge_live: (a) => {
+    tenant(a); staff(); seed();
+    const open = shifts.find((x) => !x.closed_at), last = shifts.find((x) => x.closed_at && !x.received_at);
+    return {
+      now: nowIso(), max_stay_hours: 12,
+      shift: open ? { id: open.id, opened_at: open.opened_at, mine: open.opened_by === store.user.id, opened_by_name: store.user.full_name } : null,
+      handover: last ? { id: last.id, closed_at: last.closed_at, note: last.note, closed_by_name: last.closed_by_name, summary: last.summary } : null,
+      parcels: { waiting: store.s.packages.filter((p) => WAITING.includes(p.status)).length, refused: 0 },
+      inside: visits.filter((v) => !v.checked_out_at).map((v) => ({ id: v.id, visitor_name: v.visitor_name, kind: v.kind, company: null, unit: unitText(v.unit_id), unit_id: v.unit_id,
+        vehicle_plate: null, checked_in_at: v.checked_in_at, method: v.method, channel: v.method === 'qr' ? 'qr' : 'interfone', by: store.user.full_name,
+        overstay: Date.now() - Date.parse(v.checked_in_at) > 12 * 3600_000 })),
+      expected: passes.filter((p) => status(p) === 'active').map((p) => ({ id: p.id, visitor_name: p.visitor_name, kind: p.kind, unit: unitText(p.unit_id), unit_id: p.unit_id,
+        valid_from: p.valid_from, valid_until: p.valid_until, uses: p.uses, max_uses: p.max_uses, vehicle_plate: null, window: null, in_window: true })),
+      incidents: incidents.filter((i) => i.status === 'aberta').map((i) => ({ id: i.id, title: i.title, category: i.category, severity: i.severity, created_at: i.created_at, unit: unitText(i.unit_id) })),
+      modules: { visitors: true, incident: true, garage: true, cctv: false, access_control: false },
+    };
+  },
+  concierge_shift_start: (a) => {
+    tenant(a); staff();
+    const open = shifts.find((x) => !x.closed_at);
+    if (open && open.opened_by === store.user.id) return { id: open.id, opened_at: open.opened_at, replayed: true };
+    if (open) Object.assign(open, { closed_at: nowIso(), closed_by_name: store.user.full_name, note: 'Turno encerrado automaticamente: assumido sem passagem formal.' });
+    const sh: Shift = { id: crypto.randomUUID(), opened_by: store.user.id, opened_at: nowIso(), closed_at: null, closed_by_name: null, note: null, received_at: null, summary: null };
+    shifts.unshift(sh); return { id: sh.id, opened_at: sh.opened_at, replayed: false };
+  },
+  concierge_shift_end: (a) => {
+    tenant(a); staff();
+    const open = shifts.find((x) => !x.closed_at) || fail('Nenhum turno aberto.');
+    Object.assign(open!, { closed_at: nowIso(), closed_by_name: store.user.full_name, note: a.p_note || null,
+      summary: { inside: visits.filter((v) => !v.checked_out_at).length, parcels_waiting: store.s.packages.filter((p) => WAITING.includes(p.status)).length,
+        open_incidents: incidents.filter((i) => i.status === 'aberta').length } });
+    return { id: open!.id, closed_at: open!.closed_at, summary: open!.summary };
+  },
+  concierge_shift_ack: (a) => { tenant(a); staff(); const sh = shifts.find((x) => x.id === a.p_shift) || fail('Turno não encontrado.'); sh!.received_at ||= nowIso(); return { id: sh!.id, received_at: sh!.received_at }; },
+  concierge_shift_history: (a) => { tenant(a); staff(); return shifts.map((x) => ({ ...x, opened_by_name: store.user.full_name, handover_note: x.note })); },
+  concierge_search: (a) => {
+    tenant(a); staff(); seed();
+    const q = String(a.p_query || '').toLowerCase(), plate = normPlate(a.p_query);
+    if (q.length < 2) return { units: [], residents: [], visitors: [], vehicles: [] };
+    return {
+      units: store.s.units.filter((u) => unitText(u.id).toLowerCase().includes(q)).slice(0, 10).map((u) => ({ id: u.id, unit: unitText(u.id) })),
+      residents: [],
+      visitors: visits.filter((v) => v.visitor_name.toLowerCase().includes(q)).slice(0, 10).map((v) => ({ id: `prof-${v.id}`, name: v.visitor_name, kind: v.kind, company: null,
+        blocked: false, inside_visit_id: v.checked_out_at ? null : v.id })),
+      vehicles: plate.length >= 3 ? vehicles.filter((v) => v.plate.includes(plate)).map((v) => ({ ...v, unit: unitText(v.unit_id), source: 'cadastro' })) : [],
+    };
+  },
+  unit_brief: (a) => {
+    tenant(a); staff(); seed();
+    const u = store.s.units.find((x) => x.id === a.p_unit) || fail('Unidade não encontrada.');
+    return { id: u!.id, unit: unitText(u!.id), active: true, residents: [], parcels_waiting: store.s.packages.filter((p) => p.unit_id === u!.id && WAITING.includes(p.status)).length,
+      notes: incidents.filter((i) => i.unit_id === u!.id && i.status === 'aberta' && i.category === 'recado').map((i) => ({ id: i.id, title: i.title, description: i.description })),
+      passes: passes.filter((p) => p.unit_id === u!.id && status(p) === 'active').map((p) => ({ id: p.id, visitor_name: p.visitor_name, kind: p.kind, window: null, vehicle_plate: null, valid_until: p.valid_until })),
+      inside: visits.filter((v) => v.unit_id === u!.id && !v.checked_out_at).map((v) => ({ id: v.id, visitor_name: v.visitor_name, checked_in_at: v.checked_in_at })),
+      vehicles: vehicles.filter((v) => v.unit_id === u!.id).map((v) => ({ plate: v.plate, model: v.model, color: v.color })) };
+  },
+  visitor_blocked_list: (a) => { tenant(a); if (store.user.role !== 'admin') fail('Somente quem aprova cadastros vê a lista de bloqueados.'); return blocked.map((b) => ({ ...b, blocked_by_name: store.user.full_name })); },
+  visitor_profile_block: (a) => {
+    tenant(a); if (store.user.role !== 'admin') fail('Somente quem aprova cadastros pode bloquear ou liberar visitantes.');
+    if (String(a.p_reason || '').trim().length < 5) fail('Informe o motivo (mín. 5 caracteres).');
+    const i = blocked.findIndex((b) => b.id === a.p_profile);
+    if (a.p_blocked && i < 0) {
+      const v = visits.find((x) => `prof-${x.visitor_name.toLowerCase()}` === a.p_profile || `prof-${x.id}` === a.p_profile);
+      blocked.unshift({ id: a.p_profile, full_name: v?.visitor_name || 'Visitante (exemplo)', kind: v?.kind || 'visita', company: null, document_last4: null, blocked_reason: String(a.p_reason).trim(), blocked_at: nowIso() });
+    } else if (!a.p_blocked && i >= 0) blocked.splice(i, 1);
+    return { id: a.p_profile, blocked: !!a.p_blocked };
+  },
+  vehicle_list: (a) => { tenant(a); return vehicles.filter((v) => (!a.p_unit || v.unit_id === a.p_unit) && mine(v.unit_id)).map((v) => ({ ...v, unit: unitText(v.unit_id) })); },
+  vehicle_save: (a) => {
+    tenant(a); if (!mine(a.p_unit)) fail('Sem permissão para cadastrar veículo nesta unidade.');
+    const plate = normPlate(a.p_plate);
+    if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate)) fail('Placa inválida. Use o formato AAA1A23 ou AAA1234.');
+    if (vehicles.some((v) => v.plate === plate)) fail('Esta placa já está cadastrada neste condomínio.');
+    const v = { id: crypto.randomUUID(), unit_id: a.p_unit, plate, model: a.p_model || null, color: a.p_color || null, owner_kind: 'morador' };
+    vehicles.push(v); return { id: v.id, plate };
+  },
+  camera_inventory: (a) => { tenant(a); staff(); return [{ id: 'cam-demo', name: 'Câmera da entrada (exemplo)', device_type: 'camera', driver: 'onvif', vendor: 'Fabricante fictício',
+    model: 'IPC-DEMO', firmware: '1.0', capabilities: ['stream'], state: 'online', homologation: 'candidate', gateway: 'Gateway da portaria (simulador)', gateway_status: 'online' }]; },
+  vehicle_remove: (a) => { tenant(a); const i = vehicles.findIndex((v) => v.id === a.p_id && mine(v.unit_id)); if (i < 0) fail('Veículo não encontrado.'); vehicles.splice(i, 1); return null; },
   concierge_settings_get: (a) => { tenant(a); return cfg; },
   concierge_settings_save: (a) => { tenant(a); if (store.user.role !== 'admin') fail('Requer permissão de configurações.'); cfg = { ...cfg, ...(typeof a.p_cfg === 'string' ? JSON.parse(a.p_cfg) : a.p_cfg) }; return cfg; },
   visitor_profile_search: (a) => {
@@ -140,7 +255,7 @@ export const MODULE_HANDLERS: Record<string, Handler> = {
         picked_today: pk.filter((p) => p.picked_up_at && Date.parse(p.picked_up_at) >= +today).length },
       visitors: { expected_today: passes.filter((p) => status(p) === 'active').length, inside: visits.filter((v) => !v.checked_out_at).length },
       gateways: [{ id: 'demo-gw', name: 'Gateway da portaria (simulador)', kind: 'simulator', status: 'online', last_seen_at: nowIso(), devices: 2 }],
-      modules: { visitors: true, cctv: false, access_control: false },
+      modules: { visitors: true, cctv: true, access_control: true },
     };
   },
 };

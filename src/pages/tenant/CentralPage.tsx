@@ -5,10 +5,12 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Spinner } from '../../components/ui';
+import { GatewayPanel } from './operations/GatewayPanel';
+import { LiveBoard } from './portaria/LiveBoard';
 
 interface Overview {
   parcels: { waiting: number; received_today: number; picked_today: number };
-  visitors: { expected_today: number; inside: number } | null;
+  visitors: { expected_today: number; inside: number; overstay?: number } | null;
   gateways: { id: string; name: string; kind: string; status: string; last_seen_at: string | null; devices: number }[];
   modules: { visitors: boolean; cctv: boolean; access_control: boolean };
 }
@@ -32,7 +34,8 @@ export function CentralPage() {
   const go = (a: string) => navigate(`/c/${t.tenant.slug}/${a}`);
   return (
     <div className="space-y-4 max-w-5xl">
-      <div><h1 className="text-2xl font-semibold">Central da portaria</h1><p className="text-sm text-muted">Encomendas, visitantes e dispositivos do condomínio em um só lugar.</p></div>
+      <div><h1 className="text-2xl font-semibold">Central da portaria</h1><p className="text-sm text-muted">Turno, quem está dentro, quem é esperado, ocorrências, encomendas e dispositivos em um só lugar.</p></div>
+      <LiveBoard />
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {!ov && !error ? <Spinner /> : ov && (
         <div className="grid gap-3 sm:grid-cols-2" data-tour="central-cards">
@@ -46,7 +49,7 @@ export function CentralPage() {
             <p className="font-semibold flex items-center gap-2"><Users className="w-5 h-5" aria-hidden /> Visitantes</p>
             {ov.visitors ? <>
               <p className="text-3xl font-semibold">{ov.visitors.inside}<span className="text-sm font-normal text-muted"> no condomínio agora</span></p>
-              <p className="text-sm text-muted">{ov.visitors.expected_today} convite(s) válido(s) nas próximas 12 h.</p>
+              <p className="text-sm text-muted">{ov.visitors.expected_today} convite(s) válido(s) nas próximas 12 h.{ov.visitors.overstay ? ` ${ov.visitors.overstay} além do tempo de permanência.` : ''}</p>
               <Button variant="secondary" onClick={() => go('visitantes')}>Abrir visitantes</Button>
             </> : <p className="text-sm text-muted"><Badge>Sem licença</Badge> O módulo Visitantes não está contratado.</p>}
           </Card>
@@ -59,11 +62,15 @@ export function CentralPage() {
                   <span className="flex gap-1"><Badge tone={GW[g.status]?.[1]}>{GW[g.status]?.[0] || g.status}</Badge>{g.kind === 'simulator' && <Badge tone="warning">Simulado</Badge>}</span>
                 </li>))}</ul>
             )}
+            <GatewayPanel gateways={ov.gateways} refresh={load}/>
           </Card>
           <Card className="space-y-2">
             <p className="font-semibold flex items-center gap-2"><Camera className="w-5 h-5" aria-hidden /> Câmeras e <DoorClosed className="w-5 h-5" aria-hidden /> portões</p>
-            <p className="text-sm text-muted">{ov.modules.cctv || ov.modules.access_control ? 'Contratado; aguardando homologação do equipamento do condomínio.' : 'Em desenvolvimento (P1/P2). Nenhum equipamento é acionado pelo Portaria Prime nesta fase.'}</p>
-            <Badge tone="warning">Sem hardware homologado</Badge>
+            <p className="text-sm text-muted">A transmissão depende de fonte homologada. Autorizações manuais não acionam portões.</p>
+            <div className="flex gap-2 flex-wrap">
+              {t.hasModule('cctv') ? <Button variant="secondary" onClick={()=>go('cameras')}>Ver câmeras</Button> : <Badge>Câmeras desligadas</Badge>}
+              {t.hasModule('access_control') ? <Button variant="secondary" onClick={()=>go('controle-acesso')}>Controle de acesso</Button> : <Badge>Controle de acesso desligado</Badge>}
+            </div>
           </Card>
         </div>
       )}
