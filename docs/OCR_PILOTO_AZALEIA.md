@@ -47,13 +47,14 @@ Toda alteração exige permissão de plataforma (`modules_manage`), motivo, hist
     - swap em uso;
     - OOM no kernel;
     - carga acima de 2,5 por 3 minutos;
-    - estado ou reinícios do `tubarao-backend` mudarem;
-    - estado ou reinícios de qualquer container mudarem.
-  - Com esse arquivo presente, o serviço **não religa** (`ConditionPathExists`).
+    - `tubarao-backend` fora de `online`, ou container reiniciando, não saudável ou que saiu, **por 3 minutos e com o host sob pressão** (memória disponível < 8 GB, pressão de memória > 1, pressão de CPU `some avg300` > 20 ou carga de 5 min > 3). Reinício que volta saudável, inclusive deploy do Tubarão, vira nova linha de base (v2, 21/12/2026).
+  - Com esse arquivo presente, o systemd não sobe o serviço (`ConditionPathExists`). O protetor religa sozinho depois de **10 minutos seguidos sem motivo**, no máximo 3 vezes em 24 h, arquivando a bandeira em `/var/lib/pp-ocr-guard/protection-stop.<data>-auto`. Parada por OOM exige decisão manual.
+  - Histórico: até 21/12/2026 houve 6 paradas falsas em 4 dias (5 por p95 do próprio Tubarão com o host ocioso, 1 por reinício do container MDM). Testes do protetor: `bash ocr-service/deploy/test-pp-ocr-guard.sh` (Linux).
   - Testado com métricas simuladas: `pp-ocr-guard.sh --simulate memoria`.
   - **Requisições do Tubarão** (`pp-ocr-tubarao-check.py`, a cada 5 min, só leitura): Cloudflare Analytics da API real `app-api.tubaraoemprestimo.com.br` (a que chega à VM). A janela de 15 min é comparada com a mesma janela de 24 h antes: volume, 5xx, 52x (timeout ou origem) e p95 da origem.
     - Para o OCR com 2 janelas degradadas seguidas, ou seja: 5xx ≥ 3 e mais que o dobro da referência, 52x ≥ 2 acima da referência, ou p95 mais de 20% **e** mais de 50 ms acima.
-    - Em alarme apenas de p95 e sem 5xx, o verificador compara os minutos de tráfego com os intervalos de OCR (margem de 10 s) na mesma janela, que termina **5 minutos antes** da consulta. Sem coincidência, registra `degraded_ocr_sem_coincidencia` e não conta essa janela. Se os totais não baterem, houver erro na consulta auxiliar ou atividade não interpretável, mantém a avaliação original. Não há religamento automático.
+    - Em alarme apenas de p95 e sem 5xx, o verificador compara os minutos de tráfego com os intervalos de OCR (margem de 10 s) na mesma janela, que termina **5 minutos antes** da consulta. Sem coincidência, registra `degraded_ocr_sem_coincidencia` e não conta essa janela. Se os totais não baterem, houver erro na consulta auxiliar ou atividade não interpretável, mantém a avaliação original. Com OCR ativo, p95 alto **sem erros** só conta se houver contenção de CPU no host (`degraded_sem_contencia` não conta).
+    - Com o leitor local fora do ar, a leitura reserva do Gemini segue o fluxo atual (cadastro e trava dos blocos 5/15), sem passar pela regra D.
     - Também para com 3 falhas seguidas de telemetria.
     - Com menos de 20 requisições em alguma das duas janelas, não decide (`insufficient`).
     - Token só de leitura da zona do Tubarão em `/etc/pp-ocr/guard.env` (root, 600); ele nunca vai para a Vercel nem para o processo de OCR.
