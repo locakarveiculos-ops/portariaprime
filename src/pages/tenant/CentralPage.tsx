@@ -68,6 +68,17 @@ export function CentralPage() {
           <Card className="space-y-2">
             <p className="font-semibold flex items-center gap-2"><Camera className="w-5 h-5" aria-hidden /> Câmeras e <DoorClosed className="w-5 h-5" aria-hidden /> portões</p>
             <p className="text-sm text-muted">A transmissão depende de fonte homologada. Autorizações manuais não acionam portões.</p>
+            {(() => {
+              // Estado do equipamento, sem inferir homologação: ela é conferida por fonte na tela Câmeras.
+              const live = ov.gateways.filter((g) => g.status !== 'revoked');
+              const real = live.filter((g) => g.kind !== 'simulator').length;
+              return <p className="text-sm flex gap-2 flex-wrap items-center">
+                {live.length === 0 ? <Badge>Sem equipamento conectado</Badge>
+                  : real === 0 ? <Badge tone="warning">Somente simulador</Badge>
+                  : <Badge>{real} gateway(s) no condomínio</Badge>}
+                <Badge tone="warning">Nenhum portão acionado pelo app</Badge>
+              </p>;
+            })()}
             <div className="flex gap-2 flex-wrap">
               {t.hasModule('cctv') ? <Button variant="secondary" onClick={()=>go('cameras')}>Ver câmeras</Button> : <Badge>Câmeras desligadas</Badge>}
               {t.hasModule('access_control') ? <Button variant="secondary" onClick={()=>go('controle-acesso')}>Controle de acesso</Button> : <Badge>Controle de acesso desligado</Badge>}
