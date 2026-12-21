@@ -68,7 +68,9 @@ export function cleanComplement(raw: string): { text: string; removed: string[] 
     if (m) { removed.push(m[0]); t = t.replace(re, ' '); }
   }
   // Logradouro com número ("AV. BRASIL 1500", "RUA X, 250"): o número é do logradouro, não unidade.
-  t = t.replace(/\b(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOVIA|PRACA)\b[^0-9]*\d+[A-Z]?\b/g, (m) => { removed.push(m.trim()); return ' '; });
+  // Sem atravessar marcador de unidade: em "RUA X - BLOCO 12A APT 23" o 12A é o bloco, não o número da rua (21/12/2026).
+  t = t.replace(/\b(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOVIA|PRACA)\b(?:(?!\b(?:BLOCO|BLC|BL|TORRE|TR|APARTAMENTO|APTO|APT|AP|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN)(?:\b|(?=\d)))[^0-9])*\d+[A-Z]?\b/g,
+    (m) => { removed.push(m.trim()); return ' '; });
   const tokens = t.split(/\s+/).filter(Boolean).filter((tok) => {
     if (ROUTE_CODE.test(tok)) { removed.push(tok); return false; }
     return true;

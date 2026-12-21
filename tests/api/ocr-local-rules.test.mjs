@@ -198,6 +198,10 @@ test('blocos 15 e 5: preservar dígitos separados, não adivinhar o 1 nem pré-s
       assert.equal(input.calls.gemini,0);
     }
     assert.deepEqual(unitHypotheses({complement:'BL 1 5 B AP 22'}).hypotheses.map(x=>[x.block,x.unit]),[['15B','22']]);
+    // Logradouro antes do complemento não pode engolir o bloco (etiquetas reais de 21/12/2026), nem com o marcador colado.
+    for (const [c, want] of [['RUA HOLANDA - BLOCO 12A APT 23',[['12A','23']]], ['RUA HOLANDA - BLOCO12A APT 23',[['12A','23']]],
+      ['AV BRASIL 1500 BLOCO 3B AP 12',[['3B','12']]], ['AVENIDA DAS FLORES 999 APTO 12',[[null,'12']]]])
+      assert.deepEqual(unitHypotheses({complement:c}).hypotheses.map(x=>[x.block,x.unit]),want,c);
     assert.deepEqual(unitHypotheses({complement:'BL 1 5'}).hypotheses.map(x=>[x.block,x.unit]),[['1','5']]);
   } finally { await db.raw.close(); }
 });
