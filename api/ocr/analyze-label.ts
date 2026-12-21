@@ -381,6 +381,10 @@ export const POST = handler(async (request) => {
       ? Promise.resolve(serviceClient().rpc('ocr_shadow_enqueue', { p_tenant: body.tenantId, p_flow: 'single', p_ref: randomUUID(), p_item: null }))
       : null;
     const [{ data: match, error: me }] = await Promise.all([matchCall, shadowCall?.catch(() => null)]);
+    // Diagnóstico SEM dado pessoal (só códigos e presença de campos), para apurar queixas de leitura no fluxo atual.
+    console.log('[ocr-atual]', JSON.stringify({ cadastro: me ? 'erro' : match?.status ?? null, nome: !!label.recipientName, bloco: !!label.block,
+      unidade: !!label.unit, rastreio: !!label.trackingCode, transportadora: label.carrier, alertas: label.alerts.length, confianca: label.confidence,
+      releitura: body.retry === true }));
     return json({ ...label, match: me ? null : match });
   } catch (e: any) {
     console.error('[ocr] leitura indisponível', e?.status || '');
