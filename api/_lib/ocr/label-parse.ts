@@ -68,6 +68,9 @@ export function toLines(regions: OcrRegion[]): Line[] {
 // “Para” no meio de instruções fiscais não abre a seção do destinatário.
 const DEST = /\b(?:DESTINATARIO|DESTINATARIA|DESTINO|ENTREGAR A)\b|^PARA\s*(?::|$)/;
 const DEST_HEADER = /^.*?\b(?:destinat[aá]ri[oa]|destino|entregar a)\b\s*:?\s*|^para\s*:\s*/i;
+// O reconhecimento pode confundir I com L/1. Tolerar só no título fiscal, nunca no nome.
+const FISCAL_DEST = /^DADOS\s+(?:D|Đ)[OA]\s+DESTINATAR[IL1][OA]\b/;
+const FISCAL_HEADER = /^DADOS\s+(?:D|Đ)[OA]\s+(?:DESTINAT\w*|EMITENTE|REMETENTE)\b/;
 // "Cidade de destino: X, UF" é campo de endereço. Tratado como marcador, virava o NOME do destinatário em quase toda
 // etiqueta de marketplace e nenhum morador era identificado (Azaléia, 21/12/2026).
 const DEST_PLACE = /\bD[EO]\s+DESTINO\b|\b(CIDADE|MUNICIPIO|ESTADO|UF|PAIS|CEP|ROTA|AGENCIA|UNIDADE|BASE|HUB|CD|LOCAL|PONTO)\s+DESTINO\b/;
@@ -79,7 +82,7 @@ const CITY_UF = /[-/]\s*[A-Z]{2}$/;
 const noParens = (s: string) => s.replace(/\([^)]*\)?/g, ' ');
 // Não interpretar rótulos desconhecidos (por exemplo, contato local) como identificação do destinatário.
 const NAME_PREFIX = /^(?:DEST\.?|NOME|RECEBEDOR)\s*:\s*/i;
-const SENDER = /\b(REMETENTE|DEVOLUCAO|DEVOLVER A|EXPEDIDOR|VENDEDOR)\b/;
+const SENDER = /\b(REMETENTE|DEVOLUCAO|DEVOLVER A|EXPEDIDOR|VENDEDOR|EMITENTE)\b/;
 const STREET = /^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOVIA|PRACA|LARGO)\b/;
 const UNIT_WORDS = /\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN|EDIFICIO|ED)\b/;
 const COMPACT_UNIT = /^\d{1,4}[A-Z]{0,2}\s*[\/\-\s]\s*\d{1,4}[A-Z]{0,2}$|^\d{1,4}[A-Z]{1,2}\s+\d{1,4}$/;
@@ -152,6 +155,13 @@ function recoverComplement(lines: Line[], upper: string[], indexes: number[]) {
   for (const i of indexes) {
     const u = upper[i];
     if (!eligible(u)) continue;
+    // Separador lido como “=” no campo de complemento. Só um par completo, sem números extras.
+    if (/^COMPL\w*\s*[:.]/.test(u) && u.includes('=')) {
+      const pair = /^COMPL\w*\s*[:.]\s*(?:[A-Z]+\s+)*(\d{1,2}[A-Z])\s*=\s*(\d{1,3})$/.exec(u);
+      if (!pair || PLACE.test(u) || UNIT_WORDS.test(u)) return null;
+      found.set(`${pair[1]}:${pair[2]}`, { text: `${pair[1]} ${pair[2]}`, line: lines[i] });
+      continue;
+    }
     const next = upper[i + 1];
     const adjacent = next && eligible(next) && !DEST.test(next) && UNIT_WORDS.test(u) && UNIT_WORDS.test(next)
       && lines[i + 1].box[1] - lines[i].box[3] < 0.075;
@@ -185,7 +195,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const all = U.join(' \n ');
 
   // Seções: destinatário vai do marcador até o remetente (ou fim); sem marcador, tudo menos o remetente.
-  const explicitDest = U.findIndex(t => /\bDESTINATARI[OA]\b/.test(t) && !INJECTION.test(t));
+  const explicitDest = U.findIndex(t => (/\bDESTINATARI[OA]\b/.test(t) || FISCAL_DEST.test(t)) && !INJECTION.test(t));
   const di = explicitDest >= 0 ? explicitDest : U.findIndex(isDest);
   const si = U.findIndex((t, i) => SENDER.test(t) && i !== di);
   const destStart = di >= 0 ? di : 0;
@@ -204,7 +214,14 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const nameAt = (j: number): string | null => {
     const raw = lines[j].text;
     if (INJECTION.test(U[j]) || SENDER.test(U[j]) || DEST_PLACE.test(U[j])) return null;
-    let value = noParens(j === di ? raw.replace(DEST_HEADER, '') : raw).trim();
+    let value = raw;
+    if (FISCAL_HEADER.test(U[j])) {
+      const colon = raw.indexOf(':');
+      const header = strip(raw.slice(0, colon)).trim();
+      if (j !== di || colon < 0 || FISCAL_DEST.exec(header)?.[0] !== header) return null;
+      value = raw.slice(colon + 1);
+    } else if (j === di) value = raw.replace(DEST_HEADER, '');
+    value = noParens(value).trim();
     // O remetente também tem razão social. Aceitar o campo só dentro da seção de destinatário.
     if (di >= 0 && j >= di) value = value.replace(/^(?:cliente|r\.?\s*social|raz[aã]o\s+social)\s*:\s*/i, '');
     value = value.replace(NAME_PREFIX, '');
@@ -238,6 +255,11 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     }
     // Campo "Complemento:" impresso: o valor é o complemento, mesmo sem marcador ("Cond Village 4A- 23"), até "Referência:".
     const field = /^COMPL\w*\s*[:.]\s*(.+)$/.exec(u)?.[1]?.split(/\bREFER\w*/)[0].trim();
+    if (field?.includes('=')) {
+      // Não deixar um campo malformado virar sugestão só pelo nome, inclusive na segunda interpretação.
+      undecoded = true;
+      continue;
+    }
     if (field && priority < 3) {
       // Só quando o valor tem UMA interpretação de unidade; dois endereços ou número corrido seguem a regra antiga.
       const fh = unitHypotheses({ complement: field.slice(0, 60) });

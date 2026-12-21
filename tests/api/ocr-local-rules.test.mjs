@@ -434,6 +434,37 @@ test('destinatário: ignora instruções de envio, cabeçalho numérico e razão
   assert.equal(parse('PARA: Ana Martins', 'Rua Exemplo 10'), 'Ana Martins');
 });
 
+test('cabeçalho fiscal com ruído não vira nome nem seleciona o emitente', () => {
+  const parse = (...lines) => parseLocalRead(read(lines, { barcode: null }));
+  for (const header of ['DADOS ĐO DESTINATĀRIO', 'Dados do destinatárlo', 'Dados do destinatár1o']) {
+    const p = parse('DADOS DO EMITENTE', 'R. Social: Loja Modelo', header, 'R Social: Ana Martins', 'Rua Exemplo 33', 'BL 12B AP 23');
+    assert.equal(p.recipientName, 'Ana Martins');
+    assert.equal(p.local.destinationFound, true);
+    assert.equal(parse(header, 'CEP: 12345-678', 'REMETENTE', 'R. Social: Loja Modelo').recipientName, null);
+  }
+  assert.equal(parse('DADOS DO EMITENTE', 'R. Social: Loja Modelo', 'REMETENTE').recipientName, null);
+  assert.equal(parse('DADOS DO DESTINATÁRIO', 'DADOS DO EMITENTE', 'R. Social: Loja Modelo', 'BL 12A AP 2').recipientName, null);
+  assert.equal(parse('DADOS DO DESTINATÁRIO Contato: Outra Pessoa', 'Cliente: Ana Martins').recipientName, 'Ana Martins');
+  assert.equal(parse('DADOS DO DESTINATĀRIO: Ana Martins').recipientName, 'Ana Martins');
+  assert.equal(parse('DADOS DO DESTINATÁRIO', 'R. Social: Loja Correios', 'REMETENTE').recipientName, null);
+});
+
+test('campo de complemento com igual entre bloco e apartamento exige confirmação pelo cadastro', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const check = (name, text) => run(deps(db, porA, A, label(name, text)), 'local');
+    const valid = await check('Lucas Dias', 'Complemento: Cond Village 12B= 32');
+    assert.deepEqual([valid.decision.decision, valid.decision.unitId, valid.decision.bulkEligible], ['suggest', u.lucas, false]);
+    assert.deepEqual([valid.label.block, valid.label.unit, valid.label.match?.status], ['12B', '32', 'matched']);
+    assert.equal((await check('Pessoa Desconhecida', 'ROTA 12B= 32')).label.complement, null);
+    for (const text of ['Complemento: Cond Village 12B= 32 / 14B= 15', 'Complemento: 12B= 32ABCD', 'Complemento: 12B= 32 / 14B 15']) {
+      const r = await check('Lucas Dias', text);
+      assert.notEqual(r.decision.decision, 'suggest', text);
+    }
+    assert.notEqual((await check('Pessoa Desconhecida', 'Complemento: Cond Village 12B= 32')).decision.decision, 'suggest');
+  } finally { await db.raw.close(); }
+});
+
 test('complemento: B isolado exige bloco numérico com letra e marcador de apartamento', () => {
   const h = (text) => unitHypotheses({ complement: text }).hypotheses.map(x => [x.block, x.unit]);
   for (const address of ['B 12 A AP 23 - Cidade - SP', 'B 12A APTO 23', 'B 12 A APT.23'])
