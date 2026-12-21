@@ -94,3 +94,15 @@ test('OCR: endereço horizontal (quadra/lote, rua/casa) e prefixos de prédio', 
   assert.deepEqual(pick({ block: 'RJ2-2', unit: 'Casa 4' }), [null, '4'], 'rota continua descartada');
   assert.deepEqual(pick({ complement: 'Fundos' }), [null, null], 'complemento sem endereço não inventa');
 });
+
+test('rastreio: número de nota fiscal ou de pedido nunca vira rastreio (volumes da mesma nota eram barrados)', () => {
+  // Azaléia, 21/12/2026: DANFE com "Nº 001.381.496" lido como rastreio; o segundo volume recebia "já existe encomenda pendente".
+  const t = (d) => { const r = normalizeLabel({ confidence: 90, ...d }); return [r.trackingCode, r.invoiceNumber, r.alerts.some((a) => /nota fiscal ou pedido/.test(a))]; };
+  assert.deepEqual(t({ trackingCode: '001.381.496' }), [null, '001.381.496', true]);
+  assert.deepEqual(t({ trackingCode: '199756' }), [null, null, true], 'curto demais para rastreio');
+  assert.deepEqual(t({ trackingCode: '35' + '1'.repeat(42) }), [null, '35' + '1'.repeat(42), true], 'chave de NF-e');
+  assert.deepEqual(t({ trackingCode: 'PED-12345678', orderNumber: 'PED12345678' }), [null, null, true], 'igual ao pedido');
+  assert.deepEqual(t({ trackingCode: '12345678901', invoiceNumber: '12345678901' }), [null, '12345678901', true], 'igual à nota');
+  for (const ok of ['OP330134755BR', 'TBR500196839', 'BR2612345678901', '48868842557', 'LGABCDE12345'])
+    assert.deepEqual(t({ trackingCode: ok, invoiceNumber: '001.381.496' }), [ok, '001.381.496', false], ok);
+});

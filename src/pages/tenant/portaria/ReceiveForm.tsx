@@ -248,7 +248,10 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       onDone();
       if (preregistered) { toast.success(`Recebimento confirmado para ${where}. Moradores da unidade avisados.`); onClose(); } else setStep(3);
     } catch (err: any) {
-      setError(err.message);
+      // Outro volume do mesmo envio (ou número de nota lido como rastreio) esbarra no rastreio já pendente: dizer a saída.
+      setError(/Já existe uma encomenda pendente com o rastreio/.test(err.message || '')
+        ? `${err.message} Se for outro volume do mesmo envio, apague o rastreio (ou acrescente “-2” ao final) e registre de novo.`
+        : err.message);
     } finally {
       submitting.current = false;
       setBusy(false);

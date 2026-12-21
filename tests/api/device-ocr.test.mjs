@@ -25,7 +25,7 @@ test('OCR público usa dispositivo sem JWT; nega revogado/franquia; não retorna
     }
     if (url.includes('generativelanguage.googleapis.com')) {
       modelCalls++;
-      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ carrier: 'Correios', unit: '12B', block: 'A', trackingCode: 'BR123', confidence: 90,
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ carrier: 'Correios', unit: '12B', block: 'A', trackingCode: 'BR2612345678901', confidence: 90,
         recipientName: 'Pessoa na etiqueta', senderName: 'Loja', evidence: [{ field: 'name', text: 'privado' }] }) }] } }] });
     }
     throw new Error(`Chamada inesperada: ${url}`);
@@ -41,7 +41,7 @@ test('OCR público usa dispositivo sem JWT; nega revogado/franquia; não retorna
     allowed = true;
     const result = await POST(request('a'.repeat(64)));
     assert.equal(result.status, 200);
-    assert.deepEqual(await result.json(), { carrier: 'Correios', unit: '12B', block: 'A', trackingCode: 'BR123', confidence: 90 });
+    assert.deepEqual(await result.json(), { carrier: 'Correios', unit: '12B', block: 'A', trackingCode: 'BR2612345678901', confidence: 90 });
     assert.equal(recheck, true);
     assert.equal(modelCalls, 1);
     assert.ok(calls.every(url => !url.includes('match_recipient') && !url.includes('/auth/')));

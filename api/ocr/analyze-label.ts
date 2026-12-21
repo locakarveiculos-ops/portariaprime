@@ -203,9 +203,24 @@ export function normalizeLabel(d: any) {
   const recipientName = str(d.recipientName, 120);
   const senderName = str(d.senderName, 120);
   if (recipientName && senderName && recipientName.toLowerCase() === senderName.toLowerCase()) alerts.push('Remetente e destinatário iguais: confira.');
+  // Número de nota fiscal ou de pedido não é rastreio. Volumes da mesma nota trazem o mesmo número e, lido como
+  // rastreio, o segundo volume era barrado como "já existe uma encomenda pendente" (Azaléia, 21/12/2026).
+  let trackingCode = str(d.trackingCode, 80);
+  const orderNumber = str(d.orderNumber, 60);
+  let invoiceNumber = str(d.invoiceNumber, 60);
+  if (trackingCode) {
+    const bare = (s: string | null) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const t = bare(trackingCode);
+    const invoiceLike = /^\d{1,3}(?:\.\d{3}){1,3}$/.test(trackingCode) || /^\d{44}$/.test(t);
+    if (invoiceLike || t.length < 8 || t === bare(invoiceNumber) || t === bare(orderNumber)) {
+      if (invoiceLike && !invoiceNumber) invoiceNumber = trackingCode;
+      alerts.push('O número lido é de nota fiscal ou pedido, não de rastreio. Se houver código de rastreio, digite.');
+      trackingCode = null;
+    }
+  }
   return {
     carrier: str(d.carrier, 40) || 'Outra', recipientName, senderName, block, unit, complement: str(d.complement, 60),
-    trackingCode: str(d.trackingCode, 80), orderNumber: str(d.orderNumber, 60), invoiceNumber: str(d.invoiceNumber, 60),
+    trackingCode, orderNumber, invoiceNumber,
     evidence: (Array.isArray(d.evidence) ? d.evidence : [])
       .filter((e: any) => typeof e?.field === 'string' && typeof e?.text === 'string')
       .slice(0, 12).map((e: any) => ({ field: e.field.slice(0, 30), text: e.text.slice(0, 160) })),
