@@ -55,18 +55,33 @@ test('lote híbrido: reserva que lê 5B com 15B existente não entra na confirma
   assert.equal(calls(log, 'batch_receive').length, 0);
 });
 
-test('lote D2: reserva única também passa pelo cadastro exato; nenhum conflito vai para confirmação coletiva', async () => {
+test('lote D2 com o leitor local fora do ar: reserva = fluxo atual (cadastro + trava 5/15), nada registrado sozinho', async () => {
+  // Incidente 21/12/2026: sem leitura local a D não tem o que conferir e descartava a unidade lida pelo Gemini.
   for(const paired of [true,false]){
     const {svc,log}=fake(); const prev=svc.rpc;
-    svc.rpc=async(fn,args)=>fn==='batch_consume_ocr_op'?{data:true}:fn==='batch_match_hypotheses'?{data:[]}:prev(fn,args);
+    svc.rpc=async(fn,args)=>fn==='batch_consume_ocr_op'?{data:true}:fn==='batch_match_hypotheses'?{data:args.p_hyps.map(({block},idx)=>({idx,unit_exists:true,
+      match:{status:block==='15B'?'matched':'conflict',unit_id:block}}))}:prev(fn,args);
     let callsSecond=0, checks=0;
     const d={...deps(),modeFor:async()=>'hybrid',local:()=>({reader:{read:async()=>{throw Error('offline')}}}),
-      verifyD:()=>async()=>{checks++;return {enabled:true,paired:checks===2&&paired,unit:'U1',destinations:1,nameUnits:1,peopleHere:1}},
+      verifyD:()=>async()=>{checks++;return {enabled:true,paired:false,unit:'U9',destinations:1,nameUnits:0,peopleHere:0}},
       second:async()=>{callsSecond++;return label({block:paired?'5B':'3B',unit:'12',confidence:97})}};
     assert.equal(await processItem(svc,d,item('I1')),'review');
     const r=calls(log,'batch_item_result')[0];
-    assert.deepEqual([checks,callsSecond,r.p_unit,r.p_ocr.suggestion.bulk,calls(log,'batch_receive').length],[2,1,paired?null:'U1',false,0]);
+    assert.deepEqual([checks,callsSecond,r.p_reason,r.p_unit,r.p_ocr.block,r.p_ocr.suggestion.candidate_unit??null,calls(log,'batch_receive').length],
+      paired?[0,1,'needs_review',null,null,'15B',0]:[0,1,'ready_to_confirm','U1','3B',null,0]);
   }
+});
+
+test('lote D2 com leitura local: a D continua decidindo (conflito nunca vira confirmação coletiva)', async () => {
+  const {svc,log}=fake(); const prev=svc.rpc;
+  svc.rpc=async(fn,args)=>fn==='batch_consume_ocr_op'?{data:true}:fn==='batch_match_hypotheses'?{data:[]}:prev(fn,args);
+  let checks=0;
+  const read={ version:{rec:'x'}, barcodes:[], quality:{warnings:[]}, regions:['DESTINATÁRIO','Ana Souza','Bloco 3B Apto 12'].map((text,i)=>({text,score:0.98,box:[0.1,0.1+i*0.1,0.9,0.15+i*0.1]})) };
+  const d={...deps(),modeFor:async()=>'hybrid',local:()=>({reader:{read:async()=>read}}),
+    verifyD:()=>async()=>{checks++;return {enabled:true,paired:false,unit:'U1',destinations:2,nameUnits:1,peopleHere:1}}};
+  assert.equal(await processItem(svc,d,item('I1')),'review');
+  const r=calls(log,'batch_item_result')[0];
+  assert.deepEqual([checks>=1,r.p_unit,r.p_ocr?.suggestion?.bulk??false,calls(log,'batch_receive').length],[true,null,false,0]);
 });
 
 test('transportadora do lote prevalece sobre a lida na etiqueta', async () => {

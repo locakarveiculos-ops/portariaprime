@@ -29,7 +29,9 @@ export async function localWithD(deps:PipelineDeps,input:PipelineInput,verify?:C
   const reader = { read: async (...args:Parameters<typeof deps.reader.read>) => (raw=await deps.reader.read(...args)),
     crop: (...args:Parameters<typeof deps.reader.crop>) => deps.reader.crop(...args) };
   const r = await runLabelPipeline({...deps,reader},input);
-  if (!verify) return { result:r, d:null };
+  // Sem leitura local (serviço parado, prazo, erro) a D não tem o que conferir: a reserva segue o fluxo atual do Gemini,
+  // com conferência no cadastro e a trava dos blocos 5/15. Antes, a D descartava a unidade lida pelo Gemini (21/12/2026).
+  if (!verify || r.localError) return { result:r, d:null };
   try {
     const reading=readDestination(raw);
     const evidence=await verify(reading);

@@ -236,18 +236,45 @@ test('D2: apenas correspondência exata, sem preenchimento por nome parcial nem 
   const restore = env({ ...BASE_ENV, OCR_NEW_PATHS:'on' });
   const exact = { enabled:true, destinations:1, nameUnits:1, peopleHere:1, paired:false, unit:'unit-1' };
   try {
-    for (const [evidence,localDown,unit] of [[exact,false,'unit-1'],[{...exact,peopleHere:0},false,null],
-      [{...exact,paired:true},false,null],[null,false,null],[exact,true,'unit-1'],[{...exact,paired:true},true,null]]) {
-      const h=harness({ policy:'hybrid',evidence,localDown });
+    for (const [evidence,unit] of [[exact,'unit-1'],[{...exact,peopleHere:0},null],[{...exact,paired:true},null],[null,null]]) {
+      const h=harness({ policy:'hybrid',evidence });
       try {
         const {body,status}=await call(POST,{opId:'op-d2-12345'});
         assert.equal(status,200);assert.equal(body.match?.unit_id??null,unit);
         assert.equal(body.decision,unit?'suggest':'review');assert.equal(body.bulkEligible,false);
         assert.equal(body.requiresConfirmation,true);assert.equal(h.hits.ocr_service,1);
-        assert.equal(h.hits.gemini??0,localDown?1:0);assert.equal(h.hits['rpc:consume_ocr_op'],1);
-        assert.equal(h.hits['rpc:ocr_d_check'],localDown?2:1);
+        assert.equal(h.hits.gemini??0,0);assert.equal(h.hits['rpc:consume_ocr_op'],1);
+        assert.equal(h.hits['rpc:ocr_d_check'],1);
       } finally {h.restore()}
     }
+  } finally {restore()}
+});
+
+test('D2 com o leitor local fora do ar: reserva = fluxo atual do Gemini (unidade conferida no cadastro), trava 5/15 mantida', async () => {
+  const { POST } = await import('../../api/ocr/analyze-label.ts');
+  const restore = env({ ...BASE_ENV, OCR_NEW_PATHS:'on' });
+  // Incidente 21/12/2026: a D conferia a leitura do Gemini e apagava a unidade em 17 de 19 etiquetas (portaria digitando).
+  const strict = { enabled:true, destinations:1, nameUnits:0, peopleHere:0, paired:false, unit:'unit-1' };
+  try {
+    for (const evidence of [strict, { ...strict, paired:true }, { enabled:false }]) {
+      const h=harness({ policy:'hybrid', evidence, localDown:true });
+      try {
+        const {body,status}=await call(POST,{opId:'op-d2-local-fora'});
+        assert.equal(status,200);
+        assert.deepEqual([body.match?.status, body.match?.unit_id, body.block, body.unit, body.ocrEngine],
+          ['matched','unit-1','12B','23','gemini'], 'unidade lida pelo Gemini e conferida no cadastro, como no modo atual');
+        assert.equal(body.requiresConfirmation,true);
+        assert.equal(h.hits.gemini,1);assert.equal(h.hits['rpc:consume_ocr_op'],1);assert.equal(h.hits['rpc:ocr_d_check']??0,0);
+      } finally {h.restore()}
+    }
+    // Blocos 5 e 15 com o mesmo apartamento: sem pré-seleção; a candidata segura fica para conferência.
+    const h=harness({ policy:'hybrid', evidence:strict, localDown:true, paired:true });
+    try {
+      const {body}=await call(POST,{opId:'op-d2-local-par'});
+      assert.deepEqual([body.match?.status, body.match?.unit_id, body.block, body.decision, body.candidateUnitId],
+        ['ambiguous', null, null, 'review', 'unit-15']);
+      assert.equal(h.hits.gemini,1);
+    } finally {h.restore()}
   } finally {restore()}
 });
 
