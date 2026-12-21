@@ -359,3 +359,23 @@ test('rastreio Shopee: BR + 12 dígitos e letra; pedido, código truncado e dive
   assert.equal(parse('Pedido: ' + code).trackingCode, null);
   assert.equal(parse(code, 'BR123456789012X').trackingCode, null);
 });
+
+test('etiqueta de marketplace: "Cidade de destino" não é o destinatário; o nome é a linha acima de "Endereço:", sem o apelido', () => {
+  // Modelo real do Azaléia (21/12/2026): o parser pegava "Cidade de destino: X, SP" como nome e nenhum morador era identificado.
+  const market = (name, complement) => ['SP10 > CPQ12 > PIR03 > 1', 'NF: 12345678', 'Ana 20/12/2026', name, 'Endereço: Avenida Doutor Fictício Exemplo do',
+    'Campo 500, Jardim Exemplo', 'CEP: 13400000', 'Cidade de destino: Piracicaba, São Paulo', complement, 'Jardim Exemplo / Bloco 4A - 23', 'Shopee Xpress'];
+  for (const [line, want] of [['Helena Torres da Silva (helenatorres123)', 'Helena Torres da Silva'], ['Bruno Lima (bruno_9', 'Bruno Lima'],
+    ['Carla Dias Souza (11999990000)', 'Carla Dias Souza'], ['Ana Martins', 'Ana Martins']]) {
+    const p = parseLocalRead(read(market(line, 'Complemento: Bloco 4A - 23 Referência: Residencial'), { barcode: null }));
+    assert.equal(p.recipientName, want, line);
+    assert.equal(p.local.destinationFound, true);
+    assert.ok(!p.alerts.some((a) => /Marcador de destinatário/.test(a)), 'modelo reconhecido: sem alerta de marcador');
+    assert.deepEqual(unitHypotheses({ complement: p.complement }).hypotheses.map((h) => [h.block, h.unit]), [['4A', '23']]);
+  }
+  // Sem linha de nome acima do endereço: nenhuma linha de campo ou de cidade vira nome.
+  const none = parseLocalRead(read(market('NF: 99', 'Complemento: Bloco 4A - 23'), { barcode: null }));
+  assert.ok(!/destino|Endere|Complemento|Piracicaba/i.test(none.recipientName || ''), `nome indevido: ${none.recipientName}`);
+  // Marcador verdadeiro continua valendo, inclusive "DESTINO" sozinho como cabeçalho.
+  assert.equal(parseLocalRead(read(label('Ana Martins', 'Bloco 12B Apto 23'))).recipientName, 'Ana Martins');
+  assert.equal(parseLocalRead(read(['DESTINO', 'Ana Martins', 'Rua das Acácias, 250', 'Bloco 12B Apto 23'], { barcode: null })).recipientName, 'Ana Martins');
+});

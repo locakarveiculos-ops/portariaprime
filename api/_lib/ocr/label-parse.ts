@@ -63,6 +63,14 @@ export function toLines(regions: OcrRegion[]): Line[] {
 }
 
 const DEST = /\b(DESTINATARIO|DESTINATARIA|DESTINO|ENTREGAR A|PARA)\b\s*:?/;
+// "Cidade de destino: X, UF" é campo de endereço. Tratado como marcador, virava o NOME do destinatário em quase toda
+// etiqueta de marketplace e nenhum morador era identificado (Azaléia, 21/12/2026).
+const DEST_PLACE = /\b(CIDADE|MUNICIPIO|ESTADO|UF|PAIS|CEP|ROTA|AGENCIA|UNIDADE|BASE|HUB|CD|LOCAL|PONTO)\s+(?:D[EO]\s+)?DESTINO\b/;
+const isDest = (t: string) => DEST.test(t) && !DEST_PLACE.test(t);
+// Linha que começa com rótulo de campo nunca é nome de pessoa.
+const FIELD_LABEL = /^(ENDERECO|END|COMPLEMENTO|COMPL|REFERENCIA|REF|CEP|BAIRRO|CIDADE|MUNICIPIO|UF|ESTADO|NF|NFE|PEDIDO|CONTATO|TELEFONE|TEL|FONE|OBS|OBSERVACAO|PESO|VOLUME|DATA|ROTA)\b\s*[:.]/;
+// "Maria Silva (maria123)": o apelido entre parênteses não faz parte do nome.
+const noParens = (s: string) => s.replace(/\([^)]*\)?/g, ' ');
 const SENDER = /\b(REMETENTE|DEVOLUCAO|DEVOLVER A|EXPEDIDOR|VENDEDOR)\b/;
 const STREET = /^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOVIA|PRACA|LARGO)\b/;
 const UNIT_WORDS = /\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN|EDIFICIO|ED)\b/;
@@ -164,7 +172,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const all = U.join(' \n ');
 
   // Seções: destinatário vai do marcador até o remetente (ou fim); sem marcador, tudo menos o remetente.
-  const di = U.findIndex((t) => DEST.test(t));
+  const di = U.findIndex(isDest);
   const si = U.findIndex((t, i) => SENDER.test(t) && i !== di);
   const destStart = di >= 0 ? di : 0;
   const destEnd = U.findIndex((u, i) => i >= destStart && SENDER.test(u));
@@ -175,6 +183,16 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   let complementLine: Line | null = null, complementText: string | null = null;
   // Rótulo depois do endereço: só linhas próximas com marcador explícito e sem seção de remetente anterior.
   const before = di > 0 && (si < 0 || si > di) ? U.slice(0, di).map((_, i) => i).slice(-3).reverse() : [];
+  // Modelo "Nome Sobrenome (apelido)" logo acima de "ENDEREÇO:", sem marcador de destinatário.
+  let structured = false;
+  const ei = di < 0 ? U.findIndex((t) => /^ENDERECO\b\s*:/.test(t)) : -1;
+  for (let j = ei - 1; ei > 0 && j >= Math.max(0, ei - 2) && !recipientName; j--) {
+    const u = noParens(U[j]);
+    if (INJECTION.test(u) || FIELD_LABEL.test(U[j]) || DEST_PLACE.test(u) || SENDER.test(u) || DOC_NOISE.test(u) || DATE.test(u.trim()) || STREET.test(u)
+      || UNIT_WORDS.test(u) || CEP_LINE.test(u) || /\d/.test(u)) continue;
+    const n = cleanName(noParens(lines[j].text));
+    if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = lines[j]; structured = true; }
+  }
   let priority = 0;
   for (const i of [...destIdx, ...before]) {
     const l = lines[i];
@@ -189,8 +207,9 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     }
     if (DOC_NOISE.test(u) || DATE.test(u.trim())) continue;
     const isStreet = STREET.test(u);
-    if (!recipientName && i >= destStart && !isStreet && !UNIT_WORDS.test(u) && !PLACE.test(u) && !CEP_LINE.test(u) && !/\d/.test(u)) {
-      const n = cleanName(l.text);
+    if (!recipientName && i >= destStart && !isStreet && !UNIT_WORDS.test(u) && !PLACE.test(u) && !CEP_LINE.test(u) && !FIELD_LABEL.test(u) && !DEST_PLACE.test(u)
+      && !/\d/.test(noParens(u))) {
+      const n = cleanName(noParens(l.text));
       if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = l; continue; }
     }
     // Não misturar número do logradouro, bairro ou CEP com o bloco/apartamento.
@@ -223,7 +242,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   }
   if (recipientName && senderName && strip(recipientName) === strip(senderName)) alerts.push('Remetente e destinatário iguais: confira.');
   if (injected) alerts.push('Texto impresso com instrução foi ignorado (tratado como dado).');
-  if (di < 0) alerts.push('Marcador de destinatário não encontrado: confira o nome.');
+  if (di < 0 && !structured) alerts.push('Marcador de destinatário não encontrado: confira o nome.');
 
   // Rastreio: códigos de barras + texto, validados; rota, CEP, pedido e NF-e não são rastreio.
   const candidates = new Map<string, { carrier: string; fromBarcode: boolean; inText: boolean }>();
@@ -272,6 +291,6 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
     local: { recoveredComplement, recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
-      complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, destinationFound: di >= 0, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
+      complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };
 }
