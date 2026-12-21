@@ -160,8 +160,15 @@ export function unitHypotheses(input: HypothesisInput): { hypotheses: UnitHypoth
     const { marked, loose } = parseMarked(tokens);
     const blocks = marked.filter((m) => m.role === 'block'), units = marked.filter((m) => m.role === 'unit');
     // Só ignorar texto de localidade após o par. Nunca juntar dígitos dispersos de rota, peso ou volume.
-    const pair = !marked.length && loose.length > 2 && loose.slice(0, 2).every((v) => VALUE.test(v) && /\d/.test(v))
-      && loose.slice(2).every((v) => /^[A-Z]+$/.test(v)) ? loose.slice(0, 2) : loose;
+    // Par no fim, depois do nome do condomínio ("COND VILLAGE 4A 23"): dois valores vizinhos, um deles com letra de
+    // bloco, e só palavras em volta. Dois números puros no meio do texto continuam fora (rota, peso, volume).
+    const digitAt = loose.map((v, i) => (VALUE.test(v) && /\d/.test(v) ? i : -1)).filter((i) => i >= 0);
+    const tailPair = !marked.length && loose.length > 2 && digitAt.length === 2 && digitAt[1] === digitAt[0] + 1 && digitAt[0] > 0
+      && loose.every((v, i) => digitAt.includes(i) || /^[A-Z]+$/.test(v))
+      && [loose[digitAt[0]], loose[digitAt[1]]].filter((v) => /^\d{1,2}[A-Z]$/.test(v)).length === 1
+      ? [loose[digitAt[0]], loose[digitAt[1]]] : null;
+    const pair = tailPair ?? (!marked.length && loose.length > 2 && loose.slice(0, 2).every((v) => VALUE.test(v) && /\d/.test(v))
+      && loose.slice(2).every((v) => /^[A-Z]+$/.test(v)) ? loose.slice(0, 2) : loose);
     const looseVals = pair.filter((t) => VALUE.test(t) && (/\d/.test(t) || t.length === 1));
     if (blocks.length > 1 || units.length > 1) {
       alerts.push('Mais de um bloco ou unidade no complemento (etiqueta sobreposta?).');
@@ -169,6 +176,12 @@ export function unitHypotheses(input: HypothesisInput): { hypotheses: UnitHypoth
       const h: UnitHypothesis = { block: blocks[0].value, unit: units[0].value, origin: 'marcadores', explicit: true,
         tokens: [...blocks[0].raw, ...units[0].raw], transforms: [], alerts: [], lowConfidence: false };
       push(h); addConfusables(h);
+      // "AP 12A BL 3": o remetente trocou os marcadores (o valor com letra é o bloco). Só vale se o cadastro confirmar
+      // pelo nome; entra como ordem invertida, nunca como leitura explícita.
+      if (/^\d{1,2}[A-Z]$/.test(units[0].value) && /^\d{1,3}$/.test(blocks[0].value)) {
+        push({ block: units[0].value, unit: blocks[0].value, origin: 'ordem_unidade_bloco', explicit: false,
+          tokens: [...blocks[0].raw, ...units[0].raw], transforms: ['marcadores trocados na etiqueta'], alerts: [], lowConfidence: false });
+      }
     } else if ((blocks.length === 1 || units.length === 1) && looseVals.length === 1) {
       // Um lado marcado e o outro solto ("23 BL 12 B", "12B apto 23"): o marcador fixa o papel de ambos.
       const m = (blocks[0] || units[0])!;

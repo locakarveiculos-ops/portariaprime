@@ -32,6 +32,8 @@ export interface ParsedLabel {
     complementAltConflict: boolean; complementAlt: string | null;
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
     recoveredComplement?: boolean;
+    /** Há número corrido no endereço que não virou bloco/unidade: o nome sozinho não pode sugerir a unidade. */
+    undecodedAddress?: boolean;
   };
 }
 
@@ -65,10 +67,10 @@ export function toLines(regions: OcrRegion[]): Line[] {
 const DEST = /\b(DESTINATARIO|DESTINATARIA|DESTINO|ENTREGAR A|PARA)\b\s*:?/;
 // "Cidade de destino: X, UF" é campo de endereço. Tratado como marcador, virava o NOME do destinatário em quase toda
 // etiqueta de marketplace e nenhum morador era identificado (Azaléia, 21/12/2026).
-const DEST_PLACE = /\b(CIDADE|MUNICIPIO|ESTADO|UF|PAIS|CEP|ROTA|AGENCIA|UNIDADE|BASE|HUB|CD|LOCAL|PONTO)\s+(?:D[EO]\s+)?DESTINO\b/;
+const DEST_PLACE = /\bD[EO]\s+DESTINO\b|\b(CIDADE|MUNICIPIO|ESTADO|UF|PAIS|CEP|ROTA|AGENCIA|UNIDADE|BASE|HUB|CD|LOCAL|PONTO)\s+DESTINO\b/;
 const isDest = (t: string) => DEST.test(t) && !DEST_PLACE.test(t);
 // Linha que começa com rótulo de campo nunca é nome de pessoa.
-const FIELD_LABEL = /^(ENDERECO|END|COMPLEMENTO|COMPL|REFERENCIA|REF|CEP|BAIRRO|CIDADE|MUNICIPIO|UF|ESTADO|NF|NFE|PEDIDO|CONTATO|TELEFONE|TEL|FONE|OBS|OBSERVACAO|PESO|VOLUME|DATA|ROTA)\b\s*[:.]/;
+const FIELD_LABEL = /^(ENDERE\w*|END|COMPL\w*|REFER\w*|REF|CEP|BAIRRO|CIDADE|MUNICIPIO|UF|ESTADO|NF|NFE|PEDIDO|CONTATO|TELEFONE|TEL|FONE|OBS|OBSERVACAO|PESO|VOLUME|DATA|ROTA)\b\s*[:.]/;
 // "Maria Silva (maria123)": o apelido entre parênteses não faz parte do nome.
 const noParens = (s: string) => s.replace(/\([^)]*\)?/g, ' ');
 const SENDER = /\b(REMETENTE|DEVOLUCAO|DEVOLVER A|EXPEDIDOR|VENDEDOR)\b/;
@@ -184,8 +186,8 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   // Rótulo depois do endereço: só linhas próximas com marcador explícito e sem seção de remetente anterior.
   const before = di > 0 && (si < 0 || si > di) ? U.slice(0, di).map((_, i) => i).slice(-3).reverse() : [];
   // Modelo "Nome Sobrenome (apelido)" logo acima de "ENDEREÇO:", sem marcador de destinatário.
-  let structured = false;
-  const ei = di < 0 ? U.findIndex((t) => /^ENDERECO\b\s*:/.test(t)) : -1;
+  let structured = false, undecoded = false;
+  const ei = di < 0 ? U.findIndex((t) => /^ENDERE\w*\s*:/.test(t)) : -1;
   for (let j = ei - 1; ei > 0 && j >= Math.max(0, ei - 2) && !recipientName; j--) {
     const u = noParens(U[j]);
     if (INJECTION.test(u) || FIELD_LABEL.test(U[j]) || DEST_PLACE.test(u) || SENDER.test(u) || DOC_NOISE.test(u) || DATE.test(u.trim()) || STREET.test(u)
@@ -212,6 +214,15 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
       const n = cleanName(noParens(l.text));
       if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = l; continue; }
     }
+    // Campo "Complemento:" impresso: o valor é o complemento, mesmo sem marcador ("Cond Village 4A- 23"), até "Referência:".
+    const field = /^COMPL\w*\s*[:.]\s*(.+)$/.exec(u)?.[1]?.split(/\bREFER\w*/)[0].trim();
+    if (field && priority < 3) {
+      // Só quando o valor tem UMA interpretação de unidade; dois endereços ou número corrido seguem a regra antiga.
+      const fh = unitHypotheses({ complement: field.slice(0, 60) });
+      if (fh.hypotheses.length && !fh.alerts.some((a) => a.startsWith('Mais de um'))) { priority = 3; complementText = field; complementLine = l; continue; }
+    }
+    // Número corrido no endereço ("2312"): existe um complemento que não foi decifrado; o nome sozinho não basta.
+    if (i >= destStart && /^\d{3,5}$/.test(u.trim())) undecoded = true;
     // Não misturar número do logradouro, bairro ou CEP com o bloco/apartamento.
     const address = isStreet ? /^.*?\d+[A-Z]?[\s,|;-]+(.+)$/.exec(u)?.[1] : u;
     if (!address) continue;
@@ -291,6 +302,6 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
     local: { recoveredComplement, recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
-      complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
+      complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, undecodedAddress: undecoded, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };
 }

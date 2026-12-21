@@ -68,16 +68,36 @@ export async function checkBlockPair(match: PipelineDeps['match'], name: string 
   return { candidate, reason };
 }
 
+/** Sem endereço lido: nome com 2+ palavras, leitura firme, e morador de uma única unidade com nome praticamente igual. */
+function nameAloneIsEnough(label: ParsedLabel, m: { status: string; unit_id: string | null; people?: unknown[] }) {
+  if (m.status !== 'name_only' || !m.unit_id || label.complement || label.local.undecodedAddress || label.local.qualityWarnings.length) return false;
+  const words = (label.recipientName || '').split(/\s+/).filter((w) => w.length > 2);
+  if (words.length < 2 || (label.local.recipientScore ?? 0) < 0.9) return false;
+  const people = ((m.people || []) as { unit_id?: string; score?: number }[]).filter((p) => Number(p.score) >= 0.75);
+  return new Set(people.map((p) => p.unit_id)).size === 1 && people.some((p) => p.unit_id === m.unit_id && Number(p.score) >= 0.9);
+}
+
 async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: string[] = [], opts: { localFailed?: boolean } = {}) {
   const { hypotheses, alerts } = unitHypotheses({ complement: label.complement, block: label.block, unit: label.unit, complementScore: label.local.complementScore });
   const raw = await deps.match(label.recipientName, hypotheses.map((h) => ({ block: h.block, unit: h.unit })));
   const checked = toChecked(hypotheses, raw);
   const nameOnly = raw.find((r) => r.idx === -1)?.match || null;
   let d = decide(label, checked, [...alerts, ...extraAlerts], opts);
-  if (!hypotheses.length && nameOnly && d.decision === 'review' && !d.match) d = { ...d, match: nameOnly };
+  if (!hypotheses.length && nameOnly && d.decision === 'review' && !d.match) {
+    d = { ...d, match: nameOnly };
+    // Endereço não lido e nome completo de morador de UMA unidade: mesma pré-seleção do fluxo atual (Gemini), sempre
+    // com conferência do porteiro e fora da confirmação coletiva.
+    if (nameAloneIsEnough(label, nameOnly)) {
+      d = { ...d, decision: 'suggest', klass: 'A', unitId: nameOnly.unit_id, conflict: false, bulkEligible: false,
+        reasons: ['Endereço não lido: unidade sugerida pelo nome do morador. Confira na etiqueta.'] };
+    }
+  }
   if (label.local.recoveredComplement) {
-    // Leitura recuperada só orienta conferência; não pré-selecionar nem liberar no lote coletivo.
-    d = { ...d, decision: 'review', bulkEligible: false, reasons: ['Confira o complemento recuperado na etiqueta.', ...d.reasons] };
+    // Leitura recuperada só orienta conferência e nunca entra no lote coletivo; só fica sugerida quando o nome do
+    // morador confirma a mesma unidade.
+    const confirmed = d.decision === 'suggest' && d.match?.status === 'matched' && !!d.unitId;
+    d = { ...d, decision: confirmed ? 'suggest' : 'review', bulkEligible: false,
+      reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
   }
   for (const h of hypotheses) {
     if (h.lowConfidence) continue;

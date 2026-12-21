@@ -312,11 +312,13 @@ test('endereço do remetente e números de logística não viram destino; marcad
   assert.equal(unitHypotheses({ complement: 'B apto 23' }).hypotheses[0].block, 'B');
 });
 
-test('complemento recuperado com nome certo exige conferência individual e mantém trava 5/15', async () => {
+test('complemento recuperado com nome certo fica sugerido só para conferência individual e mantém trava 5/15', async () => {
   const { db, A, u, porA } = await setupRegistry();
   try {
     const r = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Ana Martins', 'BL 12B', 'APTO 23']));
-    assert.deepEqual([r.decision.decision, r.decision.bulkEligible, r.decision.unitId], ['review', false, u.ana]);
+    // 21/12/2026: par recuperado + nome do morador da MESMA unidade fica sugerido; nunca entra no lote coletivo.
+    assert.deepEqual([r.decision.decision, r.decision.bulkEligible, r.decision.unitId], ['suggest', false, u.ana]);
+    assert.match(r.decision.reasons[0], /recuperado da etiqueta e confirmado pelo nome/);
     await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03')", [A]);
     const pair = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Joana Prado', 'Bairro Vila Nova, BL 5A AP 03']));
     assert.deepEqual([pair.label.block, pair.decision.conflict, pair.decision.bulkEligible], [null, true, false]);
@@ -375,7 +377,48 @@ test('etiqueta de marketplace: "Cidade de destino" não é o destinatário; o no
   // Sem linha de nome acima do endereço: nenhuma linha de campo ou de cidade vira nome.
   const none = parseLocalRead(read(market('NF: 99', 'Complemento: Bloco 4A - 23'), { barcode: null }));
   assert.ok(!/destino|Endere|Complemento|Piracicaba/i.test(none.recipientName || ''), `nome indevido: ${none.recipientName}`);
+  // Rótulos cortados pela impressão ou pela leitura ("Cida de destino", "Complemen:", "Endereco:Avenida").
+  const cut = parseLocalRead(read(['NF: 123456789', 'Helena Torres (hele1234567)', 'Endereco:Avenida Doutor Fictício Exemplo do', 'Campo 500Jardim Exemplo',
+    'Cida de destino: Piracicaba, São Paulo', 'Complemen: APTO 23 BLOCO 4A Referencia', 'Residenc Village Exemplo'], { barcode: null }));
+  assert.equal(cut.recipientName, 'Helena Torres');
+  assert.deepEqual(unitHypotheses({ complement: cut.complement }).hypotheses.map((h) => [h.block, h.unit]), [['4A', '23']]);
   // Marcador verdadeiro continua valendo, inclusive "DESTINO" sozinho como cabeçalho.
   assert.equal(parseLocalRead(read(label('Ana Martins', 'Bloco 12B Apto 23'))).recipientName, 'Ana Martins');
   assert.equal(parseLocalRead(read(['DESTINO', 'Ana Martins', 'Rua das Acácias, 250', 'Bloco 12B Apto 23'], { barcode: null })).recipientName, 'Ana Martins');
+});
+
+test('cobertura 21/12: nome desempata o bloco, marcadores trocados, complemento em campo e nome sozinho — sempre no cadastro real', async () => {
+  const { db, A, u, porA } = await setupRegistry();
+  try {
+    const go = async (lines) => { const r = await run(deps(db, porA, A, lines, { gemini: () => assert.fail('sem reserva') })); return [r.decision.decision, r.decision.unitId ?? null, r.decision.bulkEligible]; };
+    const dest = (name, ...rest) => ['DESTINATÁRIO', name, 'Rua das Acácias, 250', ...rest, 'CEP 01234-567 São Paulo/SP'];
+    // Apartamento 23 existe nos blocos 12B e 128: o nome do morador desempata; desconhecido ou de outra unidade, não.
+    assert.deepEqual(await go(dest('Ana Martins', 'Apto 23')), ['suggest', u.ana, false]);
+    assert.deepEqual(await go(dest('Bruno Lima', 'Apto 23')), ['suggest', u.bruno, false]);
+    assert.notEqual((await go(dest('Pessoa Desconhecida', 'Apto 23')))[0], 'suggest');
+    assert.notEqual((await go(dest('Pedro Alves', 'Apto 23')))[0], 'suggest', 'morador de outra unidade não desempata');
+    const twin = await db.createUser('homonimo@ocr.invalid', { name: 'Ana Martins' });
+    await db.sql("insert into tenant_memberships (tenant_id, user_id, role, status) values ($1,$2,'morador','active')", [A, twin]);
+    await db.sql("insert into unit_memberships (tenant_id, unit_id, user_id, status) values ($1,$2,$3,'active')", [A, u.bruno, twin]);
+    assert.notEqual((await go(dest('Ana Martins', 'Apto 23')))[0], 'suggest', 'homônimos nas duas unidades: revisão');
+    await db.sql('delete from unit_memberships where user_id=$1', [twin]);
+    await db.sql('delete from tenant_memberships where user_id=$1', [twin]);
+
+    // Marcadores trocados: "AP 12B BL 32" não existe como impresso; o nome confirma 12B/32. Com a unidade impressa
+    // existente (23/12B, do Carlos), continua em revisão.
+    assert.deepEqual(await go(dest('Lucas Dias', 'AP 12B BL 32')), ['suggest', u.lucas, false]);
+    assert.notEqual((await go(dest('Pessoa Desconhecida', 'AP 12B BL 32')))[0], 'suggest');
+    assert.equal((await go(dest('Ana Martins', 'AP 12B BL 23')))[0], 'review', 'unidade impressa existe: dois destinos possíveis');
+
+    // Campo "Complemento:" sem marcador e par depois do nome do condomínio.
+    assert.deepEqual((await go(dest('Lucas Dias', 'Complemento: Cond Village 12B- 32 Referência: portaria'))).slice(0, 2), ['suggest', u.lucas]);
+    assert.deepEqual(unitHypotheses({ complement: 'COND VILLAGE 12B 32' }).hypotheses.map((h) => [h.block, h.unit]), [['12B', '32'], ['32', '12B']]);
+    assert.deepEqual(unitHypotheses({ complement: 'ROTA 15 22 CENTRO' }).hypotheses.length, 0, 'dois números puros não formam par');
+
+    // Nome sozinho: só com nome completo de morador de uma única unidade e nenhum endereço indecifrado.
+    assert.deepEqual(await go(dest('Lucas Dias')), ['suggest', u.lucas, false]);
+    assert.notEqual((await go(dest('Lucas')))[0], 'suggest', 'uma palavra não basta');
+    assert.notEqual((await go(dest('Lucas Dias', '2312')))[0], 'suggest', 'número corrido indecifrado bloqueia');
+    assert.notEqual((await go(dest('Pessoa Desconhecida')))[0], 'suggest');
+  } finally { await db.raw.close(); }
 });

@@ -35,6 +35,15 @@ export interface DecisionOut {
 
 const SWAP_ALERT = /trocados na etiqueta/i;
 
+/** Unidade única, entre as de mesmo número, com morador de nome forte (≥ 0,9); nenhuma outra unidade com nome ≥ 0,75. */
+function nameBreaksTie(m: MatchResult): string | null {
+  const units = new Set(((m.units || []) as { unit_id?: string }[]).map((u) => u.unit_id).filter(Boolean) as string[]);
+  const people = ((m.people || []) as { unit_id?: string; score?: number }[]).filter((p) => p.unit_id && Number(p.score) >= 0.75);
+  const strong = [...new Set(people.map((p) => p.unit_id!))];
+  if (units.size < 2 || strong.length !== 1 || !units.has(strong[0])) return null;
+  return people.some((p) => Number(p.score) >= 0.9) ? strong[0] : null;
+}
+
 export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAlerts: string[], opts: { localFailed?: boolean } = {}): DecisionOut {
   const reasons: string[] = [...hypAlerts];
   const q = label.local.qualityWarnings;
@@ -62,6 +71,13 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
   }
   const statuses = solid.map((c) => c.match.status);
   if (statuses.includes('conflict')) { reasons.push('O nome lido é de morador de outra unidade.'); return out('review', 'C', { conflict: true, match: solid.find((c) => c.match.status === 'conflict')!.match }); }
+  // Apartamento lido sem o bloco: se o nome confere com morador de UMA só das unidades com esse número, o nome
+  // desempata o bloco (etiquetas reais de 21/12/2026). Homônimos em mais de uma unidade continuam em revisão.
+  const byName = solid.length === 1 && solid[0].match.status === 'ambiguous' && !solid[0].hypothesis.block ? nameBreaksTie(solid[0].match) : null;
+  if (byName && !visualDoubt) {
+    reasons.push('Bloco não lido: unidade confirmada pelo nome do morador.');
+    return out('suggest', 'A', { unitId: byName, match: { ...solid[0].match, status: 'matched', unit_id: byName } });
+  }
   if (statuses.includes('ambiguous')) { reasons.push('Mais de uma unidade ou homônimos: escolha o destino.'); return out('review', 'C', { conflict: true, match: solid.find((c) => c.match.status === 'ambiguous')!.match }); }
 
   const existing = solid.filter((c) => c.unitExists);
@@ -94,7 +110,9 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
     const hit = solid.find((c) => c.match.unit_id === matchedUnits[0] && c.match.status === 'matched')!;
     const swapAlert = (hit.match.alerts || []).some((a) => SWAP_ALERT.test(a));
     const inverted = hit.hypothesis.origin === 'ordem_unidade_bloco' || swapAlert;
-    if (hit.hypothesis.explicit && swapAlert) {
+    // Marcadores trocados pelo remetente ("AP 12A BL 3"): se a unidade como impressa NÃO existe e o nome confirma a
+    // ordem invertida, não há dois destinos em disputa; segue como sugestão conferida pelo nome.
+    if (hit.hypothesis.explicit && swapAlert && hit.unitExists) {
       reasons.push('A ordem impressa (com marcador) contraria o cadastro: confira bloco e apartamento.');
       return out('review', 'C', { conflict: true, match: hit.match, unitId: hit.match.unit_id });
     }
@@ -108,9 +126,11 @@ export function decide(label: ParsedLabel, checked: CheckedHypothesis[], hypAler
   }
 
   // Nenhuma hipótese confirmada pelo nome.
-  const st = statuses[0];
-  if (st === 'name_only') { reasons.push('Unidade não confirmada pela leitura: sugerida só pelo nome.'); return out(recoverable ? 'fallback' : 'review', recoverable ? 'B' : 'C', { match: solid[0].match }); }
-  if (st === 'unit_only') { reasons.push('Unidade encontrada, mas o nome não confere com os moradores ativos.'); return out(visualDoubt && !label.recipientName ? 'fallback' : 'review', visualDoubt && !label.recipientName ? 'B' : 'C', { match: solid[0].match }); }
+  // Entre as hipóteses, a que o cadastro reconhece (nome ou endereço) orienta a conferência.
+  const pick = solid.find((c) => c.match.status === 'name_only') ?? solid.find((c) => c.match.status === 'unit_only') ?? solid[0];
+  const st = pick.match.status;
+  if (st === 'name_only') { reasons.push('Unidade não confirmada pela leitura: sugerida só pelo nome.'); return out(recoverable ? 'fallback' : 'review', recoverable ? 'B' : 'C', { match: pick.match }); }
+  if (st === 'unit_only') { reasons.push('Unidade encontrada, mas o nome não confere com os moradores ativos.'); return out(visualDoubt && !label.recipientName ? 'fallback' : 'review', visualDoubt && !label.recipientName ? 'B' : 'C', { match: pick.match }); }
   reasons.push('Nenhum morador ativo corresponde à leitura.');
-  return out(visualDoubt || recoverable ? 'fallback' : 'review', visualDoubt || recoverable ? 'B' : 'C', { match: solid[0].match });
+  return out(visualDoubt || recoverable ? 'fallback' : 'review', visualDoubt || recoverable ? 'B' : 'C', { match: pick.match });
 }
