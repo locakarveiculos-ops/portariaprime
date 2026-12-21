@@ -82,7 +82,11 @@ export function cleanComplement(raw: string): { text: string; removed: string[] 
 function tokenize(text: string): string[] {
   const spaced = text
     .replace(/[\/,\-–—_:.º°#]+/g, ' ')
-    .replace(/\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN)(\d)/g, '$1 $2');
+    // “B 12 A AP 23”: B isolado também pode ser o bloco literal. Exigir os dois valores completos.
+    .replace(/^\s*B\s+(\d{1,2})\s*([A-Z])\s+(?=(?:APARTAMENTO|APTO|APT|AP)\s*\d{1,4}\b)/, 'BL $1$2 ')
+    .replace(/\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN)(\d)/g, '$1 $2')
+    // Separar só um início de localidade reconhecido, nunca um sufixo alfanumérico arbitrário.
+    .replace(/\b(APARTAMENTO|APTO|APT|AP)\s+(\d{1,4})(?=(?:JARDIM|BAIRRO|VILA|CENTRO|CEP)\b)/g, '$1 $2 ');
   // Um traço estreito pode virar região separada. Só juntar dígitos observados entre marcadores explícitos.
   return spaced.replace(/\b(BLOCO|BLC|BL|TORRE|TR)\s+1\s+5(?:\s*([A-Z]))?\s+(?=(?:APARTAMENTO|APTO|APT|AP|UNIDADE|UN)\s+\d)/g, '$1 15$2 ')
     .split(/\s+/).filter(Boolean);

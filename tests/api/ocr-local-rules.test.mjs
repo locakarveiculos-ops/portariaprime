@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createDb } from '../db/harness.mjs';
 import { unitHypotheses } from '../../api/_lib/ocr/unit-hypotheses.ts';
 import { parseLocalRead, validS10 } from '../../api/_lib/ocr/label-parse.ts';
-import { runLabelPipeline, localBudgetMs } from '../../api/_lib/ocr/pipeline.ts';
+import { runLabelPipeline, localBudgetMs, reviewCandidate } from '../../api/_lib/ocr/pipeline.ts';
 import { LocalOcrError } from '../../api/_lib/ocr/local-client.ts';
 
 const uuid = () => crypto.randomUUID();
@@ -421,4 +421,67 @@ test('cobertura 21/12: nome desempata o bloco, marcadores trocados, complemento 
     assert.notEqual((await go(dest('Lucas Dias', '2312')))[0], 'suggest', 'número corrido indecifrado bloqueia');
     assert.notEqual((await go(dest('Pessoa Desconhecida')))[0], 'suggest');
   } finally { await db.raw.close(); }
+});
+
+test('destinatário: ignora instruções de envio, cabeçalho numérico e razão social do remetente', () => {
+  const parse = (...lines) => parseLocalRead(read(lines, { barcode: null })).recipientName;
+  assert.equal(parse('DOCUMENTO PARA TRANSPORTE', 'DESTINATÁRIO', 'Cliente: Ana Martins', 'End: Rua Exemplo 10'), 'Ana Martins');
+  assert.equal(parse('R. Social: Loja Exemplo', 'Dados do destinatário - -12345', 'R.Social: Ana Martins', 'Rua Exemplo 10'), 'Ana Martins');
+  assert.equal(parse('Dados do destinatário - -12345', 'CEP: 01234-567', 'REMETENTE', 'R. Social: Loja Exemplo'), null);
+  assert.equal(parse('DOCUMENTO PARA TRANSPORTE', 'REMETENTE', 'Loja Exemplo'), null);
+  assert.equal(parse('DESTINATÁRIO: Ana Martins (ana123)', 'R. Social: Outra Pessoa'), 'Ana Martins');
+  assert.equal(parse('R. Social: Loja Exemplo', 'Rua Exemplo 10'), null);
+  assert.equal(parse('PARA: Ana Martins', 'Rua Exemplo 10'), 'Ana Martins');
+});
+
+test('complemento: B isolado exige bloco numérico com letra e marcador de apartamento', () => {
+  const h = (text) => unitHypotheses({ complement: text }).hypotheses.map(x => [x.block, x.unit]);
+  for (const address of ['B 12 A AP 23 - Cidade - SP', 'B 12A APTO 23', 'B 12 A APT.23'])
+    assert.deepEqual(h(address), [['12A', '23']], address);
+  assert.deepEqual(h('B AP 23'), [['B', '23']]);
+  assert.deepEqual(h('B 12 A AP 23 BL 8B AP 11'), []);
+  assert.deepEqual(h('B 12 A 23'), []);
+});
+
+test('marcadores fundidos ou bloco indecifrável não permitem pré-seleção nem confirmação coletiva', async () => {
+  const { db, A, porA } = await setupRegistry();
+  try {
+    for (const text of ['BL12BAP23', 'Bairro Exemplo BLOCO 12B23', 'BLOCO 12B23', '9 A APT.23 -']) {
+      const r = await run(deps(db, porA, A, label('Ana Martins', text)), 'local');
+      assert.equal(r.decision.decision, 'review', text);
+      assert.equal(r.decision.bulkEligible, false, text);
+      assert.equal(reviewCandidate(r), null, 'não usar só o nome se o endereço não pôde ser interpretado: ' + text);
+      if (text === 'BL12BAP23') {
+        assert.equal(r.decision.unitId, null, 'não induzir a escolha de um destino reconstruído');
+        assert.equal(r.label.match?.unit_id, null);
+        assert.equal(r.decision.conflict, true);
+      }
+    }
+  } finally { await db.raw.close(); }
+});
+
+test('etiquetas sem marcador (Amazon) e com rótulo: nome acima do logradouro e complemento sem inventar dígitos', () => {
+  // Estruturas reais do Azaléia (21/12/2026), com dados fictícios.
+  const parse = (lines) => { const p = parseLocalRead(read(lines, { barcode: null })); return [p.recipientName, unitHypotheses({ complement: p.complement }).hypotheses.map((h) => [h.block, h.unit])]; };
+  // Amazon: a primeira linha "com cara de nome" é da base de entrega; o destinatário fica acima do logradouro do complemento.
+  assert.deepEqual(parse(['Amazon A Zona', 'Estacao Um', 'AVENIDA EXEMPLO SP', 'Cajamar 1234 - SP', 'Helena Torres Silva', 'AV DAS FLORES A DO CAMPO 500',
+    'APTO 23 BL 4A Jardim Exemplo', 'Piracicaba SP 13400000 Brasil', 'Order ID: 701-1234567-1234567']), ['Helena Torres Silva', [['4A', '23']]]);
+  assert.deepEqual(parse(['Station X', 'Helena Torres', 'AVENIDA DAS FLORES DO CAMPO 500', '14 B 3 Jardim Exemplo', 'Piracicaba SP 13400000 Brasil']),
+    ['Helena Torres', [['14B', '3'], ['3', '14B']]]);
+  // "Rótulo: valor": só o valor é nome; rótulo com uma palavra de valor não vira nome; cidade/UF nunca é nome.
+  assert.deepEqual(parse(['Dest: Helena Torres Silva', 'AVENIDA DAS FLORES DO CAMPO Vila Nova', 'BLOCO 12 A AP 23Jardim Exemplo Piracicaba/SP', '13400-000']),
+    ['Helena Torres Silva', [['12A', '23']]]);
+  const contato = parse(['DESTINATARIO', 'ENTREGA', 'Data prevista: 21/12/2026', 'Contato local: Helena', 'AVENIDA DAS FLORES DO CA', 'Camp. 500 BLOCO 4A3', 'Piracicaba - SP']);
+  assert.deepEqual(contato, [null, []], 'nem contato nem cidade são nome; não inventar apartamento');
+  // Um identificador de bloco pode conter um dígito depois da letra.
+  const glued = parseLocalRead(read(['DESTINATARIO', 'Helena Torres Silva Souza', 'Avenida das Flores do Ca', 'mpo 500 CONDOMINIO VILLAGE Exemplo', '13400-000 Piracicaba - SP',
+    'Bairro Jardim X Exemplo BLOCO 4A3'], { barcode: null }));
+  assert.deepEqual([glued.recipientName, glued.local.recoveredComplement, unitHypotheses({ complement: glued.complement }).hypotheses.map((h) => [h.block, h.unit])],
+    ['Helena Torres Silva Souza', false, []]);
+  assert.deepEqual(unitHypotheses({ complement: 'BLOCO 4A3' }).hypotheses, []);
+  assert.equal(parse(['Remetente', 'Empresa Exemplo', 'Endereço: Rua das Flores 300', 'AP 15'])[0], null);
+  assert.equal(parse(['DESTINATÁRIO', 'Contato local: Ana Martins', 'Campinas/SP'])[0], null);
+  assert.equal(parse(['DESTINATÁRIO', 'Helena Torres', 'BLOCO 12A AP 23ABCD'])[1].length, 0);
+  // Rastreio com letras depois de dígitos continua inteiro.
+  assert.equal(parseLocalRead(read(label('Ana Martins', 'Bloco 12B Apto 23'))).trackingCode, S10);
 });

@@ -32,6 +32,7 @@ export interface ParsedLabel {
     complementAltConflict: boolean; complementAlt: string | null;
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
     recoveredComplement?: boolean;
+    fusedMarkers?: boolean;
     /** Há número corrido no endereço que não virou bloco/unidade: o nome sozinho não pode sugerir a unidade. */
     undecodedAddress?: boolean;
   };
@@ -64,15 +65,20 @@ export function toLines(regions: OcrRegion[]): Line[] {
   });
 }
 
-const DEST = /\b(DESTINATARIO|DESTINATARIA|DESTINO|ENTREGAR A|PARA)\b\s*:?/;
+// “Para” no meio de instruções fiscais não abre a seção do destinatário.
+const DEST = /\b(?:DESTINATARIO|DESTINATARIA|DESTINO|ENTREGAR A)\b|^PARA\s*(?::|$)/;
+const DEST_HEADER = /^.*?\b(?:destinat[aá]ri[oa]|destino|entregar a)\b\s*:?\s*|^para\s*:\s*/i;
 // "Cidade de destino: X, UF" é campo de endereço. Tratado como marcador, virava o NOME do destinatário em quase toda
 // etiqueta de marketplace e nenhum morador era identificado (Azaléia, 21/12/2026).
 const DEST_PLACE = /\bD[EO]\s+DESTINO\b|\b(CIDADE|MUNICIPIO|ESTADO|UF|PAIS|CEP|ROTA|AGENCIA|UNIDADE|BASE|HUB|CD|LOCAL|PONTO)\s+DESTINO\b/;
 const isDest = (t: string) => DEST.test(t) && !DEST_PLACE.test(t);
 // Linha que começa com rótulo de campo nunca é nome de pessoa.
 const FIELD_LABEL = /^(ENDERE\w*|END|COMPL\w*|REFER\w*|REF|CEP|BAIRRO|CIDADE|MUNICIPIO|UF|ESTADO|NF|NFE|PEDIDO|CONTATO|TELEFONE|TEL|FONE|OBS|OBSERVACAO|PESO|VOLUME|DATA|ROTA)\b\s*[:.]/;
+const CITY_UF = /[-/]\s*[A-Z]{2}$/;
 // "Maria Silva (maria123)": o apelido entre parênteses não faz parte do nome.
 const noParens = (s: string) => s.replace(/\([^)]*\)?/g, ' ');
+// Não interpretar rótulos desconhecidos (por exemplo, contato local) como identificação do destinatário.
+const NAME_PREFIX = /^(?:DEST\.?|NOME|RECEBEDOR)\s*:\s*/i;
 const SENDER = /\b(REMETENTE|DEVOLUCAO|DEVOLVER A|EXPEDIDOR|VENDEDOR)\b/;
 const STREET = /^(RUA|R\.|AV\.?|AVENIDA|ALAMEDA|AL\.|TRAVESSA|TV\.|ESTRADA|RODOVIA|PRACA|LARGO)\b/;
 const UNIT_WORDS = /\b(BLOCO|BLC|BL|TORRE|TR|APTO|APT|AP|APARTAMENTO|QUADRA|QD|LOTE|LT|CASA|CS|SALA|UNIDADE|UN|EDIFICIO|ED)\b/;
@@ -81,11 +87,16 @@ const CEP_LINE = /\b(CEP)\b|\b\d{5}-\d{3}\b/;
 // "23/12" sozinho pode ser bloco/unidade, mas perde para um endereço com marcador.
 const DATE = /^\d{1,2}[/.](19|20)\d{2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/;
 // Marcador colado no valor ("BLOCO10B", "BL3B", "APTO12"): separa para reconhecer o complemento.
-const unglueMarkers = (u: string) => u.replace(/\b(BLOCO|BLC|BL|TORRE|APARTAMENTO|APTO|APT|AP|QUADRA|QD|LOTE|LT|CASA|CS)(?=\d)/g, '$1 ');
+const unglueMarkers = (u: string) => u.replace(/\b(BLOCO|BLC|BL|TORRE|APARTAMENTO|APTO|APT|AP|QUADRA|QD|LOTE|LT|CASA|CS)(?=\d)/g, '$1 ')
+  .trim();
+// Sem separador nem marcador de apartamento, "BLOCO 4A3" pode ser um único identificador.
+const UNCLEAR_BLOCK = /\b(?:BLOCO|BLC|BL|TORRE|TR)\s+\d{1,2}[A-Z]\d{1,3}\b/;
 /** Sem marcador, aceita o par isolado ou após o número do logradouro, nunca dois números perdidos no texto. */
 function compactSegment(u: string) {
   const parts = u.split(',').map((x) => x.trim().replace(/[.;]+$/, ''));
-  const part = /^\d+$/.test(parts[0]) ? parts[1] : parts[0];
+  const raw = /^\d+$/.test(parts[0]) ? parts[1] : parts[0];
+  // "14 B 3": bloco com a letra separada, seguido do apartamento.
+  const part = raw?.replace(/^(\d{1,2})\s+([A-Z])\s+(\d{1,4})$/, '$1$2 $3');
   return part && COMPACT_UNIT.test(part) && !DATE.test(part) ? part : null;
 }
 const DOC_NOISE = /\b(PEDIDO|CPF|CNPJ|NF-?E|NOTA FISCAL|CHAVE|TEL|TELEFONE|PESO|VOLUME|DATA)\b/;
@@ -174,7 +185,8 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const all = U.join(' \n ');
 
   // Seções: destinatário vai do marcador até o remetente (ou fim); sem marcador, tudo menos o remetente.
-  const di = U.findIndex(isDest);
+  const explicitDest = U.findIndex(t => /\bDESTINATARI[OA]\b/.test(t) && !INJECTION.test(t));
+  const di = explicitDest >= 0 ? explicitDest : U.findIndex(isDest);
   const si = U.findIndex((t, i) => SENDER.test(t) && i !== di);
   const destStart = di >= 0 ? di : 0;
   const destEnd = U.findIndex((u, i) => i >= destStart && SENDER.test(u));
@@ -187,13 +199,25 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const before = di > 0 && (si < 0 || si > di) ? U.slice(0, di).map((_, i) => i).slice(-3).reverse() : [];
   // Modelo "Nome Sobrenome (apelido)" logo acima de "ENDEREÇO:", sem marcador de destinatário.
   let structured = false, undecoded = false;
-  const ei = di < 0 ? U.findIndex((t) => /^ENDERE\w*\s*:/.test(t)) : -1;
+  const ei = di < 0 ? destIdx.find(i => /^ENDERE\w*\s*:/.test(U[i])) ?? -1 : -1;
+  // Linha que pode ser nome de pessoa (sem dígito, rótulo de campo, endereço ou ruído); devolve o nome limpo.
+  const nameAt = (j: number): string | null => {
+    const raw = lines[j].text;
+    if (INJECTION.test(U[j]) || SENDER.test(U[j]) || DEST_PLACE.test(U[j])) return null;
+    let value = noParens(j === di ? raw.replace(DEST_HEADER, '') : raw).trim();
+    // O remetente também tem razão social. Aceitar o campo só dentro da seção de destinatário.
+    if (di >= 0 && j >= di) value = value.replace(/^(?:cliente|r\.?\s*social|raz[aã]o\s+social)\s*:\s*/i, '');
+    value = value.replace(NAME_PREFIX, '');
+    const u = strip(value);
+    if (FIELD_LABEL.test(u) || DOC_NOISE.test(u) || STREET.test(u) || UNIT_WORDS.test(u) || PLACE.test(u)
+      || CEP_LINE.test(u) || CITY_UF.test(u) || /[\d:=]/.test(u) || SKIP.test(u)
+      || /\b(?:PARA|AMAZON|EXPRESS|XPRESS|CORREIOS|TRANSPORTADORA)\b/.test(u)) return null;
+    const n = cleanName(value);
+    return n.split(' ').filter(w => /\p{L}/u.test(w)).length >= 2 && n.length >= 5 ? n : null;
+  };
   for (let j = ei - 1; ei > 0 && j >= Math.max(0, ei - 2) && !recipientName; j--) {
-    const u = noParens(U[j]);
-    if (INJECTION.test(u) || FIELD_LABEL.test(U[j]) || DEST_PLACE.test(u) || SENDER.test(u) || DOC_NOISE.test(u) || DATE.test(u.trim()) || STREET.test(u)
-      || UNIT_WORDS.test(u) || CEP_LINE.test(u) || /\d/.test(u)) continue;
-    const n = cleanName(noParens(lines[j].text));
-    if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = lines[j]; structured = true; }
+    const n = nameAt(j);
+    if (n) { recipientName = n; recipientLine = lines[j]; structured = true; }
   }
   let priority = 0;
   for (const i of [...destIdx, ...before]) {
@@ -202,17 +226,15 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     if (INJECTION.test(u)) { injected = true; continue; }
     if (i < destStart && (complementText || !UNIT_WORDS.test(u))) continue;
     if (i === di) {
-      // "DESTINATÁRIO: Ana Martins" na mesma linha
-      const rest = cleanName(l.text.replace(/^.*?destinat[aá]ri[oa]\s*:?/i, ''));
-      if (rest.split(' ').length >= 2 && !recipientName) { recipientName = rest; recipientLine = l; }
+      const rest = nameAt(i);
+      if (rest && !recipientName) { recipientName = rest; recipientLine = l; }
       continue;
     }
     if (DOC_NOISE.test(u) || DATE.test(u.trim())) continue;
     const isStreet = STREET.test(u);
-    if (!recipientName && i >= destStart && !isStreet && !UNIT_WORDS.test(u) && !PLACE.test(u) && !CEP_LINE.test(u) && !FIELD_LABEL.test(u) && !DEST_PLACE.test(u)
-      && !/\d/.test(noParens(u))) {
-      const n = cleanName(noParens(l.text));
-      if (n.split(' ').length >= 2 && n.length >= 5) { recipientName = n; recipientLine = l; continue; }
+    if (!recipientName && i >= destStart) {
+      const n = nameAt(i);
+      if (n) { recipientName = n; recipientLine = l; continue; }
     }
     // Campo "Complemento:" impresso: o valor é o complemento, mesmo sem marcador ("Cond Village 4A- 23"), até "Referência:".
     const field = /^COMPL\w*\s*[:.]\s*(.+)$/.exec(u)?.[1]?.split(/\bREFER\w*/)[0].trim();
@@ -222,7 +244,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
       if (fh.hypotheses.length && !fh.alerts.some((a) => a.startsWith('Mais de um'))) { priority = 3; complementText = field; complementLine = l; continue; }
     }
     // Número corrido no endereço ("2312"): existe um complemento que não foi decifrado; o nome sozinho não basta.
-    if (i >= destStart && /^\d{3,5}$/.test(u.trim())) undecoded = true;
+    if (i >= destStart && (/^\d{3,5}$/.test(u.trim()) || UNCLEAR_BLOCK.test(u))) undecoded = true;
     // Não misturar número do logradouro, bairro ou CEP com o bloco/apartamento.
     const address = isStreet ? /^.*?\d+[A-Z]?[\s,|;-]+(.+)$/.exec(u)?.[1] : u;
     if (!address) continue;
@@ -233,6 +255,21 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     if (value && rank > priority) { priority = rank; complementText = value; complementLine = l; }
   }
   let recoveredComplement = false;
+  // Sem marcador de destinatário (etiqueta Amazon): o nome fica logo acima do logradouro que antecede o complemento.
+  // A primeira linha "com cara de nome" do topo costuma ser da transportadora ou da base de entrega.
+  if (di < 0 && !structured && complementLine) {
+    const ci = lines.indexOf(complementLine);
+    for (let k = ci; k >= Math.max(1, ci - 2); k--) {
+      if (!STREET.test(U[k])) continue;
+      const n = nameAt(k - 1);
+      if (n && lines[k - 1].score >= 0.9 && lines[k].box[1] - lines[k - 1].box[3] < 0.075) {
+        recipientName = n;
+        recipientLine = lines[k - 1];
+        structured = true;
+      }
+      break;
+    }
+  }
   const initial = recover ? unitHypotheses({ complement: complementText?.slice(0, 60) }) : null;
   if (initial && !initial.hypotheses.some(h => h.block && h.unit) && !initial.alerts.some(a => a.startsWith('Mais de um'))) {
     const recovered = recoverComplement(lines, U, destIdx);
@@ -301,7 +338,8 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     block: null, unit: null, complement: complementText?.slice(0, 60) || null,
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
-    local: { recoveredComplement, recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
+    local: { recoveredComplement, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
+      recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
       complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, undecodedAddress: undecoded, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };
 }

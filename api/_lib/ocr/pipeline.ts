@@ -84,7 +84,11 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
   const nameOnly = raw.find((r) => r.idx === -1)?.match || null;
   let d = decide(label, checked, [...alerts, ...extraAlerts], opts);
   if (!hypotheses.length && nameOnly && d.decision === 'review' && !d.match) {
-    d = { ...d, match: nameOnly };
+    // Há informação de endereço, mas não foi possível conferir os dígitos. Não induzir a escolha só pelo nome.
+    if (nameOnly.status === 'name_only' && (label.complement || label.local.undecodedAddress)) {
+      const reason = 'Endereço incompleto. Confira o bloco e o apartamento antes de escolher a unidade.';
+      d = { ...d, conflict: true, match: { status: 'ambiguous', unit_id: null }, hint: reason, reasons: [reason, ...d.reasons] };
+    } else d = { ...d, match: nameOnly };
     // Endereço não lido e nome completo de morador de UMA unidade: mesma pré-seleção do fluxo atual (Gemini), sempre
     // com conferência do porteiro e fora da confirmação coletiva.
     if (nameAloneIsEnough(label, nameOnly)) {
@@ -95,20 +99,28 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
   if (label.local.recoveredComplement) {
     // Leitura recuperada só orienta conferência e nunca entra no lote coletivo; só fica sugerida quando o nome do
     // morador confirma a mesma unidade.
-    const confirmed = d.decision === 'suggest' && d.match?.status === 'matched' && !!d.unitId;
-    d = { ...d, decision: confirmed ? 'suggest' : 'review', bulkEligible: false,
-      reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
+    // Marcador fundido ao bloco: a separação foi inferida. Não devolver um destino pré-selecionado nem candidato.
+    if (label.local.fusedMarkers) {
+      const reason = 'Bloco e apartamento sem separação. Confira os dígitos na etiqueta.';
+      d = { ...d, decision: 'review', klass: 'C', conflict: true, bulkEligible: false, unitId: null,
+        match: { status: 'ambiguous', unit_id: null }, reasons: [reason], hint: reason };
+    } else {
+      const confirmed = d.decision === 'suggest' && d.match?.status === 'matched' && !!d.unitId;
+      d = { ...d, decision: confirmed ? 'suggest' : 'review', bulkEligible: false,
+        reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
+    }
   }
   for (const h of hypotheses) {
     if (h.lowConfidence) continue;
     const pair = await checkBlockPair(deps.match, label.recipientName, h.block, h.unit);
     if (!pair) continue;
     d = { ...d, decision: 'review', klass: 'C', conflict: true, bulkEligible: false,
-      unitId: label.local.complementAltConflict ? null : pair.candidate,
+      unitId: label.local.complementAltConflict || label.local.fusedMarkers ? null : pair.candidate,
       match: { status: 'ambiguous', unit_id: null }, hint: pair.reason, reasons: ['Bloco com possível perda do dígito inicial.'] };
     return { d, hypotheses, checked, chosen: { ...h, block: null } };
   }
-  const chosen = checked.find((c) => c.match.unit_id && c.match.unit_id === d.unitId)?.hypothesis || hypotheses[0] || null;
+  const chosen = label.local.fusedMarkers && label.local.recoveredComplement ? null
+    : checked.find((c) => c.match.unit_id && c.match.unit_id === d.unitId)?.hypothesis || hypotheses[0] || null;
   return { d, hypotheses, checked, chosen };
 }
 
