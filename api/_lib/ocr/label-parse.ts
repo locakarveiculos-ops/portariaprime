@@ -32,6 +32,7 @@ export interface ParsedLabel {
     complementAltConflict: boolean; complementAlt: string | null;
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
     recoveredComplement?: boolean;
+    streetPair?: boolean;
     recoveredRecipient?: boolean;
     /** Campo abreviado de documento fiscal: hipótese interna, não é uma identificação. */
     fiscalName?: string;
@@ -450,6 +451,25 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
       alerts.push('Complemento recuperado da etiqueta. Confira bloco e apartamento.');
     }
   }
+  // Rua sem número, seguida de “250 12B 32 - Jardim Modelo”. O primeiro número é predial.
+  // Só recuperar um par isolado e íntegro entre o logradouro e o CEP; o cadastro decide se há candidato.
+  let streetPair = false;
+  if (recover && explicitDest >= 0 && !complementText && !injected && !undecoded && !read.quality?.warnings?.length) {
+    const streets = destIdx.filter(i => STREET.test(U[i]));
+    const street = streets[0];
+    const i = street + 1;
+    if (streets.length === 1 && destIdx.includes(i + 1) && !/\d/.test(U[street]) && CEP_LINE.test(U[i + 1]) &&
+        lines[street].score >= 0.9 && !lines[street].altText && !lines[i + 1].altText &&
+        !destIdx.some(k => UNIT_WORDS.test(U[k]) || SKIP.test(U[k]) || (k !== i && ADDRESS_PAIR.test(U[k]))) &&
+        !lines[i].altText && lines[i].score >= 0.95 && lines[i].box[1] - lines[street].box[3] < 0.075) {
+      const pair = /^\d{1,5}\s+(\d{1,2}[A-Z])\s+(\d{1,3})\s*[-–—]\s*(?:JARDIM|BAIRRO|VILA|CENTRO)\s+[A-Z ]+$/.exec(U[i]);
+      if (pair) {
+        streetPair = true;
+        complementText = `${pair[1]} ${pair[2]}`;
+        complementLine = lines[i];
+      }
+    }
+  }
   // Remetente: primeira linha de nome após o marcador.
   let senderName: string | null = null;
   if (si >= 0) {
@@ -508,7 +528,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     block: null, unit: null, complement: complementText?.slice(0, 60) || null,
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
-    local: { recoveredComplement, recoveredRecipient, fiscalName, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
+    local: { recoveredComplement, recoveredRecipient, fiscalName, streetPair, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
       recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
       complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, undecodedAddress: undecoded, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };

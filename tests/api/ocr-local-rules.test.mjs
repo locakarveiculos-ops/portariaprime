@@ -591,6 +591,39 @@ test('referência depois do complemento nunca vira destinatário nem confirma un
   } finally { await db.raw.close(); }
 });
 
+test('logradouro quebrado: número predial seguido de bloco e apartamento é só candidato manual', async () => {
+  const { db, A, B, u, porA, porB } = await setupRegistry();
+  try {
+    const make = (text, name = 'Pessoa Exemplo') => ['DESTINATÁRIO', name, 'Avenida Modelo', text, '12345-678 Cidade/SP'];
+    const runA = (text, name, opts) => run(deps(db, porA, A, make(text, name), opts), 'local');
+    const text = '250 12B 32 - Jardim Exemplo';
+    const r = await runA(text);
+    assert.deepEqual([r.label.block, r.label.unit, reviewCandidate(r)], ['12B', '32', u.lucas]);
+    assert.deepEqual([r.decision.decision, r.decision.bulkEligible, r.decision.unitId], ['review', false, null]);
+    const matched = await runA(text, 'Lucas Dias');
+    assert.deepEqual([matched.decision.decision, matched.decision.bulkEligible, reviewCandidate(matched)], ['review', false, u.lucas]);
+    const conflict = await runA(text, 'Pedro Alves');
+    assert.equal(reviewCandidate(conflict), null, 'nome em outra unidade');
+    assert.deepEqual([conflict.label.block, conflict.label.unit], [null, null], 'não induzir a busca pelo endereço em conflito');
+    const missing = await runA('250 11B 32 - Jardim Exemplo', 'Lucas Dias');
+    assert.deepEqual([missing.label.block, missing.label.unit, reviewCandidate(missing)], [null, null, null]);
+    const partial = await runA('250 12B 32 - Jardim Exemplo', 'Pessoa Exemplo', { scores: { 2: 0.55 } });
+    assert.equal(reviewCandidate(partial), null, 'logradouro incerto');
+    assert.equal(reviewCandidate(await runA('250 12B 23 - Jardim Exemplo')), null, 'duas orientações possíveis');
+    assert.equal(reviewCandidate(await run(deps(db, porB, B, make(text)), 'local')), null);
+    for (const bad of ['250 12B 32', '250 12B 32 - Jardim Exemplo 11A 15', 'ROTA 250 12B 32 - Jardim Exemplo', '250 12B32 - Jardim Exemplo'])
+      assert.equal(reviewCandidate(await runA(bad)), null, bad);
+    for (const opts of [{ scores: {3: 0.65} }, { alt: {3:'250 12B 23 - Jardim Exemplo'} }])
+      assert.equal(reviewCandidate(await runA(text, undefined, opts)), null);
+    const explicit = await run(deps(db, porA, A, [...make(text, 'Pedro Alves'), 'BL 1 AP 13']), 'local');
+    assert.equal(explicit.decision.unitId, u.pedro);
+    await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03')", [A]);
+    const pair = await runA('250 5A 03 - Jardim Exemplo', 'Joana Prado');
+    assert.equal(pair.decision.decision, 'review');
+    assert.equal(pair.label.block, null);
+  } finally { await db.raw.close(); }
+});
+
 test('destinatário com telefone na mesma linha: preserva apenas o nome e exige conferência', async () => {
   const { db, A, porA, u } = await setupRegistry();
   try {

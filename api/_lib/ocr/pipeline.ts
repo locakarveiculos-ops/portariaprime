@@ -111,6 +111,18 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
         reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
     }
   }
+  if (label.local.streetPair) {
+    const direct = checked.find(c => c.hypothesis === hypotheses[0]);
+    const eligible = !d.conflict && !label.local.complementAltConflict && checked.length === hypotheses.length &&
+      direct?.unitExists && direct.match.unit_id && ['unit_only', 'matched'].includes(direct.match.status) &&
+      checked.every(c => !c.unitExists || (c.hypothesis.block === direct.hypothesis.block && c.match.unit_id === direct.match.unit_id));
+    const reason = 'Bloco e apartamento sem marcadores após o número da rua. Confira a etiqueta.';
+    d = { ...d, decision: 'review', klass: 'C', bulkEligible: false, unitId: null,
+      match: eligible ? direct.match : { status: 'ambiguous', unit_id: null },
+      hint: reason, reasons: [reason, ...d.reasons] };
+    if (!eligible) return { d, hypotheses, checked, chosen: null };
+    if (direct.match.status === 'matched') d.unitId = direct.match.unit_id;
+  }
   if (label.local.recoveredRecipient && d.decision === 'suggest') {
     d = { ...d, decision: 'review', klass: 'C', bulkEligible: false,
       reasons: ['Nome recuperado da etiqueta. Confira o destinatário e a unidade.', ...d.reasons] };
