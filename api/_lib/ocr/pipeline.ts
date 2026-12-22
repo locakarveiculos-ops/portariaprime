@@ -70,7 +70,8 @@ export async function checkBlockPair(match: PipelineDeps['match'], name: string 
 
 /** Sem endereço lido: nome com 2+ palavras, leitura firme, e morador de uma única unidade com nome praticamente igual. */
 function nameAloneIsEnough(label: ParsedLabel, m: { status: string; unit_id: string | null; people?: unknown[] }) {
-  if (m.status !== 'name_only' || !m.unit_id || label.complement || label.local.undecodedAddress || label.local.qualityWarnings.length) return false;
+  if (label.local.recoveredRecipient || label.local.injectedTextIgnored || m.status !== 'name_only' || !m.unit_id
+      || label.complement || label.local.undecodedAddress || label.local.qualityWarnings.length) return false;
   const words = (label.recipientName || '').split(/\s+/).filter((w) => w.length > 2);
   if (words.length < 2 || (label.local.recipientScore ?? 0) < 0.9) return false;
   const people = ((m.people || []) as { unit_id?: string; score?: number }[]).filter((p) => Number(p.score) >= 0.75);
@@ -109,6 +110,10 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
       d = { ...d, decision: confirmed ? 'suggest' : 'review', bulkEligible: false,
         reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
     }
+  }
+  if (label.local.recoveredRecipient && d.decision === 'suggest') {
+    d = { ...d, decision: 'review', klass: 'C', bulkEligible: false,
+      reasons: ['Nome recuperado da etiqueta. Confira o destinatário e a unidade.', ...d.reasons] };
   }
   for (const h of hypotheses) {
     if (h.lowConfidence) continue;

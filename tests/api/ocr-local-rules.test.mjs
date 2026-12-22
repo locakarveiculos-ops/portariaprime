@@ -465,6 +465,116 @@ test('campo de complemento com igual entre bloco e apartamento exige confirmaç�
   } finally { await db.raw.close(); }
 });
 
+test('marketplace: sufixo numérico antes do identificador só recupera o nome para conferência', async () => {
+  const { db, A, porA } = await setupRegistry();
+  try {
+    const market = (line, end = 'Complemento: Cond Village 12B= 32') => [
+      'NF: 123456', line, 'Endereço: Avenida das Flores 200', 'CEP: 01234567', end,
+    ];
+    const raw = 'Lucas Dias Teste42 (X12345678901234)';
+    const r = await run(deps(db, porA, A, market(raw)), 'local');
+    assert.equal(r.label.recipientName, 'Lucas Dias Teste');
+    const damaged = ['NF: 123456', raw, 'Endcreço: Avenida das Flores', 'Campo 250, Jardim Exemplo',
+      'CEP: 01234567', 'Cidade de destino: Cidade Exemplo', 'Complemento: Cond Village 12B= 32'];
+    const recovered = await run(deps(db, porA, A, damaged), 'local');
+    assert.equal(recovered.label.recipientName, 'Lucas Dias Teste');
+    assert.equal(recovered.decision.decision, 'review');
+    assert.equal(recovered.decision.bulkEligible, false);
+    for (const prefix of ['Emissão:', 'Telefone:', 'Endereço do remetente:']) {
+      assert.equal(parseLocalRead(read(damaged.map(x => x.replace('Endcreço:', prefix)))).recipientName, null);
+    }
+    assert.equal(r.decision.decision, 'review');
+    assert.equal(r.decision.bulkEligible, false);
+    assert.equal((await run(deps(db, porA, A, market(raw, 'CEP: 01234567')), 'local')).decision.decision, 'review');
+    for (const bad of ['Lucas Dias Teste42', 'Lucas Dias 42 (X12345678901234)', 'Lucas Di4s Teste (X12345678901234)',
+      'Lucas Dias AP23 (X12345678901234)', 'Lucas Dias Bloco42 (X12345678901234)', 'Lucas Dias Teste42 (texto)']) {
+      assert.equal(parseLocalRead(read(market(bad))).recipientName, null, bad);
+    }
+  } finally { await db.raw.close(); }
+});
+
+test('Entregar para: reconhece o destinatário sem usar instruções nem nome do remetente', () => {
+  const parse = (...lines) => parseLocalRead(read(lines, { barcode: null }));
+  for (const title of ['ENTREGAR PARA Ana Martins', 'Entregar para: Ana Martins', 'ENTREGAR A Ana Martins']) {
+    const p = parse('REMETENTE', 'Loja Modelo', title, 'Avenida das Flores 250', 'BL 12B AP 23');
+    assert.equal(p.recipientName, 'Ana Martins');
+    assert.equal(p.complement, 'BL 12B AP 23');
+  }
+  assert.equal(parse('NÃO ENTREGAR PARA Ana Martins', 'REMETENTE', 'Loja Modelo').recipientName, null);
+  assert.equal(parse('ENTREGAR PARA O PORTEIRO', 'REMETENTE', 'Loja Modelo').recipientName, null);
+  assert.equal(parse('ENTREGAR PARA: Rua das Flores, 55').recipientName, null);
+});
+
+test('código logístico em coluna separada não invalida nome acima do endereço', () => {
+  const fixture = (code, x) => {
+    const input = read(['Ana Martins', code, 'Avenida Exemplo 250', 'BL 12B AP 23'], { barcode: null });
+    input.regions[0].box = [0.01, 0.489, 0.70, 0.510];
+    input.regions[1].box = [x, 0.493, 0.99, 0.506];
+    input.regions[2].box = [0.01, 0.506, 0.87, 0.526];
+    input.regions[3].box = [0.01, 0.53, 0.9, 0.55];
+    return parseLocalRead(input);
+  };
+  const p = fixture('ZX123456', 0.86);
+  assert.equal(p.recipientName, 'Ana Martins');
+  assert.equal(p.local.recoveredRecipient, true);
+  assert.equal(fixture('ZX123456', 0.71).recipientName, null);
+  for (const invalid of ['AP123456', 'BL123456', 'CPF 123456', '123456', 'ZX123456 CEP'])
+    assert.equal(fixture(invalid, 0.86).recipientName, null, invalid);
+});
+
+test('linhas muito próximas: não anexar o endereço ao nome quando ocupam a mesma coluna', () => {
+  const input = read(['DESTINATÁRIO', 'Ana', 'Martins', 'Alameda das Flores', 'Bloco 12B Apto 23']);
+  input.regions[1].box = [0.064, 0.466, 0.16, 0.493];
+  input.regions[2].box = [0.17, 0.467, 0.425, 0.493];
+  input.regions[3].box = [0.058, 0.481, 0.603, 0.506];
+  input.regions[4].box = [0.056, 0.51, 0.52, 0.537];
+  const p = parseLocalRead(input);
+  assert.equal(p.recipientName, 'Ana Martins');
+  assert.deepEqual(p.local.recipientBox, [0.064, 0.466, 0.425, 0.493]);
+  assert.equal(p.complement, 'Bloco 12B Apto 23');
+  input.regions.reverse();
+  assert.equal(parseLocalRead(input).recipientName, 'Ana Martins');
+});
+
+test('sem marcador: não usar cabeçalho fraco no lugar do nome imediatamente acima da rua', () => {
+  const parse = (lines, scores = { 0: 0.48 }) => parseLocalRead(read(lines, { barcode: null, scores }));
+  const address = ['Avenida Modelo, 250', 'Cidade Exemplo, SP', 'Bairro: Jardim Modelo', 'CEP: 01000-000'];
+  const p = parse(['Base de Transporte', 'Ana Martins', ...address]);
+  assert.equal(p.recipientName, 'Ana Martins');
+  assert.equal(p.local.recipientScore, 0.98);
+  assert.equal(p.local.destinationFound, false, 'a posição não é um marcador explícito');
+  assert.equal(parse(['Base de Transporte', 'REMETENTE', 'Loja Exemplo', ...address]).recipientName, null);
+  assert.equal(parse(['Base de Transporte', 'Contato: Ana Martins', ...address]).recipientName, null);
+  assert.equal(parse(['Base de Transporte', 'Ana Martins', ...address, 'Bruno Lima', ...address]).recipientName, null);
+  assert.equal(parse(['DESTINATÁRIO', 'Ana Martins', 'Outra Pessoa', ...address]).recipientName, 'Ana Martins');
+});
+
+test('bloco com letra separada antes de APT só é recuperado com contexto e confirmação', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const check = (name, text) => run(deps(db, porA, A, ['DESTINATÁRIO', name, 'End: Avenida Modelo 200', text]), 'local');
+    const positional = await run(deps(db, porA, A, ['Base de Transporte', 'Lucas Dias', 'Rua Modelo 200'], { scores: { 0: 0.48 } }), 'local');
+    assert.equal(positional.label.recipientName, 'Lucas Dias');
+    assert.equal(positional.decision.decision, 'review', 'nome recuperado pela posição não autoriza pré-seleção');
+    assert.equal(positional.decision.bulkEligible, false);
+    const intact = await run(deps(db, porA, A, ['Lucas Dias', 'Rua Modelo 200']), 'local');
+    assert.deepEqual([intact.decision.decision, intact.decision.unitId, intact.decision.bulkEligible], ['suggest', u.lucas, false],
+      'preservar o resultado anterior quando o nome original não foi substituído');
+    const r = await check('Lucas Dias', '12 B APT.32 - Jardim Exemplo');
+    assert.deepEqual([r.label.block, r.label.unit, r.decision.unitId, r.decision.bulkEligible], ['12B', '32', u.lucas, false]);
+    assert.equal(r.decision.decision, 'suggest');
+    for (const text of ['12 B APT.32 / 9 B APT.21', 'ROTA 12 B APT.32', '12 B APT.32X', '12 B APT.32 - BL 11']) {
+      assert.notEqual((await check('Lucas Dias', text)).decision.decision, 'suggest', text);
+    }
+    const wrong = await check('Ana Martins', '12 B APT.32');
+    assert.equal(wrong.decision.decision, 'review');
+    assert.equal(reviewCandidate(wrong), null);
+    const unknown = await check('Pessoa Exemplo', '12 B APT.32');
+    assert.equal(reviewCandidate(unknown), null);
+    assert.equal(unknown.decision.decision, 'review');
+  } finally { await db.raw.close(); }
+});
+
 test('complemento: B isolado exige bloco numérico com letra e marcador de apartamento', () => {
   const h = (text) => unitHypotheses({ complement: text }).hypotheses.map(x => [x.block, x.unit]);
   for (const address of ['B 12 A AP 23 - Cidade - SP', 'B 12A APTO 23', 'B 12 A APT.23'])
