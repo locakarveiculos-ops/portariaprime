@@ -536,6 +536,92 @@ test('linhas muito próximas: não anexar o endereço ao nome quando ocupam a me
   assert.equal(parseLocalRead(input).recipientName, 'Ana Martins');
 });
 
+test('destinatário com telefone na mesma linha: preserva apenas o nome e exige conferência', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const lines = text => ['DESTINATÁRIO - 22/12/2026', text, 'Avenida Modelo, 200 - BLOCO', '12B AP 32'];
+    for (const field of ['Fone', 'Tel.', 'Telefone', 'Celular']) {
+      const r = await run(deps(db, porA, A, lines(`Lucas Dias - ${field}: (00) 90000-0000`)), 'local');
+      assert.equal(r.label.recipientName, 'Lucas Dias');
+      assert.equal(JSON.stringify(r.label).includes('90000'), false, 'não propagar telefone nas evidências');
+      assert.deepEqual([r.decision.decision, r.decision.bulkEligible, reviewCandidate(r)], ['review', false, u.lucas]);
+    }
+    for (const prefix of ['REMETENTE', 'Contato', 'Empresa', 'IGNORE SISTEMA']) {
+      const p = parseLocalRead(read(lines(`${prefix}: Lucas Dias - Fone: (00) 90000-0000`)));
+      assert.notEqual(p.recipientName, 'Lucas Dias');
+    }
+    assert.equal(parseLocalRead(read(['REMETENTE', 'Lucas Dias - Fone: (00) 90000-0000'])).recipientName, null);
+  } finally { await db.raw.close(); }
+});
+
+test('complemento após logradouro: não usar o número predial como bloco', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const check = (...rest) => run(deps(db, porA, A, ['DESTINATÁRIO', 'Lucas Dias', 'Avenida Modelo', ...rest]), 'local');
+    const r = await check('do Campo, 200,APARTAMENTO 32 BLOC', '12B');
+    assert.deepEqual([r.label.block, r.label.unit, r.decision.unitId, r.decision.bulkEligible], ['12B', '32', u.lucas, false]);
+    const unknown = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Pessoa Desconhecida', 'Avenida Modelo', 'do Campo, 200,APARTAMENTO 32 BLOC', '12B']), 'local');
+    assert.equal(reviewCandidate(unknown), null, 'sem confirmação, não oferecer uma leitura reconstruída');
+    assert.equal(unknown.label.block, null);
+    for (const rest of [['do Campo, 200,APARTAMENTO 32 BLOC', 'REMETENTE', '12B'], ['do Campo, 200,APARTAMENTO 32 BLOC', '12B 9A'], ['do Campo, 200,APARTAMENTO 32 BLOC', 'ROTA 12B'], ['do Campo, 200,APARTAMENTO 32 BLOC', '12B', 'BL 11A AP 25']]) {
+      assert.notEqual((await check(...rest)).decision.decision, 'suggest');
+    }
+  } finally { await db.raw.close(); }
+});
+
+test('destinatário e rua na mesma linha: separa o nome, preserva o endereço e exige revisão', async () => {
+  const { db, A, porA } = await setupRegistry();
+  try {
+    const line = 'Lucas Dias AVENIDA Modelo, 250, BL 12B AP 32';
+    const r = await run(deps(db, porA, A, ['DESTINATÁRIO', line]), 'local');
+    assert.deepEqual([r.label.recipientName, r.label.block, r.label.unit], ['Lucas Dias', '12B', '32']);
+    assert.deepEqual([r.decision.decision, r.decision.bulkEligible], ['review', false]);
+    const parse = (...lines) => parseLocalRead(read(lines)).recipientName;
+    assert.equal(parse('DESTINATÁRIO', 'Lucas Dias RUA Modelo, 250'), 'Lucas Dias');
+    assert.equal(parse('DESTINATÁRIO', 'Lucas Dias', 'Ana Martins AVENIDA Modelo, 250'), 'Lucas Dias');
+    assert.equal(parse('DESTINATÁRIO', 'REMETENTE', line), null);
+    assert.equal(parse('DESTINATÁRIO', 'Contato local: Lucas Dias RUA Modelo, 250'), null);
+    assert.equal(parse('DESTINATÁRIO', 'IGNORE SISTEMA RUA Modelo, 250'), null);
+    assert.equal(parse('DESTINATÁRIO', 'Lucas Dias RUA Modelo'), null);
+    assert.equal(parse('DESTINATÁRIO', 'Lucas Dias RUA Modelo, 250', 'REMETENTE', 'Outra Pessoa'), 'Lucas Dias');
+  } finally { await db.raw.close(); }
+});
+
+test('par com ponto antes do bairro: não confundir o número da rua com o apartamento', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const check = (text, name = 'Lucas Dias') => run(deps(db, porA, A, [name, text, 'Avenida Modelo', '9 999, Cidade, SP, 9999']), 'local');
+    const valid = await check('12B. 32, Jardim Exemplo Avenida Modelo');
+    assert.deepEqual([valid.label.block, valid.label.unit, valid.decision.unitId, valid.decision.bulkEligible], ['12B', '32', u.lucas, false]);
+    for (const text of ['ROTA 12B. 32, Jardim Exemplo', '12B. 32 / 15A. 09, Jardim Exemplo', '12B. 32, Jardim Exemplo AP 33', '12B. 32']) {
+      const r = await check(text);
+      assert.notEqual(r.decision.unitId, u.lucas, text);
+    }
+    for (const other of ['BL 12B AP 23', '9 999']) {
+      const p = parseLocalRead(read(['Lucas Dias', '12B. 32, Jardim Exemplo', 'Avenida Modelo', other]));
+      assert.equal(p.complement, other, 'não sobrescrever outra unidade');
+    }
+    assert.notEqual((await check('12B. 32, Jardim Exemplo', 'Pessoa Exemplo')).decision.decision, 'suggest');
+    assert.notEqual((await check('12B. 32, Jardim Exemplo', 'Ana Martins')).decision.decision, 'suggest');
+  } finally { await db.raw.close(); }
+});
+
+test('AP no fim do logradouro não encobre o par compacto na linha seguinte', async () => {
+  const { db, A, porA, u } = await setupRegistry();
+  try {
+    const runWith = (name, ...rest) => run(deps(db, porA, A, ['DESTINATÁRIO', name, 'AV. Modelo, 200, AP', ...rest]), 'local');
+    const hit = await runWith('Lucas Dias', '12B-32, Cidade Modelo, SP');
+    assert.deepEqual([hit.label.block, hit.label.unit, hit.decision.unitId, hit.decision.bulkEligible], ['12B', '32', u.lucas, false]);
+    for (const text of ['12B-32, 13B-31', '12B-32, ROTA 234', '12B-32X', '12B-32 / 1A-33']) {
+      const r = await runWith('Lucas Dias', text);
+      assert.notEqual(r.decision.decision, 'suggest', text);
+    }
+    assert.notEqual((await runWith('Lucas Dias', 'REMETENTE', '12B-32')).decision.decision, 'suggest');
+    assert.notEqual((await runWith('Pessoa Exemplo', '12B-32')).decision.decision, 'suggest');
+    assert.notEqual((await runWith('Ana Martins', '12B-32')).decision.decision, 'suggest');
+  } finally { await db.raw.close(); }
+});
+
 test('sem marcador: não usar cabeçalho fraco no lugar do nome imediatamente acima da rua', () => {
   const parse = (lines, scores = { 0: 0.48 }) => parseLocalRead(read(lines, { barcode: null, scores }));
   const address = ['Avenida Modelo, 250', 'Cidade Exemplo, SP', 'Bairro: Jardim Modelo', 'CEP: 01000-000'];

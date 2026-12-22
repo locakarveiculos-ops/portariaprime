@@ -217,6 +217,9 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   const lines = toLines(read.regions || []);
   const U = lines.map((l) => unglueMarkers(fixMarkers(strip(l.text))));
   let injected = false;
+  // Em etiquetas com título explícito, o telefone pode estar na mesma região do nome.
+  // Remover antes de montar as evidências, sem tratar contatos ou remetentes como destinatários.
+  const phoneSuffix = /\s+[-–—]\s*(?:fone|tel\.?|telefone|celular)\s*:\s*\(\d{2}\)\s*\d{4,5}[- ]?\d{4}$/i;
   const all = U.join(' \n ');
 
   // Seções: destinatário vai do marcador até o remetente (ou fim); sem marcador, tudo menos o remetente.
@@ -267,7 +270,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     const u = strip(value);
     if (FIELD_LABEL.test(u) || DOC_NOISE.test(u) || STREET.test(u) || UNIT_WORDS.test(u) || PLACE.test(u)
       || CEP_LINE.test(u) || CITY_UF.test(u) || /[\d:=]/.test(u) || SKIP.test(u)
-      || /\b(?:PARA|ENTREGAR|PORTEIRO|PORTARIA|RECEPCAO|AMAZON|EXPRESS|XPRESS|CORREIOS|TRANSPORTADORA)\b/.test(u)) return null;
+      || /\b(?:RUA|AVENIDA|ALAMEDA|PARA|ENTREGAR|PORTEIRO|PORTARIA|RECEPCAO|AMAZON|EXPRESS|XPRESS|CORREIOS|TRANSPORTADORA)\b/.test(u)) return null;
     const n = cleanName(value);
     if (n.split(' ').filter(w => /\p{L}/u.test(w)).length < 2 || n.length < 5) return null;
     if (suffix) recoveredRecipient = true;
@@ -278,6 +281,8 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     if (n) { recipientName = n; recipientLine = lines[j]; structured = true; }
   }
   let priority = 0;
+  let dotted: { line: Line; text: string } | undefined;
+  let splitGroup = false;
   for (const i of [...destIdx, ...before]) {
     const l = lines[i];
     const u = U[i];
@@ -288,11 +293,59 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
       if (rest && !recipientName) { recipientName = rest; recipientLine = l; }
       continue;
     }
+    if (!recipientName && explicitDest >= 0 && i === explicitDest + 1 && l.score >= 0.9 && !l.altText && !injected && phoneSuffix.test(l.text)) {
+      const prefix = l.text.replace(phoneSuffix, '').trim();
+      const name = !prefix.includes(':') && nameAt(i, prefix);
+      if (name) {
+        recipientName = name;
+        recipientLine = { ...l, text: name };
+        recoveredRecipient = true;
+      }
+      continue;
+    }
     if (DOC_NOISE.test(u) || DATE.test(u.trim())) continue;
-    const isStreet = STREET.test(u);
+    // O OCR pode unir o nome e o logradouro numerado abaixo dele. Só separar imediatamente
+    // após o título explícito e conservar o restante da linha para a análise de endereço.
+    const joined = !recipientName && di >= 0 && i === di + 1 && l.score >= 0.9 && !l.altText && !injected
+      ? /^([\p{L}.'’-]+(?:\s+[\p{L}.'’-]+){1,6})\s+((?:AVENIDA|RUA|ALAMEDA)\s+[^\d:]+,\s*\d+\b.*)$/iu.exec(l.text.trim())
+      : null;
+    if (joined) {
+      const name = nameAt(i, joined[1]);
+      if (name) {
+        recipientName = name;
+        recipientLine = l;
+        recoveredRecipient = true;
+      }
+    }
+    const streetLine = joined ? unglueMarkers(fixMarkers(strip(joined[2]))) : u;
+    const isStreet = STREET.test(streetLine);
     if (!recipientName && i >= destStart) {
       const n = nameAt(i);
       if (n) { recipientName = n; recipientLine = l; continue; }
+    }
+    // “do Campo, 200, APARTAMENTO 32 BLOC” + “12B”: 200 pertence ao logradouro.
+    // Mesmo sem a segunda linha, não construir um bloco usando o número predial.
+    const continued = di >= 0 && i > di && STREET.test(U[i - 1]) && !UNIT_WORDS.test(U[i - 1])
+      ? /^[A-Z ]+,\s*\d{1,5},\s*(?:APARTAMENTO|APTO|APT|AP)\s+(\d{1,4})\s+(?:BLOC[O]?|BL)$/.exec(u) : null;
+    if (continued && !priority) {
+      undecoded = true;
+      const next = lines[i + 1];
+      if (recover && destIdx.includes(i + 1) && /^\d{1,2}[A-Z]$/.test(U[i + 1]) && !l.altText && !next.altText
+          && !destIdx.some(k => k !== i && (UNIT_WORDS.test(U[k]) || ADDRESS_PAIR.test(U[k])))
+          && Math.min(l.score, next.score) >= 0.9 && next.box[1] - l.box[3] < 0.075) {
+        complementText = `BL ${U[i + 1]} AP ${continued[1]}`;
+        complementLine = { ...l, score: Math.min(l.score, next.score) };
+        priority = 2;
+        splitGroup = true;
+      }
+      continue;
+    }
+    // Par pontuado entre nome e bairro. Só tentar se houver logradouro ao lado e dois campos inteiros.
+    if (recover && lines[i - 1] === recipientLine && l.score >= 0.9 && !l.altText && !SKIP.test(u) && !UNIT_WORDS.test(u)) {
+      const pair = /^(\d{1,2}[A-Z])\.\s+(\d{1,3}),\s*(?:JARDIM|BAIRRO|VILA|CENTRO)\s+[A-Z ]+$/.exec(u);
+      if (pair && (/\b(?:AVENIDA|RUA|ALAMEDA)\b/.test(u) || (destIdx.includes(i + 1) && STREET.test(U[i + 1])))) {
+        dotted = { line: l, text: `${pair[1]} ${pair[2]}` };
+      }
     }
     // Campo "Complemento:" impresso: o valor é o complemento, mesmo sem marcador ("Cond Village 4A- 23"), até "Referência:".
     const field = /^COMPL\w*\s*[:.]\s*(.+)$/.exec(u)?.[1]?.split(/\bREFER\w*/)[0].trim();
@@ -309,7 +362,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     // Número corrido no endereço ("2312"): existe um complemento que não foi decifrado; o nome sozinho não basta.
     if (i >= destStart && (/^\d{3,5}$/.test(u.trim()) || UNCLEAR_BLOCK.test(u))) undecoded = true;
     // Não misturar número do logradouro, bairro ou CEP com o bloco/apartamento.
-    const address = isStreet ? /^.*?\d+[A-Z]?[\s,|;-]+(.+)$/.exec(u)?.[1] : u;
+    const address = isStreet ? /^.*?\d+[A-Z]?[\s,|;-]+(.+)$/.exec(streetLine)?.[1] : u;
     if (!address) continue;
     const part = address.split(/[,;|]?\s*\b(?:BAIRRO|JARDIM|VILA|CENTRO|CEP|\d{5}-\d{3})\b/)[0].trim();
     const marked = UNIT_WORDS.test(part);
@@ -317,7 +370,8 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     const rank = marked ? 2 : 1;
     if (value && rank > priority) { priority = rank; complementText = value; complementLine = l; }
   }
-  let recoveredComplement = false;
+  let recoveredComplement = splitGroup;
+  if (splitGroup) alerts.push('Bloco lido na linha seguinte. Confira o apartamento.');
   // Sem marcador de destinatário (etiqueta Amazon): o nome fica logo acima do logradouro que antecede o complemento.
   // A primeira linha "com cara de nome" do topo costuma ser da transportadora ou da base de entrega.
   if (di < 0 && !structured && complementLine) {
@@ -352,6 +406,15 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
         }
       }
     }
+  }
+  // Só descartar o par numérico se for continuação do logradouro com localidade e CEP.
+  const streetTail = priority === 1 && complementLine && /^\d+\s+\d+,\s*[^\d]+,\s*\d{4,8}\s*$/.test(complementLine.text)
+    && STREET.test(U[lines.indexOf(complementLine) - 1] ?? '');
+  if (dotted && !injected && !undecoded && (!complementText || streetTail)) {
+    complementLine = dotted.line;
+    complementText = dotted.text;
+    recoveredComplement = true;
+    alerts.push('Par antes do bairro recuperado. Confira bloco e apartamento.');
   }
   const initial = recover ? unitHypotheses({ complement: complementText?.slice(0, 60) }) : null;
   if (initial && !initial.hypotheses.some(h => h.block && h.unit) && !initial.alerts.some(a => a.startsWith('Mais de um'))) {
