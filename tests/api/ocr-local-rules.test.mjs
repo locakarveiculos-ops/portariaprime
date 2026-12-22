@@ -536,6 +536,36 @@ test('linhas muito próximas: não anexar o endereço ao nome quando ocupam a me
   assert.equal(parseLocalRead(input).recipientName, 'Ana Martins');
 });
 
+test('documento fiscal: não usar título como pessoa; nome antes da rua só orienta conferência exata', async () => {
+  const { db, A, B, porA, porB, u } = await setupRegistry();
+  try {
+    await db.sql("update profiles set full_name='Joana Prado Silva' where id in (select user_id from unit_memberships where unit_id=$1)", [u.joana]);
+    await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03')", [A]);
+    const lines = (value, prefix='XYZ') => ['Registro de Transporte', 'NOTA 12345', `${prefix}: ${value}`, 'AVENIDA Modelo', '5A APTO 03 - Jardim Exemplo', '12345-678'];
+    const check = (value, prefix, opts) => run(deps(db, porA, A, lines(value, prefix), opts), 'local');
+    const good = await check('Joana Prado Silva');
+    assert.equal(good.label.recipientName, 'Joana Prado Silva');
+    assert.deepEqual([good.label.block, good.decision.decision, good.decision.bulkEligible, reviewCandidate(good)], [null, 'review', false, u.joana]);
+    assert.match(good.decision.hint, /5A e 15A/);
+    assert.equal(good.label.match.unit_id, null);
+    const withHeader = (header) => run(deps(db, porA, A, [header, ...lines('Joana Prado Silva').slice(1)]), 'local');
+    const noisy = await withHeader('Canhoto de expedição de mercadoria');
+    assert.deepEqual([noisy.label.recipientName, reviewCandidate(noisy), noisy.decision.decision], ['Joana Prado Silva', u.joana, 'review']);
+    const conflict = await withHeader('Ana Martins');
+    assert.equal(reviewCandidate(conflict), null, 'não substituir um nome que aponta para outra unidade');
+    assert.equal(conflict.label.recipientName, 'Ana Martins');
+    for (const bad of [await check('Joana Prado Souza'), await check('Joana Prado Silva', 'REM'), await check('Joana Prado Silva', 'XYZ', {scores:{2:0.6}}),
+      await run(deps(db, porB, B, lines('Joana Prado Silva')), 'local'), await check('Pessoa Sem Vínculo')]) {
+      assert.equal(reviewCandidate(bad), null);
+      assert.notEqual(bad.decision.decision, 'suggest');
+    }
+    const other = await db.createUser('teste-outra-unidade@ocr.invalid', { name: 'Joana Prado Silva' });
+    await db.sql("insert into tenant_memberships(tenant_id,user_id,role,status) values ($1,$2,'morador','active')", [A,other]);
+    await db.sql("insert into unit_memberships(tenant_id,unit_id,user_id) values ($1,$2,$3)", [A,u.bruno,other]);
+    assert.equal(reviewCandidate(await check('Joana Prado Silva')), null, 'homônimo');
+  } finally { await db.raw.close(); }
+});
+
 test('referência depois do complemento nunca vira destinatário nem confirma unidade', async () => {
   const { db, A, porA } = await setupRegistry();
   try {

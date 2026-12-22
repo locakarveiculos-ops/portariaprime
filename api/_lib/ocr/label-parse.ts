@@ -33,6 +33,8 @@ export interface ParsedLabel {
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
     recoveredComplement?: boolean;
     recoveredRecipient?: boolean;
+    /** Campo abreviado de documento fiscal: hipótese interna, não é uma identificação. */
+    fiscalName?: string;
     fusedMarkers?: boolean;
     /** Há número corrido no endereço que não virou bloco/unidade: o nome sozinho não pode sugerir a unidade. */
     undecodedAddress?: boolean;
@@ -377,6 +379,23 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
   }
   let recoveredComplement = splitGroup;
   if (splitGroup) alerts.push('Bloco lido na linha seguinte. Confira o apartamento.');
+  // Em documento fiscal sem seção explícita, não confundir o cabeçalho anterior à nota com o nome.
+  // Um campo abreviado só pode orientar revisão se estiver imediatamente antes de rua + apartamento.
+  let fiscalName: string | undefined;
+  if (di < 0 && !structured && !injected && complementLine && !read.quality?.warnings?.length) {
+    const ci = lines.indexOf(complementLine);
+    const field = lines[ci - 2];
+    const note = destIdx.find(i => i < ci - 2 && /\b(?:NOTA|NF)\s*:?\s*\d+\b/.test(U[i]));
+    if (note !== undefined && field && STREET.test(U[ci - 1]) && BEFORE_APT.test(U[ci]) &&
+        (!recipientLine || lines.indexOf(recipientLine) < note)) {
+      const parts = /^([A-Z]{3}):\s+([\p{L}’'-]+(?:\s+[\p{L}’'-]+){2,6})$/iu.exec(field.text.trim());
+      if (parts && !/^(?:REM|REF|TEL|CEP|END|CPF|DOC|OBS|FAT|COD|VEN|EMI|RUA|AVD|SAC)$/i.test(parts[1]) &&
+          field.score >= 0.95 && !field.altText && lines[ci - 1].box[1] - field.box[3] < 0.075 &&
+          complementLine.box[1] - lines[ci - 1].box[3] < 0.075) {
+        fiscalName = nameAt(ci - 2, parts[2]) ?? undefined;
+      }
+    }
+  }
   // Sem marcador de destinatário (etiqueta Amazon): o nome fica logo acima do logradouro que antecede o complemento.
   // A primeira linha "com cara de nome" do topo costuma ser da transportadora ou da base de entrega.
   if (di < 0 && !structured && complementLine) {
@@ -489,7 +508,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     block: null, unit: null, complement: complementText?.slice(0, 60) || null,
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
-    local: { recoveredComplement, recoveredRecipient, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
+    local: { recoveredComplement, recoveredRecipient, fiscalName, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
       recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
       complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, undecodedAddress: undecoded, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };

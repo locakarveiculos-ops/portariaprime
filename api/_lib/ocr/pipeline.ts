@@ -154,6 +154,33 @@ export async function runLabelPipeline(deps: PipelineDeps, input: PipelineInput)
   let label = local ? parseLocalRead(local) : emptyLabel();
   const t1 = now();
   let ev = await evaluate(deps, label, [], { localFailed: !local });
+  // Campo fiscal sem rótulo confiável: comparar o nome inteiro, sem ampliar o escopo do cadastro.
+  // Só oferecer candidato manual se o endereço lido também confirmar a mesma unidade.
+  const fiscalName = label.local.fiscalName;
+  if (fiscalName && !label.local.destinationFound && !label.local.complementAltConflict && !label.local.recoveredComplement &&
+      !label.local.fusedMarkers && !label.local.undecodedAddress && (label.local.complementScore ?? 0) >= 0.9 &&
+      now() + RETURN_MARGIN_MS < input.deadlineAt) {
+    const [h] = ev.hypotheses;
+    const match = ev.checked.find(c => c.hypothesis === h);
+    // “03” e “3” só são equivalentes se o cadastro devolver o mesmo destino para ambos.
+    if (h?.block && h.unit && h.explicit && !h.lowConfidence && match?.unitExists && match.match.unit_id &&
+        ev.checked.length === ev.hypotheses.length && ev.checked.every(c => c.match.status === 'unit_only' &&
+          !c.match.people?.length && c.match.unit_id === match.match.unit_id && c.hypothesis.transforms.every(t => t === 'zero à esquerda'))) {
+      const [row] = await deps.match(fiscalName, [{ block: h.block, unit: h.unit }]).catch(() => []);
+      const m = row?.match;
+      const people = (m?.people ?? []) as { unit_id?: string; name?: string }[];
+      const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().trim().replace(/\s+/g, ' ');
+      if (row?.idx === 0 && row.unit_exists && m?.status === 'matched' && m.unit_id && m.unit_id === match.match.unit_id &&
+          !m.alerts?.length && people.length === 1 && people[0].unit_id === m.unit_id && people[0].name && fold(people[0].name) === fold(fiscalName) &&
+          (!ev.d.conflict || (await checkBlockPair(deps.match, fiscalName, h.block, h.unit).catch(() => null))?.candidate === m.unit_id)) {
+        label.recipientName = fiscalName;
+        label.evidence = [...label.evidence.filter(e => e.field !== 'recipientName'), { field: 'recipientName', text: fiscalName }];
+        label.local.recoveredRecipient = true;
+        ev.d = { ...ev.d, decision: 'review', klass: 'C', bulkEligible: false, unitId: m.unit_id,
+          reasons: ['Nome lido em campo abreviado. Confira o destinatário e a unidade na etiqueta.', ...ev.d.reasons] };
+      }
+    }
+  }
   // Sem confirmação de nome e unidade, preserve a leitura anterior e a possibilidade de reserva.
   // Conflitos, inclusive 5/15, continuam bloqueados para conferência manual.
   if (local && label.local.recoveredComplement && !ev.d.conflict &&
