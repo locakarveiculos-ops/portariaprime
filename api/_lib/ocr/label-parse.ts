@@ -247,8 +247,13 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     const city = destIdx.find(i => i > j + 1 && i <= j + 5 && DEST_PLACE.test(U[i]));
     return city !== undefined && destIdx.some(i => i > city && i <= city + 2 && /^COMPLEMENTO\s*:/.test(U[i]));
   };
-  // Linha que pode ser nome de pessoa (sem dígito, rótulo de campo, endereço ou ruído); devolve o nome limpo.
+  // A referência pode continuar em várias linhas com um nome ou o condomínio.
+  // O limite só vale na seção atual e não interrompe a leitura do complemento.
+  const referenceField = /\b(?:refer[eê]ncia|ref\.?)\s*:/i;
+  const reference = destIdx.find(i => referenceField.test(lines[i].text) && !/^(?:REFERENCIA|REF\.?)\s*:\s*\d+$/.test(U[i]));
   const nameAt = (j: number, raw = lines[j].text): string | null => {
+    if (reference !== undefined && j > reference) return null;
+    if (j === reference) raw = raw.split(referenceField, 1)[0].trim();
     if (INJECTION.test(U[j]) || SENDER.test(U[j]) || DEST_PLACE.test(U[j])) return null;
     let value = raw;
     if (FISCAL_HEADER.test(U[j])) {

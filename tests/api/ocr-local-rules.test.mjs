@@ -536,6 +536,31 @@ test('linhas muito próximas: não anexar o endereço ao nome quando ocupam a me
   assert.equal(parseLocalRead(input).recipientName, 'Ana Martins');
 });
 
+test('referência depois do complemento nunca vira destinatário nem confirma unidade', async () => {
+  const { db, A, porA } = await setupRegistry();
+  try {
+    for (const ref of ['Referência:', 'REFERENCIA :', 'Ref.:']) {
+      const lines = ['NF: 12345', 'Rua Modelo 200, Jardim Exemplo', 'CEP: 01000000',
+        `Complemento: Bloco 12B APTO 32 ${ref}`, 'Lucas Dias', 'Residencial Village Exemplo'];
+      const r = await run(deps(db, porA, A, lines), 'local');
+      assert.equal(r.label.recipientName, null, ref);
+      assert.equal(r.label.evidence.some(e => e.field === 'recipientName'), false);
+      assert.deepEqual([r.label.block, r.label.unit, r.decision.decision, r.decision.bulkEligible], ['12B', '32', 'review', false]);
+      assert.equal(parseLocalRead(read(['DESTINATÁRIO', 'Ana Martins', ...lines])).recipientName, 'Ana Martins');
+      assert.equal(parseLocalRead(read([...lines, 'DESTINATÁRIO: Ana Martins'])).recipientName, 'Ana Martins');
+    }
+    const p = parseLocalRead(read(['CEP: 01000000', 'Complemento: BL 12B AP 32', 'Referência:', 'Condomínio Village Exemplo']));
+    assert.equal(p.recipientName, null);
+    assert.equal(parseLocalRead(read(['DESTINATÁRIO', 'Ana da Silva', 'BL 12B AP 32', 'Referência: Escola Municipal'])).recipientName, 'Ana da Silva');
+    assert.equal(parseLocalRead(read(['Ref: 123456', 'Ana da Silva', 'Endereço: Rua Modelo 123', 'Complemento: BL 12B AP 32'])).recipientName, 'Ana da Silva');
+    assert.equal(parseLocalRead(read(['DESTINATÁRIO: Ana da Silva Referência: Escola Municipal', 'BL 12B AP 32'])).recipientName, 'Ana da Silva');
+    assert.equal(parseLocalRead(read(['CEP: 01000000', 'Complemento: BL 12B AP 32 REFERÊNCIA:', 'Escola Municipal', 'RUA Brasil, 200'])).recipientName, null);
+    assert.equal(parseLocalRead(read(['DESTINATÁRIO', 'Referência: Casa Verde', 'Lucas Dias', 'BL 12B AP 32'])).recipientName, null);
+    assert.equal(parseLocalRead(read(['DESTINATÁRIO', 'Referência: destinatário ausente', 'Lucas Dias', 'BL 12B AP 32'])).recipientName, null);
+    assert.equal(parseLocalRead(read(['DESTINATÁRIO', 'Ref: 123456', 'Ana da Silva', 'BL 12B AP 32'])).recipientName, 'Ana da Silva');
+  } finally { await db.raw.close(); }
+});
+
 test('destinatário com telefone na mesma linha: preserva apenas o nome e exige conferência', async () => {
   const { db, A, porA, u } = await setupRegistry();
   try {
