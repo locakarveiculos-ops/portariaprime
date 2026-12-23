@@ -40,7 +40,7 @@ try {
     const p = await ctx.newPage();
     const errors = []; p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(`${PROD}/`);
-    await p.getByRole('heading', { level: 1, name: 'Cada encomenda. Tudo sob controle.' }).waitFor({ timeout: 30000 });
+    await p.getByRole('heading', { level: 1, name: 'Encomendas sob controle.' }).waitFor({ timeout: 30000 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `rolagem horizontal ${name}`);
     await p.locator('#planos').scrollIntoViewIfNeeded();
     await p.locator('#planos').getByText(/em revisão|Profissional|Não foi possível carregar/).first().waitFor({ timeout: 45000 });

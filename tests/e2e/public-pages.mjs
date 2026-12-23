@@ -20,7 +20,7 @@ try {
 
   step('landing: hero, seis momentos interativos, demonstração por perfil, proposta e planos');
   await page.goto(`${APP}/`);
-  await page.getByRole('heading', { level: 1, name: 'Cada encomenda. Tudo sob controle.' }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Encomendas sob controle.' }).waitFor();
   assert.equal(await robots(), null, 'landing indexável');
   const tabs = page.getByRole('tablist', { name: 'Momentos da encomenda' }).getByRole('tab');
   assert.equal(await tabs.count(), 6);

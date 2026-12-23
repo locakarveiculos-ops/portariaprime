@@ -25,7 +25,7 @@ try {
     const p = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = []; p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(`${APP}/`);
-    await p.getByRole('heading', { level: 1, name: 'Cada encomenda. Tudo sob controle.' }).waitFor();
+    await p.getByRole('heading', { level: 1, name: 'Encomendas sob controle.' }).waitFor();
     await p.getByRole('heading', { name: 'Planos' }).scrollIntoViewIfNeeded();
     await p.getByText('Profissional', { exact: true }).first().waitFor();
     assert.ok(await noHScroll(p), `rolagem horizontal em ${width}px`);

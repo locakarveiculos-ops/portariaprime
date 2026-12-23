@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BarChart3, Bell, Bot, Camera, Check, ClipboardCheck, MessagesSquare, FileCheck2, FileSignature, FileSpreadsheet, Fingerprint, History, IdCard, KeyRound, LayoutDashboard, Layers, ListChecks, MailCheck, MapPin, Menu, PackageSearch, PackageX, ScanFace, ScanLine, ShieldCheck, Smartphone, Target, Timer, UserSearch, Warehouse, X } from 'lucide-react';
-import { PortariaPrimeLogo } from '../components/Brand';
+import { BarChart3, Bell, BellRing, Bot, Building2, Camera, Check, CheckCheck, ChevronDown, ClipboardCheck, ClipboardList, MessagesSquare, FileCheck2, FileSignature, FileSpreadsheet, Fingerprint, History, IdCard, KeyRound, LayoutDashboard, Layers, ListChecks, MailCheck, MapPin, Menu, Moon, PackageCheck, PackageSearch, PackageX, PanelsTopLeft, QrCode, ScanFace, ScanLine, ScanText, ShieldCheck, Smartphone, Sun, Target, Timer, UserSearch, Warehouse, X } from 'lucide-react';
 import { ContactForm } from '../components/ContactForm';
 import { KioskPilotForm, KioskPlanNote } from '../components/KioskPilotForm';
 import { COMODATO, KIOSK } from '../lib/kiosk-offer';
@@ -15,6 +14,8 @@ import { navigate, onLink } from '../lib/router';
 import { useSession } from '../lib/session';
 import { Screen, ScreenKey, SCREENS, srcSet } from '../lib/screens';
 import { PROFILES, TUTORIALS } from '../lib/tutorials';
+import { ChatExample, demoHref, LandingBrand, NEW_TAB, plansHref, useLandingTheme, WhatsIcon, Zoom } from './landing/parts';
+import './landing/landing.css';
 
 type Cycle = 'monthly' | 'quarterly' | 'yearly';
 type Policy = Awaited<ReturnType<typeof loadQuotePolicy>>;
@@ -101,6 +102,9 @@ export default function LandingPage() {
   const [addons, setAddons] = useState<AddonService[]>([]);
   const [contact, setContact] = useState({ msg: '', key: 0 });
   const [menu, setMenu] = useState(false);
+  const [more, setMore] = useState(false);
+  const [theme, toggleTheme] = useLandingTheme();
+  const menuBtn = useRef<HTMLButtonElement>(null), moreRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState<Screen | null>(null);
   const [step, setStep] = useState(0);
   // Vídeo demonstrativo no formato da tela: vertical (9:16) no celular, horizontal (16:9) no resto.
@@ -127,12 +131,17 @@ export default function LandingPage() {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+  // O fundo provisório do carregamento (index.html) sai assim que a página está montada: não alcança as outras rotas.
+  useEffect(() => { document.getElementById('pp-landing-boot')?.remove(); }, []);
   useEffect(() => {
-    if (!zoom) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(null);
-    addEventListener('keydown', k);
-    return () => removeEventListener('keydown', k);
-  }, [zoom]);
+    if (!menu && !more) return;
+    const close = (e: KeyboardEvent | MouseEvent) => {
+      if (e instanceof KeyboardEvent) { if (e.key !== 'Escape') return; if (menu) menuBtn.current?.focus(); else moreRef.current?.querySelector('button')?.focus(); setMenu(false); setMore(false); }
+      else if (!moreRef.current?.contains(e.target as Node)) setMore(false);
+    };
+    addEventListener('keydown', close); addEventListener('mousedown', close);
+    return () => { removeEventListener('keydown', close); removeEventListener('mousedown', close); };
+  }, [menu, more]);
 
   const trial = (plan?: string) => {
     track('cta_trial_click', plan);
@@ -144,127 +153,150 @@ export default function LandingPage() {
     setContact({ msg, key: Date.now() });
     requestAnimationFrame(() => document.getElementById('contato')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
-  const nav: [string, string][] = [['#como-funciona', 'Como funciona'], ['#seguranca', 'Segurança'], ['#assistente', 'IA no WhatsApp'], ['/demonstracao', 'Ver demonstração'], ['#portaria-exclusiva', 'Portaria Exclusiva'], ['/tutoriais', 'Tutoriais'], ['/planos', 'Planos e contrato']];
-  // /demonstracao precisa de carga completa da página (o modo demonstração é decidido antes do cliente existir).
-  const navLink = ([h, l]: [string, string], extra = '') => h.startsWith('/') && h !== '/demonstracao'
-    ? <a key={h} href={h} onClick={(e) => { onLink(e); setMenu(false); }} className={extra}>{l}</a>
-    : <a key={h} href={h} onClick={() => setMenu(false)} className={extra}>{l}</a>;
+  /** Destaques e avisos da abertura levam ao passo correspondente de “Como funciona”. */
+  const goStep = (i: number) => { setStep(i); document.getElementById('como-funciona')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); };
+  const demoUrl = demoHref(), plansUrl = plansHref();
+  const nav: [string, string][] = [['#video', 'Vídeo'], ['#como-funciona', 'Como funciona'], ['#recursos', 'Recursos'], [demoUrl, 'Demonstração'], [plansUrl, 'Planos e contrato'], ['#duvidas', 'Dúvidas']];
+  const extra: [string, string][] = [['#seguranca', 'Segurança'], ['#assistente', 'IA no WhatsApp'], ['#portaria-exclusiva', 'Portaria Exclusiva'], ['/tutoriais', 'Tutoriais']];
+  // Demonstração e planos abrem em nova aba; a página inicial continua como estava. Tutoriais segue a navegação interna de sempre.
+  const navLink = ([h, l]: [string, string]) => h === demoUrl || h === plansUrl ? <a key={l} href={h} {...NEW_TAB} onClick={() => setMenu(false)}>{l}</a>
+    : <a key={l} href={h} onClick={(e) => { if (h.startsWith('/')) onLink(e); setMenu(false); setMore(false); }}>{l}</a>;
   const f = FLOW[step];
   const d = DEMO[profile];
 
   return (
-    <div className="min-h-dvh bg-bg text-text">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 bg-surface px-3 py-2 rounded-lg z-50">Pular para o conteúdo</a>
-      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <a href="/" aria-label="Portaria Prime, início"><PortariaPrimeLogo className="h-8 w-auto" /></a>
-          <nav aria-label="Seções" className="hidden lg:flex items-center gap-6 text-sm font-medium">{nav.map((n) => navLink(n, 'hover:text-secondary'))}</nav>
-          <div className="hidden lg:flex items-center gap-2">
-            {session ? <Button variant="secondary" onClick={() => navigate('/app')}>Acessar meu condomínio</Button> : <a href="/entrar" onClick={onLink} className="px-3 min-h-11 inline-flex items-center text-sm font-semibold">Entrar</a>}
-            <Button onClick={() => trial()}>Testar grátis por 1 mês</Button>
+    <div data-pp-landing data-theme={theme} className="min-h-dvh bg-bg text-text">
+      <a href="#conteudo" className="lp-skip">Pular para o conteúdo</a>
+      <header className="lp-top">
+        <div className="lp-wrap lp-bar">
+          <LandingBrand />
+          <nav aria-label="Seções" className="lp-nav">
+            {nav.map(navLink)}
+            <div ref={moreRef} className="lp-more">
+              <button type="button" aria-expanded={more} aria-controls="lp-mais" onClick={() => setMore(!more)}>Mais<ChevronDown aria-hidden /></button>
+              {more && <div id="lp-mais" className="lp-pop">{extra.map(navLink)}</div>}
+            </div>
+          </nav>
+          <div className="lp-tools">
+            <button type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'} className="lp-icon">{theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}</button>
+            {session ? <button type="button" onClick={() => navigate('/app')} className="lp-login">Acessar meu condomínio</button> : <a href="/entrar" onClick={onLink} className="lp-login">Entrar</a>}
+            <button type="button" onClick={() => trial()} className="lp-btn lp-btn-main lp-top-cta">Testar grátis<span> por 1 mês</span></button>
+            <button ref={menuBtn} type="button" className="lp-icon lp-menu" aria-label={menu ? 'Fechar menu' : 'Abrir menu'} aria-expanded={menu} aria-controls="lp-menu" onClick={() => setMenu(!menu)}>{menu ? <X aria-hidden /> : <Menu aria-hidden />}</button>
           </div>
-          <button className="lg:hidden p-2 min-h-11 min-w-11 grid place-items-center" aria-label={menu ? 'Fechar menu' : 'Abrir menu'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>
         </div>
-        {menu && <nav aria-label="Seções" className="lg:hidden border-t border-line px-4 py-3 space-y-1 bg-surface">
-          {nav.map((n) => navLink(n, 'block min-h-11 py-2'))}
-          {session ? <a href="/app" onClick={onLink} className="block min-h-11 py-2 font-semibold">Acessar meu condomínio</a> : <a href="/entrar" onClick={onLink} className="block min-h-11 py-2 font-semibold">Entrar</a>}
-          <Button className="w-full" onClick={() => trial()}>Testar grátis por 1 mês</Button>
+        {menu && <nav id="lp-menu" aria-label="Seções" className="lp-sheet">
+          <div>{nav.map(navLink)}</div>
+          <p aria-hidden>Mais no Portaria Prime</p>
+          <div>{extra.map(navLink)}</div>
+          <div className="lp-sheet-foot">
+            {session ? <a href="/app" onClick={onLink} className="lp-btn">Acessar meu condomínio</a> : <a href="/entrar" onClick={onLink} className="lp-btn">Entrar</a>}
+            <button type="button" className="lp-btn lp-btn-main" onClick={() => trial()}>Testar grátis por 1 mês</button>
+          </div>
         </nav>}
       </header>
 
       <main id="conteudo">
-        {/* Hero */}
-        <section className="bg-midnight text-porcelain">
-          <div className="max-w-6xl mx-auto px-4 py-14 lg:py-20 grid lg:grid-cols-[1fr_1.15fr] gap-10 items-center">
-            <div>
-              <h1 className="text-4xl sm:text-5xl font-semibold leading-tight">Cada encomenda. Tudo sob controle.</h1>
-              <p className="mt-3 text-xl text-champagne">Da chegada à retirada, sua portaria no controle.</p>
-              <p className="mt-4 text-lg text-porcelain/80 max-w-xl">Registre o que chegou, avise todos os moradores da unidade automaticamente e documente cada retirada com assinatura, foto e comprovante.</p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <button onClick={() => trial()} className="min-h-12 px-6 rounded-xl bg-champagne text-midnight font-semibold hover:opacity-90">Testar grátis por 1 mês</button>
-                <a href="/demonstracao" className="min-h-12 px-6 rounded-xl border border-porcelain/40 inline-flex items-center font-semibold hover:bg-white/10">Ver demonstração</a>
+        {/* Abertura */}
+        <section className="lp-hero" aria-labelledby="lp-h1">
+          <div className="lp-wrap lp-hero-grid">
+            <div className="lp-copy">
+              <p className="lp-tag"><Building2 aria-hidden />Gestão para condomínios</p>
+              <h1 id="lp-h1">Encomendas <span>sob controle.</span></h1>
+              <p>Registre pela foto da etiqueta, avise o morador pelo WhatsApp e documente a retirada com QR Code e assinatura.</p>
+              <div className="lp-actions">
+                <button type="button" onClick={() => trial()} className="lp-btn lp-btn-main">Testar grátis por 1 mês</button>
+                <a href={demoUrl} {...NEW_TAB} className="lp-btn"><PanelsTopLeft aria-hidden />Ver demonstração</a>
               </div>
-              <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-porcelain/80">
-                {['Um mês de calendário grátis, sem cartão', 'Pagamento por link, sem débito automático', 'Funciona no navegador; instale se quiser'].map((t) =>
-                  <li key={t} className="flex gap-2 items-center"><Check className="w-4 h-4 text-champagne" aria-hidden />{t}</li>)}
-              </ul>
+              <ul className="lp-trust">{['Sem cartão', 'Sem débito automático', 'Funciona no navegador; instale se quiser'].map((t) => <li key={t}><Check aria-hidden />{t}</li>)}</ul>
             </div>
-            <figure className="relative">
-              <Shot s={SCREENS.painel} onZoom={setZoom} eager />
-              <div className="hidden sm:block absolute -bottom-8 -left-6 w-[30%] min-w-36 rounded-2xl shadow-2xl ring-4 ring-midnight overflow-hidden">
-                <Shot s={SCREENS.morador} onZoom={setZoom} sizes="200px" />
-              </div>
-              <figcaption className="mt-2 sm:mt-10 text-xs text-porcelain/60">Telas reais com dados de demonstração. Toque para ampliar.</figcaption>
-            </figure>
+            <div className="lp-art">
+              <span className="lp-dots" aria-hidden />
+              {/* Só a arte do tema em uso é baixada; a proporção fica reservada. */}
+              <div className="lp-float"><img src={`/landing/encomendas-${theme === 'dark' ? 'escuro' : 'claro'}-768.webp`} srcSet={[768, 1344].map((w) => `/landing/encomendas-${theme === 'dark' ? 'escuro' : 'claro'}-${w}.webp ${w}w`).join(', ')}
+                sizes="(min-width: 1216px) 730px, (min-width: 821px) 58vw, 105vw" width={1536} height={1024} alt="" fetchPriority="high" decoding="async" draggable={false} /></div>
+              <button type="button" className="lp-toast lp-toast-a" onClick={() => goStep(1)} aria-label="Encomenda recebida. Ver o registro da portaria"><span className="lp-tile"><PackageCheck aria-hidden /></span><span><strong>Encomenda recebida</strong><small>Bloco A · Apto 101</small></span></button>
+              <button type="button" className="lp-toast lp-toast-b" onClick={() => goStep(2)} aria-label="Morador avisado. Ver o aviso"><span className="lp-tile lp-whats"><WhatsIcon /></span><span><strong>Morador avisado</strong><small>WhatsApp · Agora</small></span><CheckCheck aria-hidden /></button>
+            </div>
           </div>
         </section>
 
+        <section aria-label="Principais recursos" className="lp-wrap lp-highlights">
+          {([[ScanText, 'Leitura com IA', 'Foto da etiqueta', 0], [BellRing, 'Avisos automáticos', 'WhatsApp, app e e-mail', 2], [QrCode, 'Retirada com QR', 'Código de uso único', 3], [FileCheck2, 'Comprovante digital', 'Foto e assinatura', 5]] as [React.ElementType, string, string, number][])
+            .map(([I, t, x, i]) => <button key={t} type="button" onClick={() => goStep(i)}><I aria-hidden /><span>{t}<small>{x}</small></span></button>)}
+        </section>
+
         {/* Faixa de confiança: fatos verificáveis, sem números de clientes. */}
-        <section aria-label="Garantias da plataforma" className="border-b border-line bg-surface">
-          <ul className="max-w-6xl mx-auto px-4 py-5 grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4 text-sm">
+        <section aria-label="Garantias da plataforma" className="lp-wrap">
+          <ul className="lp-facts">
             {([
               [ShieldCheck, 'Dados isolados por condomínio', 'Cada condomínio vê só os próprios dados'],
               [FileSignature, 'Contrato assinado na Autentique', 'Assinatura eletrônica das duas partes'],
               [ScanFace, 'Portaria com identificação', 'Porteiro com rosto, senha e turno'],
               [MailCheck, 'Avisos com histórico', 'Cada envio registrado e consultável'],
             ] as [React.ElementType, string, string][]).map(([I, t, x]) => (
-              <li key={t} className="flex gap-3 items-start"><I className="w-5 h-5 mt-0.5 text-secondary shrink-0" aria-hidden /><span><strong className="block">{t}</strong><span className="text-muted">{x}</span></span></li>
+              <li key={t}><I aria-hidden /><span><strong>{t}</strong><span>{x}</span></span></li>
             ))}
           </ul>
         </section>
 
         {/* Vídeo demonstrativo: horizontal no computador, vertical no celular. Só carrega ao tocar (preload="none"). */}
-        <section id="video" className="max-w-6xl mx-auto px-4 pt-16" aria-labelledby="video-h">
-          <h2 id="video-h" className="text-3xl font-semibold">Veja o Portaria Prime em 1 minuto</h2>
-          <p className="text-muted mt-2">Da chegada da encomenda ao comprovante de retirada, com as telas reais do sistema.</p>
-          <div className="mt-6 rounded-2xl overflow-hidden border border-line bg-midnight shadow-sm mx-auto max-w-sm sm:max-w-none">
+        <section id="video" className="lp-wrap lp-video" aria-labelledby="video-h">
+          <h2 id="video-h">Veja o Portaria Prime em 1 minuto</h2>
+          <p>Da chegada da encomenda ao comprovante de retirada, com as telas reais do sistema.</p>
+          <div className="lp-video-box">
             <video key={demo} className="block w-full h-auto" controls playsInline preload="none"
               poster={`/video/demonstracao-${demo}.webp`} aria-label="Vídeo demonstrativo do Portaria Prime"
               style={{ aspectRatio: demo === '16x9' ? '16 / 9' : '9 / 16' }}>
               <source src={`/video/demonstracao-${demo}.mp4`} type="video/mp4" />
             </video>
           </div>
+          <div className="lp-links"><a href="/tutoriais" onClick={onLink}><ClipboardList aria-hidden />Tutoriais por perfil</a><a href={plansUrl} {...NEW_TAB}><FileCheck2 aria-hidden />Consultar planos vigentes</a></div>
         </section>
 
         {/* Seis momentos */}
-        <section id="como-funciona" className="max-w-6xl mx-auto px-4 py-16" aria-labelledby="como-h">
-          <h2 id="como-h" className="text-3xl font-semibold">Como funciona</h2>
-          <p className="text-muted mt-2">Seis momentos de uma encomenda. Escolha um para ver a tela e o efeito para o próximo perfil.</p>
-          <div className="mt-8 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-6 items-start">
-            <ol role="tablist" aria-label="Momentos da encomenda" className="grid gap-2">
+        <section id="como-funciona" className="lp-wrap lp-section" aria-labelledby="como-h">
+          <div className="lp-title">
+            <p className="lp-eyebrow">Da chegada à retirada, sua portaria no controle</p>
+            <h2 id="como-h">Como funciona</h2>
+            <p>Seis momentos de uma encomenda. Escolha um para ver a tela e o efeito para o próximo perfil.</p>
+          </div>
+          <div className="lp-walk">
+            <ol role="tablist" aria-label="Momentos da encomenda" className="lp-steps">
               {FLOW.map((x, i) => (
-                <li key={x.title}>
-                  <button role="tab" aria-selected={step === i} aria-controls="fluxo-painel" id={`fluxo-${i}`} onClick={() => setStep(i)}
-                    className={`w-full text-left rounded-2xl border p-4 flex gap-3 items-start min-h-11 ${step === i ? 'border-secondary bg-surface shadow-sm' : 'border-line bg-bg hover:bg-surface'}`}>
-                    <span className={`h-8 w-8 shrink-0 rounded-full grid place-items-center text-sm font-semibold ${step === i ? 'bg-secondary text-white' : 'bg-midnight text-porcelain'}`}>{i + 1}</span>
-                    <span><span className="font-semibold block">{x.title}</span><span className="text-sm text-muted">{x.text}</span></span>
+                <li key={x.title} role="presentation">
+                  <button role="tab" aria-selected={step === i} aria-controls="fluxo-painel" id={`fluxo-${i}`} onClick={() => setStep(i)}>
+                    <span className="lp-tile"><x.icon aria-hidden /></span>
+                    <span><strong><i>{i + 1}.</i> {x.title}</strong><span className="lp-step-text">{x.text}</span></span>
                   </button>
                 </li>
               ))}
             </ol>
-            <div id="fluxo-painel" role="tabpanel" aria-labelledby={`fluxo-${step}`} className="lg:sticky lg:top-24">
+            <div id="fluxo-painel" role="tabpanel" aria-labelledby={`fluxo-${step}`} className="lp-stage">
+              <p className="lp-stage-text">{f.text}</p>
               <Shot s={SCREENS[f.screen]} onZoom={setZoom} sizes="(min-width: 1024px) 640px, 100vw" />
-              <p className="mt-3 text-sm flex items-start gap-2"><f.icon className="w-4 h-4 mt-0.5 text-secondary shrink-0" aria-hidden /><span><strong>Efeito:</strong> {f.next}</span></p>
+              <p className="lp-effect"><f.icon aria-hidden /><span><strong>Efeito:</strong> {f.next}</span></p>
             </div>
           </div>
+          <p className="lp-note">Telas reais com dados de demonstração. Toque para ampliar.</p>
         </section>
 
+        <div id="recursos" className="lp-anchor">
         {/* Segurança da portaria */}
-        <section id="seguranca" className="bg-midnight text-porcelain scroll-mt-16" aria-labelledby="seg-h">
+        <section id="seguranca" className="lp-band scroll-mt-16" aria-labelledby="seg-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
-            <p className="inline-flex items-center gap-2 rounded-full border border-champagne/50 px-3 py-1 text-xs font-semibold text-champagne"><Fingerprint className="w-4 h-4" aria-hidden />Segurança da portaria</p>
+            <p className="inline-flex items-center gap-2 lp-chip"><Fingerprint className="w-4 h-4" aria-hidden />Segurança da portaria</p>
             <h2 id="seg-h" className="mt-4 text-3xl sm:text-4xl font-semibold leading-tight max-w-3xl">Saiba quem recebeu, quem entregou e quem estava no turno.</h2>
-            <p className="mt-3 text-lg text-porcelain/80 max-w-3xl">Porteiro identificado, entregador registrado e morador no controle do que é dele. Cada passo fica documentado para o síndico consultar quando precisar.</p>
+            <p className="mt-3 text-lg text-muted max-w-3xl">Porteiro identificado, entregador registrado e morador no controle do que é dele. Cada passo fica documentado para o síndico consultar quando precisar.</p>
             <ul className="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {SECURITY.map(([I, t, x]) => (
-                <li key={t} className="rounded-2xl border border-porcelain/15 bg-white/[0.04] p-5">
-                  <span className="h-10 w-10 rounded-xl bg-champagne/15 grid place-items-center"><I className="w-5 h-5 text-champagne" aria-hidden /></span>
+                <li key={t} className="rounded-2xl border border-line bg-surface p-5">
+                  <span className="h-10 w-10 rounded-xl bg-secondary/10 grid place-items-center"><I className="w-5 h-5 text-secondary" aria-hidden /></span>
                   <h3 className="mt-4 font-semibold text-lg">{t}</h3>
-                  <p className="mt-1 text-sm text-porcelain/75 leading-relaxed">{x}</p>
+                  <p className="mt-1 text-sm text-muted leading-relaxed">{x}</p>
                 </li>
               ))}
             </ul>
-            <p className="mt-6 text-xs text-porcelain/60">A verificação facial roda no navegador com câmera comum e é sempre somada à senha: não é identificação biométrica certificada. A leitura da CNH sugere os dados e a portaria confere antes de salvar.</p>
+            <p className="mt-6 text-xs text-muted">A verificação facial roda no navegador com câmera comum e é sempre somada à senha: não é identificação biométrica certificada. A leitura da CNH sugere os dados e a portaria confere antes de salvar.</p>
           </div>
         </section>
 
@@ -289,29 +321,36 @@ export default function LandingPage() {
         </section>
 
         {/* Portaria Prime IA no WhatsApp */}
-        <section id="assistente" className="bg-midnight text-porcelain scroll-mt-16" aria-labelledby="ia-h">
+        <section id="assistente" className="lp-band scroll-mt-16" aria-labelledby="ia-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
-            <p className="inline-flex items-center gap-2 rounded-full border border-champagne/50 px-3 py-1 text-xs font-semibold text-champagne"><Bot className="w-4 h-4" aria-hidden />Novidade · Portaria Prime IA</p>
+            <div className="lp-twin">
+            <div>
+            <p className="inline-flex items-center gap-2 lp-chip"><Bot className="w-4 h-4" aria-hidden />Novidade · Portaria Prime IA</p>
             <h2 id="ia-h" className="mt-4 text-3xl sm:text-4xl font-semibold leading-tight max-w-3xl">Seu assistente direto no WhatsApp.</h2>
-            <p className="mt-3 text-lg text-porcelain/80 max-w-3xl">Síndico, zelador e porteiro consultam e operam o condomínio pelo próprio WhatsApp, com botões, texto, áudio e foto. Sem abrir o sistema, e sempre com a sua confirmação antes de qualquer alteração.</p>
+            <p className="mt-3 text-lg text-muted max-w-3xl">Síndico, zelador e porteiro consultam e operam o condomínio pelo próprio WhatsApp, com botões, texto, áudio e foto. Sem abrir o sistema, e sempre com a sua confirmação antes de qualquer alteração.</p>
+            </div>
+            <ChatExample />
+            </div>
             <ol className="mt-10 grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {ASSISTANT.map(([I, t, x], i) => (
-                <li key={t} className="rounded-2xl border border-porcelain/15 bg-white/[0.04] p-5">
-                  <span className="flex items-center gap-2"><span className="h-8 w-8 rounded-full bg-champagne text-midnight grid place-items-center text-sm font-semibold">{i + 1}</span><I className="w-5 h-5 text-champagne" aria-hidden /></span>
+                <li key={t} className="rounded-2xl border border-line bg-surface p-5">
+                  <span className="flex items-center gap-2"><span className="h-8 w-8 rounded-full bg-primary text-primary-fg grid place-items-center text-sm font-semibold">{i + 1}</span><I className="w-5 h-5 text-secondary" aria-hidden /></span>
                   <h3 className="mt-4 font-semibold">{t}</h3>
-                  <p className="mt-1 text-sm text-porcelain/75 leading-relaxed">{x}</p>
+                  <p className="mt-1 text-sm text-muted leading-relaxed">{x}</p>
                 </li>
               ))}
             </ol>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <a href="/c/demonstracao/configuracoes?perfil=admin&m=assistente" className="min-h-12 px-6 rounded-xl bg-champagne text-midnight font-semibold inline-flex items-center hover:opacity-90">Testar o assistente na demonstração</a>
-              <p className="text-xs text-porcelain/60 max-w-xl">Disponível nos planos com WhatsApp. Responde só aos números autorizados pelo síndico, com as permissões de cada pessoa. A leitura de foto e áudio sugere os dados para você conferir.</p>
+              <a href="/c/demonstracao/configuracoes?perfil=admin&m=assistente" className="min-h-12 px-6 rounded-xl bg-primary text-primary-fg font-semibold inline-flex items-center hover:opacity-90">Testar o assistente na demonstração</a>
+              <p className="text-xs text-muted max-w-xl">Disponível nos planos com WhatsApp. Responde só aos números autorizados pelo síndico, com as permissões de cada pessoa. A leitura de foto e áudio sugere os dados para você conferir.</p>
             </div>
           </div>
         </section>
 
+        </div>
+
         {/* Demonstração por perfil + encomenda de ponta a ponta */}
-        <section id="demonstracao" className="bg-surface border-y border-line" aria-labelledby="demo-h">
+        <section id="demonstracao" className="lp-band" aria-labelledby="demo-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
             <h2 id="demo-h" className="text-3xl font-semibold">Demonstração por perfil</h2>
             <div role="tablist" aria-label="Perfil" className="mt-6 inline-flex rounded-xl bg-surface-2 p-1">
@@ -342,12 +381,12 @@ export default function LandingPage() {
         </section>
 
         {/* Modo Portaria Exclusiva (acesso piloto) */}
-        <section id="portaria-exclusiva" className="bg-midnight text-porcelain" aria-labelledby="kiosk-h">
+        <section id="portaria-exclusiva" className="lp-band" aria-labelledby="kiosk-h">
           <div className="max-w-6xl mx-auto px-4 py-16 grid lg:grid-cols-[1fr_1.15fr] gap-10 items-start">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full border border-champagne/50 px-3 py-1 text-xs font-semibold text-champagne"><Smartphone className="w-4 h-4" aria-hidden />{KIOSK.name} · acesso piloto</p>
+              <p className="inline-flex items-center gap-2 lp-chip"><Smartphone className="w-4 h-4" aria-hidden />{KIOSK.name} · acesso piloto</p>
               <h2 id="kiosk-h" className="mt-4 text-3xl sm:text-4xl font-semibold leading-tight">Um dispositivo dedicado à portaria. Mais foco na operação.</h2>
-              <p className="mt-3 text-lg text-porcelain/80">Organize a rotina de encomendas em um Android preparado para o Portaria Prime, com gerenciamento pelo condomínio e acesso controlado.</p>
+              <p className="mt-3 text-lg text-muted">Organize a rotina de encomendas em um Android preparado para o Portaria Prime, com gerenciamento pelo condomínio e acesso controlado.</p>
               <ul className="mt-6 grid sm:grid-cols-2 gap-3 text-sm">
                 {([
                   [Target, 'Foco da equipe', 'O aparelho abre direto na portaria do condomínio, sem outros apps no caminho.'],
@@ -355,29 +394,29 @@ export default function LandingPage() {
                   [ShieldCheck, 'Dispositivos autorizados', 'Só aparelhos vinculados pelo síndico entram; cada porteiro usa a própria conta.'],
                   [PackageSearch, 'Fluxo completo', 'Leitura de etiqueta, QR, assinatura, foto do item e comprovante dentro do terminal.'],
                   [LayoutDashboard, 'Administração centralizada', 'Situação, manutenção com prazo e retirada do gerenciamento pelo painel.'],
-                ] as [React.ElementType, string, string][]).map(([I, t, x]) => <li key={t} className="flex gap-3"><I className="w-5 h-5 mt-0.5 text-champagne shrink-0" aria-hidden /><span><strong className="block">{t}</strong><span className="text-porcelain/75">{x}</span></span></li>)}
+                ] as [React.ElementType, string, string][]).map(([I, t, x]) => <li key={t} className="flex gap-3"><I className="w-5 h-5 mt-0.5 text-secondary shrink-0" aria-hidden /><span><strong className="block">{t}</strong><span className="text-muted">{x}</span></span></li>)}
               </ul>
               <ol className="mt-8 grid sm:grid-cols-3 gap-3 text-sm" aria-label="Como ativar">
                 {['Verificar compatibilidade e preparar o equipamento', 'Vincular o aparelho ao condomínio', 'Ativar e gerenciar pelo painel'].map((t, i) =>
-                  <li key={t} className="rounded-xl border border-porcelain/20 p-3"><span className="h-7 w-7 rounded-full bg-champagne text-midnight grid place-items-center font-semibold">{i + 1}</span><span className="block mt-2">{t}</span></li>)}
+                  <li key={t} className="rounded-xl border border-line p-3"><span className="h-7 w-7 rounded-full bg-primary text-primary-fg grid place-items-center font-semibold">{i + 1}</span><span className="block mt-2">{t}</span></li>)}
               </ol>
               <div className="mt-8 flex flex-wrap gap-3">
-                <button onClick={() => trial()} className="min-h-12 px-6 rounded-xl bg-champagne text-midnight font-semibold hover:opacity-90">Começar meu mês grátis</button>
-                <a href="/tutoriais/sindico#quiosque-preparar-inscrever" onClick={onLink} className="min-h-12 px-6 rounded-xl border border-porcelain/40 inline-flex items-center font-semibold hover:bg-white/10">Ver como funciona</a>
-                <a href="#ativacao-piloto" className="min-h-12 px-6 rounded-xl border border-champagne inline-flex items-center font-semibold text-champagne hover:bg-white/10">{KIOSK.cta}</a>
+                <button onClick={() => trial()} className="min-h-12 px-6 rounded-xl bg-primary text-primary-fg font-semibold hover:opacity-90">Começar meu mês grátis</button>
+                <a href="/tutoriais/sindico#quiosque-preparar-inscrever" onClick={onLink} className="min-h-12 px-6 rounded-xl border border-line inline-flex items-center font-semibold hover:bg-surface-2">Ver como funciona</a>
+                <a href="#ativacao-piloto" className="min-h-12 px-6 rounded-xl border border-secondary inline-flex items-center font-semibold text-secondary hover:bg-surface-2">{KIOSK.cta}</a>
               </div>
-              <p className="mt-6 inline-flex rounded-xl border-2 border-champagne px-3 py-2 text-sm font-semibold">{COMODATO.badge}</p>
-              <p className="mt-3 text-sm text-porcelain/80">{KIOSK.included} {KIOSK.pilot}</p>
-              <p className="mt-2 text-sm text-porcelain/80">{COMODATO.note}</p>
-              <p className="mt-2 text-sm text-porcelain/80"><strong>{KIOSK.requirement}</strong> A configuração inicial pode exigir restauração de fábrica, conforme o dispositivo e o método. Não funciona em iPhone ou iPad.</p>
-              <p className="mt-2 text-xs text-porcelain/60">{KIOSK.pwa}</p>
+              <p className="mt-6 inline-flex rounded-xl border-2 border-secondary px-3 py-2 text-sm font-semibold">{COMODATO.badge}</p>
+              <p className="mt-3 text-sm text-muted">{KIOSK.included} {KIOSK.pilot}</p>
+              <p className="mt-2 text-sm text-muted">{COMODATO.note}</p>
+              <p className="mt-2 text-sm text-muted"><strong>{KIOSK.requirement}</strong> A configuração inicial pode exigir restauração de fábrica, conforme o dispositivo e o método. Não funciona em iPhone ou iPad.</p>
+              <p className="mt-2 text-xs text-muted">{KIOSK.pwa}</p>
             </div>
             <figure>
-              <div className="rounded-[1.75rem] bg-black/60 p-3 ring-1 ring-porcelain/20 shadow-2xl"><Shot s={SCREENS.quiosqueRecebimento} onZoom={setZoom} sizes="(min-width: 1024px) 600px, 100vw" /></div>
+              <div className="rounded-[1.75rem] bg-surface-2 p-3 ring-1 ring-line shadow-2xl"><Shot s={SCREENS.quiosqueRecebimento} onZoom={setZoom} sizes="(min-width: 1024px) 600px, 100vw" /></div>
               <div className="mt-4 grid grid-cols-2 gap-3">
-                {(['quiosqueComprovante', 'quiosqueManutencao'] as const).map((k) => <div key={k} className="rounded-2xl bg-black/60 p-2 ring-1 ring-porcelain/20"><Shot s={SCREENS[k]} onZoom={setZoom} sizes="(min-width: 1024px) 300px, 50vw" /></div>)}
+                {(['quiosqueComprovante', 'quiosqueManutencao'] as const).map((k) => <div key={k} className="rounded-2xl bg-surface-2 p-2 ring-1 ring-line"><Shot s={SCREENS[k]} onZoom={setZoom} sizes="(min-width: 1024px) 300px, 50vw" /></div>)}
               </div>
-              <figcaption className="mt-3 text-xs text-porcelain/60">Demonstração em emulador Android 14 com dados fictícios. Ainda sem homologação em aparelho físico; por isso o recurso está em acesso piloto. Toque para ampliar.</figcaption>
+              <figcaption className="mt-3 text-xs text-muted">Demonstração em emulador Android 14 com dados fictícios. Ainda sem homologação em aparelho físico; por isso o recurso está em acesso piloto. Toque para ampliar.</figcaption>
             </figure>
           </div>
         </section>
@@ -393,7 +432,7 @@ export default function LandingPage() {
         </section>
 
         {/* Benefícios verificáveis */}
-        <section className="bg-surface border-y border-line" aria-labelledby="ben-h">
+        <section className="lp-band" aria-labelledby="ben-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
             <h2 id="ben-h" className="text-3xl font-semibold">O que dá para conferir</h2>
             <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -425,7 +464,7 @@ export default function LandingPage() {
         </section>
 
         {/* Planos */}
-        <section id="planos" ref={pricingRef} className="bg-surface border-y border-line" aria-labelledby="planos-h">
+        <section id="planos" ref={pricingRef} className="lp-band" aria-labelledby="planos-h">
           <div className="max-w-6xl mx-auto px-4 py-16">
             <h2 id="planos-h" className="text-3xl font-semibold">Planos por número de unidades</h2>
             <p className="text-muted mt-2">Sistema completo em todas as faixas; você paga conforme o tamanho do condomínio. Todo condomínio novo começa com um mês de calendário grátis, sem cartão. Depois, o pagamento é por link a cada ciclo (Pix ou cartão), sem débito automático.</p>
@@ -449,6 +488,7 @@ export default function LandingPage() {
                     : <p className="text-xs text-muted">Contratação opcional no cadastro ou em Plano e assinatura.</p>} />
               </div>
             )}
+            <p className="mt-6"><a href={plansUrl} {...NEW_TAB} className="lp-btn"><FileCheck2 aria-hidden />Ver planos e contrato</a></p>
             <p className="mt-6 text-sm">Quer ver antes de contratar? <a href="/demonstracao" className="font-semibold underline">Ver demonstração</a> com dados fictícios, sem cadastro.</p>
             <p className="mt-2 text-sm"><strong>{KIOSK.name}:</strong> {KIOSK.included} Funciona no celular em comodato incluso no plano. {KIOSK.pilot} <a href="#ativacao-piloto" className="underline">{KIOSK.cta}</a>.</p>
             <p className="mt-2 text-sm"><strong>Administradoras:</strong> carteira de condomínios com acesso consolidado e vínculo aprovado por cada síndico. Valor sob proposta, conforme número de condomínios, unidades e consumo. <a href="#proposta" className="underline">Pedir proposta</a>.</p>
@@ -460,17 +500,17 @@ export default function LandingPage() {
         <section id="contrato" className="max-w-6xl mx-auto px-4 pt-16 scroll-mt-16" aria-labelledby="contrato-h">
           <div className="rounded-3xl border border-line bg-surface p-6 sm:p-10 grid lg:grid-cols-[1.2fr_1fr] gap-8 items-center">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-secondary/10 px-3 py-1 text-xs font-semibold text-secondary"><FileSignature className="w-4 h-4" aria-hidden />Contratação transparente</p>
+              <p className="inline-flex items-center gap-2 lp-chip"><FileSignature className="w-4 h-4" aria-hidden />Contratação transparente</p>
               <h2 id="contrato-h" className="mt-4 text-3xl font-semibold">Contrato oficial, preenchido para você e assinado na Autentique</h2>
               <p className="text-muted mt-3">Escolha o plano e o contrato já vem com os dados do condomínio, do síndico e do plano. As duas partes assinam eletronicamente na Autentique, e o PDF assinado fica disponível no painel.</p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <a href="/contrato" onClick={onLink} className="min-h-11 px-5 rounded-xl border border-line inline-flex items-center font-semibold hover:bg-surface-2">Ler o contrato completo</a>
-                <a href="/planos" onClick={onLink} className="min-h-11 px-5 rounded-xl bg-midnight text-porcelain inline-flex items-center font-semibold hover:opacity-90">Ver planos e contrato</a>
+                <a href="/planos" onClick={onLink} className="min-h-11 px-5 rounded-xl bg-primary text-primary-fg inline-flex items-center font-semibold hover:opacity-90">Ver planos e contrato</a>
               </div>
             </div>
             <ol className="space-y-3 text-sm">
               {['Escolha o plano e comece o mês grátis', 'O contrato é preenchido com os dados informados', 'Síndico e Portaria Prime assinam na Autentique', 'O PDF assinado fica no painel e chega por e-mail'].map((t, i) => (
-                <li key={t} className="flex gap-3 items-start rounded-xl bg-bg p-3"><span className="h-7 w-7 shrink-0 rounded-full bg-midnight text-porcelain grid place-items-center font-semibold">{i + 1}</span><span className="pt-1">{t}</span></li>
+                <li key={t} className="flex gap-3 items-start rounded-xl bg-bg p-3"><span className="h-7 w-7 shrink-0 rounded-full bg-primary text-primary-fg grid place-items-center font-semibold">{i + 1}</span><span className="pt-1">{t}</span></li>
               ))}
             </ol>
           </div>
@@ -487,7 +527,7 @@ export default function LandingPage() {
         </section>
 
         {/* Proposta competitiva */}
-        <section id="proposta" className="bg-surface border-y border-line" aria-labelledby="prop-h">
+        <section id="proposta" className="lp-band" aria-labelledby="prop-h">
           <div className="max-w-6xl mx-auto px-4 py-16 grid lg:grid-cols-[1fr_1.2fr] gap-10">
             <div>
               <h2 id="prop-h" className="text-3xl font-semibold">Receba uma proposta competitiva</h2>
@@ -505,9 +545,14 @@ export default function LandingPage() {
         </section>
 
         {/* FAQ */}
-        <section id="duvidas" className="max-w-3xl mx-auto px-4 py-16" aria-labelledby="faq-h">
-          <h2 id="faq-h" className="text-3xl font-semibold">Dúvidas frequentes</h2>
-          <div className="mt-6 space-y-2">
+        <section id="duvidas" className="lp-wrap lp-section lp-faq" aria-labelledby="faq-h">
+          <div className="lp-title">
+            <p className="lp-eyebrow">Antes de começar</p>
+            <h2 id="faq-h">Dúvidas frequentes</h2>
+            <p>Ainda tem alguma pergunta?</p>
+            <a href="#contato" className="lp-btn"><MessagesSquare aria-hidden />Falar com a equipe</a>
+          </div>
+          <div className="lp-answers">
             {[
               ['Como funciona o mês grátis?', 'O teste começa ao cadastrar o condomínio e vai até o mesmo dia do mês seguinte (ou o último dia do mês, quando esse dia não existir). Não pedimos cartão. É um teste por condomínio.'],
               ['Quanto custa?', 'O preço depende do número de unidades: do PLANO 100 (até 100 unidades, R$ 149,90/mês) ao PLANO 1000 (901 a 1.000 unidades, R$ 599,90/mês). Todas as faixas têm o sistema completo. Acima de 1.000 unidades, sob orçamento. Implantação inicial e treinamento presencial são opcionais, de R$ 250,00 cada, pagos uma única vez.'],
@@ -527,29 +572,31 @@ export default function LandingPage() {
               ['Posso exportar meus dados?', 'Relatórios exportam em CSV. Pedidos de exportação ou encerramento seguem o contrato e a política de privacidade.'],
               ['E se algo falhar?', 'Nada é considerado registrado sem confirmação do servidor. Falhas de aviso aparecem para a administração e são tentadas de novo.'],
               ['Como funciona o suporte?', 'A equipe do condomínio abre chamados com protocolo dentro do sistema e acompanha as respostas. O horário de atendimento é informado no próprio chamado.'],
-            ].map(([q, a]) => <details key={q} className="rounded-xl border border-line bg-surface p-4"><summary className="cursor-pointer font-semibold min-h-6">{q}</summary><p className="mt-3 text-sm text-muted">{a}</p></details>)}
+            ].map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
           </div>
         </section>
 
         {/* Modo Portaria Exclusiva: perguntas + solicitação piloto */}
-        <section id="ativacao-piloto" className="bg-surface border-y border-line" aria-labelledby="piloto-h">
+        <section id="ativacao-piloto" className="lp-band" aria-labelledby="piloto-h">
           <div className="max-w-6xl mx-auto px-4 py-16 grid lg:grid-cols-[1fr_1.1fr] gap-10">
             <div>
               <h2 id="piloto-h" className="text-3xl font-semibold">{KIOSK.name}: perguntas e ativação piloto</h2>
               <p className="text-muted mt-2">{KIOSK.description}</p>
               <p className="mt-3 text-sm rounded-xl border border-line bg-bg p-3"><strong>{COMODATO.badge}.</strong> {COMODATO.note}</p>
-              <div className="mt-6 space-y-2">
-                {KIOSK_FAQ.map(([q, a]) => <details key={q} className="rounded-xl border border-line bg-bg p-4"><summary className="cursor-pointer font-semibold min-h-6">{q}</summary><p className="mt-3 text-sm text-muted">{a}</p></details>)}
+              <div className="mt-6 lp-answers">
+                {KIOSK_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
               </div>
             </div>
             <Card><h3 className="font-semibold">{KIOSK.cta}</h3><p className="text-sm text-muted mt-1 mb-4">Conte qual aparelho pretende usar. A equipe confere a compatibilidade antes de liberar. Sem cobrança de ativação.</p><KioskPilotForm /></Card>
           </div>
         </section>
 
-        <section id="contato" className="bg-surface border-t border-line" aria-labelledby="cta-h">
+        <section id="contato" className="lp-band lp-last" aria-labelledby="cta-h">
           <div className="max-w-6xl mx-auto px-4 py-16 grid lg:grid-cols-2 gap-10">
             <div>
+              <p className="lp-eyebrow">Cada encomenda. Tudo sob controle.</p>
               <h2 id="cta-h" className="text-3xl font-semibold">Comece pelo mês grátis</h2>
+              <p className="text-muted mt-2">Registre o que chegou, avise todos os moradores da unidade automaticamente e documente cada retirada com assinatura, foto e comprovante.</p>
               <p className="text-muted mt-2">Cadastre o condomínio, configure a marca e registre a primeira encomenda hoje.</p>
               <Button className="mt-6" onClick={() => trial()}>Testar grátis por 1 mês</Button>
             </div>
@@ -558,33 +605,30 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="bg-midnight text-porcelain/80">
-        <div className="max-w-6xl mx-auto px-4 py-10 flex flex-wrap gap-6 justify-between items-center text-sm">
-          <PortariaPrimeLogo onDark className="h-8 w-auto" />
-          <nav aria-label="Rodapé" className="flex flex-wrap gap-4">
-            <a href="/tutoriais" onClick={onLink} className="hover:text-porcelain">Tutoriais</a>
-            <a href="/entrar" onClick={onLink} className="hover:text-porcelain">Entrar</a>
-            <a href="#contato" className="hover:text-porcelain">Contato</a>
-            <a href="/contrato" onClick={onLink} className="hover:text-porcelain">Contrato</a>
-            <a href="/termos" onClick={onLink} className="hover:text-porcelain">Termos de uso</a>
-            <a href="/privacidade" onClick={onLink} className="hover:text-porcelain">Privacidade</a>
+      <footer className="lp-foot">
+        <div className="lp-wrap">
+          <LandingBrand />
+          <nav aria-label="Rodapé">
+            <a href={demoUrl} {...NEW_TAB}>Demonstração</a>
+            <a href="/tutoriais" onClick={onLink}>Tutoriais</a>
+            <a href="#video">Vídeo</a>
+            <a href={plansUrl} {...NEW_TAB}>Planos e contrato</a>
+            <a href="/entrar" onClick={onLink}>Entrar</a>
+            <a href="#contato">Contato</a>
+            <a href="/contrato" onClick={onLink}>Contrato</a>
+            <a href="/termos" onClick={onLink}>Termos de uso</a>
+            <a href="/privacidade" onClick={onLink}>Privacidade</a>
           </nav>
-          <p className="w-full text-xs text-porcelain/50">© Portaria Prime · Pagamentos por Asaas. Dados legais da contratada constam no contrato publicado.</p>
-          <p className="w-full border-t border-porcelain/10 pt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-porcelain/60">
-            <span>Desenvolvido por <a href="https://www.codigobase.com.br/" target="_blank" rel="noopener noreferrer" className="font-semibold text-porcelain/80 hover:text-porcelain">Código Base</a></span>
-            <a href="https://wa.me/5511986262240" target="_blank" rel="noopener noreferrer" className="hover:text-porcelain">+55 11 98626-2240</a>
-            <a href="https://instagram.com/codigo.base" target="_blank" rel="noopener noreferrer" className="hover:text-porcelain">@codigo.base</a>
+          <p>© Portaria Prime · Pagamentos por Asaas. Dados legais da contratada constam no contrato publicado.</p>
+          <p className="lp-credits">
+            <span>Desenvolvido por <a href="https://www.codigobase.com.br/" target="_blank" rel="noopener noreferrer">Código Base</a></span>
+            <a href="https://wa.me/5511986262240" target="_blank" rel="noopener noreferrer">+55 11 98626-2240</a>
+            <a href="https://instagram.com/codigo.base" target="_blank" rel="noopener noreferrer">@codigo.base</a>
           </p>
         </div>
       </footer>
 
-      {zoom && (
-        <div role="dialog" aria-modal="true" aria-label={zoom.title} className="fixed inset-0 z-50 bg-black/80 p-4 flex flex-col items-center justify-center" onClick={() => setZoom(null)}>
-          <button autoFocus className="self-end text-white p-2 min-h-11 min-w-11" aria-label="Fechar"><X /></button>
-          <img src={zoom.file} alt={`${zoom.title}: ${zoom.caption}`} className="max-h-[85vh] max-w-full rounded-xl" />
-          <p className="text-white mt-3 text-sm">{zoom.title} — {zoom.caption}</p>
-        </div>
-      )}
+      {zoom && <Zoom screen={zoom} demo={zoom.file === SCREENS.painel.file} onClose={() => setZoom(null)} />}
     </div>
   );
 }

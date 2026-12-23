@@ -29,11 +29,14 @@
         var t; try { t = localStorage.getItem('portaria-prime:super-admin:theme:v1'); } catch (e) { /* sem armazenamento: escuro */ }
         var s = document.createElement('style'); s.textContent = '#root:empty{min-height:100vh;background:' + (t === 'light' ? '#F4F5FA' : '#0E1018') + '}'; document.head.appendChild(s);
       }
-      // Landing: baixa a imagem principal em paralelo ao JavaScript (LCP).
+      // Landing: fundo do tema escolhido enquanto o JavaScript carrega e imagem principal em paralelo (LCP).
       if (location.pathname === '/') {
-        var l = document.createElement('link'); l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
-        l.setAttribute('imagesrcset', '/screens/painel-desktop-720.webp 720w, /screens/painel-desktop.webp 1440w');
-        l.setAttribute('imagesizes', '(min-width: 1024px) 560px, 100vw'); document.head.appendChild(l);
+        var c; try { c = localStorage.getItem('pp.landing.theme') === 'light'; } catch (e) { /* sem armazenamento: escuro */ }
+        var b = document.createElement('style'); b.id = 'pp-landing-boot';
+        b.textContent = '#root:empty,#root>[role="status"]:only-child{box-sizing:border-box;min-height:100vh;background:' + (c ? '#FFFFFF' : '#080F19') + ';color:' + (c ? '#445B71' : '#B7C6D8') + '}'; document.head.appendChild(b);
+        var l = document.createElement('link'), n = '/landing/encomendas-' + (c ? 'claro' : 'escuro') + '-'; l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
+        l.setAttribute('imagesrcset', n + '768.webp 768w, ' + n + '1344.webp 1344w');
+        l.setAttribute('imagesizes', '(min-width: 1216px) 730px, (min-width: 821px) 58vw, 105vw'); document.head.appendChild(l);
       }
     </script>
   </head>
