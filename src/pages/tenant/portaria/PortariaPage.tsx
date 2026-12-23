@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft, FileText, MoreVertical, PackageCheck, PackagePlus, Tablet, Undo2 } from 'lucide-react';
+import { ArrowRightLeft, CalendarDays, FileText, MapPin, MoreVertical, PackageCheck, PackagePlus, Search, Tablet, Undo2 } from 'lucide-react';
 import { navigate, query } from '../../../lib/router';
 import { useRealtime, useTenant } from '../../../lib/tenant';
 import { rpc } from '../../../lib/api';
@@ -7,6 +7,7 @@ import { dateTime, STATUS_LABEL, unitName } from '../../../lib/format';
 import { listPackages, loadStorage, loadUnits, PackageRow, StorageLoc, UnitRow } from '../../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
 import { PageTitle } from '../atlantico/context';
+import { PrimeHero, usePrime } from '../../prime/context';
 import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
 import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
@@ -21,6 +22,7 @@ import { ReceiptModal } from '../Receipt';
  */
 export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const t = useTenant();
+  const prime = usePrime();
   const [view, setView] = useState<'aguardando' | 'historico'>('aguardando');
   const [units, setUnits] = useState<UnitRow[] | null>(null);
   const [storage, setStorage] = useState<StorageLoc[]>([]);
@@ -68,15 +70,39 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const noUnits = units?.length === 0;
   const big = `${totem ? 'min-h-24 text-xl' : 'min-h-16 text-base'} rounded-2xl font-semibold flex items-center justify-center gap-2`;
 
+  const problems = <>
+    {error && <Alert tone="danger">{error}</Alert>}
+    {noUnits && <Alert tone="warning">Nenhuma unidade cadastrada ainda. O administrador cadastra em “Unidades e moradores”.</Alert>}
+  </>;
+  const searchBox = <Input aria-label="Buscar por unidade, rastreio ou nome" placeholder="Buscar por unidade, rastreio ou nome" value={search} onChange={(e) => setSearch(e.target.value)} />;
+  const rowActions = (p: PackageRow) => <>
+    {flags[p.id]?.rejected_at ? <Button variant="danger" onClick={() => setRejected(p)}><Undo2 className="w-4 h-4" /> Resolver recusa</Button>
+      : <Button variant="secondary" className={prime ? 'pr-soft' : ''} onClick={() => setPickup({ pkg: p })}>Entregar</Button>}
+    <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unitName(p.unit_block, p.unit_label, t.unitLabels)}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" /></Button>
+  </>;
+
   return (
-    <div className="space-y-4">
+    <div className={prime ? 'pr-stack' : 'space-y-4'}>
+      {prime ? <>
+        {problems}
+        <PrimeHero eyebrow={<><CalendarDays aria-hidden /><span>{new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: t.tenant.timezone })}</span></>}
+          heading={<h1>{totem ? 'Totem da portaria' : 'Encomendas'}</h1>} data-totem={totem || undefined}>
+          <div className="pr-hero-main" data-tour="portaria-abas">
+            <button type="button" disabled={!units || noUnits} onClick={() => setReceive(true)} aria-label="Receber encomenda" className="pr-cta"><PackagePlus aria-hidden /><span>Receber<span className="pr-wide"> encomenda</span></span></button>
+            <button type="button" onClick={() => setPickup({})} aria-label="Entregar ao morador"><PackageCheck aria-hidden /><span>Entregar<span className="pr-wider"> ao morador</span></span></button>
+            <button type="button" disabled={!units || noUnits} onClick={() => setBatch(true)} aria-label="Receber várias de uma vez (fotos)"><BatchIcon aria-hidden /><span className="pr-narrow">Em lote</span><span className="pr-wider">Receber várias de uma vez (fotos)</span></button>
+          </div>
+          {totem ? <button type="button" className="pr-hero-link" onClick={() => navigate(`/c/${t.tenant.slug}/portaria`)}>Voltar às encomendas</button>
+            : <button type="button" className="pr-hero-link" onClick={() => navigate(`/c/${t.tenant.slug}/totem-equipe`)}><Tablet aria-hidden /> Abrir totem</button>}
+        </PrimeHero>
+        {prime.invites}
+      </> : <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>{totem ? 'Totem da portaria' : 'Encomendas'}</PageTitle>
         {totem ? <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/portaria`)}>Voltar às encomendas</Button>
           : <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/totem-equipe`)}><Tablet className="w-4 h-4" /> Abrir totem</Button>}
       </div>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {noUnits && <Alert tone="warning">Nenhuma unidade cadastrada ainda. O administrador cadastra em “Unidades e moradores”.</Alert>}
+      {problems}
       <div className="grid grid-cols-2 gap-3" data-tour="portaria-abas">
         <button type="button" disabled={!units || noUnits} onClick={() => setReceive(true)} className={`${big} bg-primary text-primary-fg disabled:opacity-50`}>
           <PackagePlus className="w-6 h-6 shrink-0" aria-hidden /> Receber encomenda
@@ -89,6 +115,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
           <BatchIcon className="w-5 h-5 shrink-0" aria-hidden /> Receber várias de uma vez (fotos)
         </button>
       </div>
+      </>}
 
       <RecentBatches key={String(batch || batchOpen)} onOpen={setBatchOpen} />
 
@@ -104,7 +131,36 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </Card>
       )}
 
-      {!totem && (
+      {prime && (
+        <section className="pr-panel" aria-label={totem ? 'Aguardando retirada' : 'Listas de encomendas'} data-tour={view === 'aguardando' ? 'aguardando-lista' : undefined}>
+          <div className="pr-panel-head">
+            {totem ? <p className="pr-panel-title">Aguardando retirada ({waiting.length})</p> : (
+              <div role="tablist" aria-label="Listas de encomendas" className="pr-panel-tabs">
+                <button type="button" role="tab" aria-selected={view === 'aguardando'} onClick={() => setView('aguardando')}>Aguardando retirada <span className="pr-count" data-loading={!pending || undefined}><i>(</i>{waiting.length}<i>)</i></span></button>
+                <button type="button" role="tab" aria-selected={view === 'historico'} onClick={() => setView('historico')} data-tour="historico-busca">Histórico</button>
+              </div>
+            )}
+            {view === 'aguardando' && <div className="pr-search"><Search aria-hidden />{searchBox}</div>}
+          </div>
+          {view === 'historico' ? <HistorySearch onReceipt={setReceipt} version={historyVersion} />
+            : !pending ? <Spinner /> : filtered.length === 0 ? <Empty title="Nada aguardando retirada" /> : <>
+              <div className="pr-columns" aria-hidden><span>Encomenda</span><span>Destinatário</span><span>Recebida em</span><span>Local</span><span>Ações</span></div>
+              <ul className="pr-rows">
+                {filtered.map((p) => { const f = flags[p.id], [day, time] = dateTime(p.received_at, t.tenant.timezone).split(', '); return (
+                  <li key={p.id} data-rejected={!!f?.rejected_at || undefined}>
+                    <CarrierLogo name={p.carrier} />
+                    <div className="pr-parcel"><p>{p.carrier}</p><p>{p.tracking_code || 'sem rastreio'}</p></div>
+                    <div className="pr-to"><p>{unitName(p.unit_block, p.unit_label, t.unitLabels)}{f?.unidentified_reason && <> <Badge tone="warning">Morador não identificado</Badge></>}</p>{p.recipient_name && <p>{p.recipient_name}</p>}</div>
+                    <div className="pr-meta"><p className="pr-when"><span>{day}</span>{time && <><i>, </i><span>{time}</span></>}</p>{p.storage_code ? <p className="pr-where"><span><MapPin aria-hidden />{p.storage_code}</span></p> : <p className="pr-none" aria-hidden>—</p>}</div>
+                    {f?.rejected_at && <p className="pr-refused">🚫 Recusada pelo morador: {REJECTION_TEXT[f.rejection_reason || 'other']}{f.rejection_note ? ` — ${f.rejection_note}` : ''}.</p>}
+                    <div className="pr-do">{rowActions(p)}</div>
+                  </li>
+                ); })}
+              </ul>
+            </>}
+        </section>
+      )}
+      {!prime && !totem && (
         <div className="flex gap-1 border-b border-line" role="tablist" aria-label="Listas de encomendas">
           {([['aguardando', `Aguardando retirada (${waiting.length})`], ['historico', 'Histórico']] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} data-tour={id === 'historico' ? 'historico-busca' : undefined}
@@ -113,10 +169,10 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </div>
       )}
 
-      {view === 'aguardando' && (
+      {!prime && view === 'aguardando' && (
         <Card className="space-y-3" data-tour="aguardando-lista">
           {totem && <p className="font-semibold">Aguardando retirada ({waiting.length})</p>}
-          <Input aria-label="Buscar por unidade, rastreio ou nome" placeholder="Buscar por unidade, rastreio ou nome" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {searchBox}
           {!pending ? <Spinner /> : filtered.length === 0 ? <Empty title="Nada aguardando retirada" /> : (
             <ul className="divide-y divide-line">
               {filtered.map((p) => { const f = flags[p.id]; return (
@@ -128,9 +184,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
                     <p className="text-xs text-muted break-words">{[p.recipient_name, p.tracking_code || 'sem rastreio', dateTime(p.received_at, t.tenant.timezone), p.storage_code].filter(Boolean).join(' · ')}</p>
                   </div></div>
                   <div className="flex shrink-0 gap-1">
-                    {f?.rejected_at ? <Button variant="danger" onClick={() => setRejected(p)}><Undo2 className="w-4 h-4" /> Resolver recusa</Button>
-                      : <Button variant="secondary" onClick={() => setPickup({ pkg: p })}>Entregar</Button>}
-                    <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unitName(p.unit_block, p.unit_label, t.unitLabels)}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" /></Button>
+                    {rowActions(p)}
                   </div>
                 </li>
               ); })}
@@ -139,7 +193,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </Card>
       )}
       {view === 'aguardando' && <KeywordsCard />}
-      {view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={!totem && t.link.role === 'admin' ? setTracking : undefined} />}
+      {!prime && view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={!totem && t.link.role === 'admin' ? setTracking : undefined} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
       {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}

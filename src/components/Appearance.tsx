@@ -7,6 +7,7 @@ import { getAppearance, PALETTES, setAppearance, subscribeAppearance, type ModeP
 import { Modal } from './ui';
 import { usePortalHost } from './portal-host';
 import { SindicoThemePicker } from '../pages/tenant/atlantico/context';
+import { useDarkTheme, usePrime } from '../pages/prime/context';
 
 export const useAppearance = () => useSyncExternalStore(subscribeAppearance, getAppearance, getAppearance);
 
@@ -66,9 +67,12 @@ export function AppearancePanel() {
 export function AppearanceButton({ className = '' }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const host = usePortalHost();
+  const dark = useDarkTheme();
+  // Portaria e morador: o botão mostra o tema em vigor (sol/lua); as opções abertas são as mesmas.
+  const Icon = usePrime() ? (dark ? Moon : Sun) : Palette;
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label="Aparência: tema e cores" title="Aparência"
-      className={`min-h-11 min-w-11 grid place-items-center rounded-xl text-muted hover:text-text hover:bg-surface-2 ${className}`}><Palette className="w-5 h-5" aria-hidden /></button>
+      className={`min-h-11 min-w-11 grid place-items-center rounded-xl text-muted hover:text-text hover:bg-surface-2 ${className}`}><Icon className="w-5 h-5" aria-hidden /></button>
     {/* Portal: o botão fica em cabeçalhos fixos (camada própria); o pop-up precisa ficar acima de tudo. */}
     {open && createPortal(<Modal title="Aparência" onClose={() => setOpen(false)}><AppearancePanel /></Modal>, host)}
   </>;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronRight, Clock, Download, FileText, PackageX, QrCode, RefreshCw, WifiOff } from 'lucide-react';
+import { Ban, CheckCircle2, ChevronRight, Clock, Download, FileText, KeyRound, PackageX, QrCode, RefreshCw, WifiOff } from 'lucide-react';
 import { api, rpc } from '../../lib/api';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { onLink } from '../../lib/router';
@@ -46,7 +46,7 @@ export function RejectButton({ p, onDone }: { p: ResidentPackage; onDone: () => 
   };
   return (
     <>
-      <Button variant="ghost" className="w-full sm:w-auto whitespace-nowrap text-danger" onClick={() => setOpen(true)}>🚫 Recusar encomenda</Button>
+      <Button variant="ghost" className="pr-reject whitespace-nowrap text-danger" onClick={() => setOpen(true)}><Ban className="w-4 h-4" aria-hidden /><span className="pr-emoji">🚫 </span>Recusar encomenda</Button>
       {open && (
         <Modal title="Recusar encomenda" onClose={() => setOpen(false)}>
           <div className="space-y-4">
@@ -103,14 +103,15 @@ export function KeywordCard({ units, unit }: { units: { id: string; block: strin
   const set = (k: keyof Keyword) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setEdit({ ...edit!, [k]: e.target.value });
   const inp = 'w-full rounded-xl border border-line bg-surface px-3 min-h-11';
   return (
-    <section className="space-y-2 rounded-2xl border border-line bg-surface p-4" aria-label="Palavra-chave de entrega">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">🔑 Palavra-chave de entrega</h2>
-        <Button variant="secondary" onClick={() => { setErr(null); setEdit({ unit_id: unit || units[0].id }); }}>🔑 Informar palavra-chave de entrega</Button>
+    <section className="pr-quick pr-keyword" data-rows={!!rows?.length || undefined} aria-label="Palavra-chave de entrega">
+      <span className="pr-tile" data-tone="violet"><KeyRound aria-hidden /></span>
+      <div className="pr-quick-text">
+        <h2><span className="pr-emoji">🔑 </span>Palavra-chave de entrega</h2>
+        <p className="text-xs text-muted">Para entregas que pedem código (iFood, mercado, farmácia). Só você e a portaria veem.</p>
+        <button type="button" className="pr-quick-action" onClick={() => { setErr(null); setEdit({ unit_id: unit || units[0].id }); }}><span className="pr-emoji">🔑 </span>Informar palavra-chave de entrega</button>
       </div>
-      <p className="text-xs text-muted">Para entregas que pedem código (iFood, mercado, farmácia). Só você e a portaria veem.</p>
       {rows && rows.length > 0 && (
-        <ul className="divide-y divide-line">
+        <ul className="pr-keyword-list divide-y divide-line">
           {rows.map((k) => (
             <li key={k.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="min-w-0"><strong className="text-base">{k.keyword}</strong>{k.carrier ? ` · ${k.carrier}` : ''}{units.length > 1 ? ` · ${unitName(k.unit_block, k.unit_label, t.unitLabels)}` : ''}
@@ -169,25 +170,26 @@ export function WaitingCard({ p, multiUnit, onQr, onChange }: { p: ResidentPacka
   const t = useTenant();
   const href = `/c/${t.tenant.slug}/encomenda?p=${p.id}`;
   return (
-    <li className={`rounded-2xl border bg-surface p-4 space-y-3 ${p.rejected_at ? 'border-danger' : 'border-line'}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex items-center gap-3"><CarrierLogo name={p.carrier} size="lg" /><div className="min-w-0">
-          <p className="font-semibold">{p.carrier} <span className="text-muted font-normal">#{p.ref}</span></p>
+    <li className="pr-card" data-rejected={!!p.rejected_at || undefined}>
+      <div className="pr-card-head">
+        <CarrierLogo name={p.carrier} size="lg" />
+        <div className="pr-card-title">
+          <p>{p.carrier} <span className="text-muted font-normal">#{p.ref}</span></p>
           {p.tracking_code && <p className="text-xs text-muted break-all">Rastreio {p.tracking_code}</p>}
-        </div></div>
+        </div>
         <StatusBadge status={p.status} />
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-muted">Chegou em</dt><dd>{dateTime(p.received_at, t.tenant.timezone)}</dd>
-        {p.recipient_name && <><dt className="text-muted">Para</dt><dd className="break-words">{p.recipient_name}</dd></>}
-        {multiUnit && <><dt className="text-muted">Unidade</dt><dd>{unitName(p.unit_block, p.unit_label, t.unitLabels)}</dd></>}
-        {p.concierge_name && <><dt className="text-muted">Retirar em</dt><dd>{p.concierge_name}</dd></>}
+      <dl className="pr-facts">
+        <div><dt>Chegou em</dt><dd>{dateTime(p.received_at, t.tenant.timezone)}</dd></div>
+        {p.recipient_name && <div><dt>Para</dt><dd>{p.recipient_name}</dd></div>}
+        {multiUnit && <div><dt>Unidade</dt><dd>{unitName(p.unit_block, p.unit_label, t.unitLabels)}</dd></div>}
+        {p.concierge_name && <div><dt>Retirar em</dt><dd>{p.concierge_name}</dd></div>}
       </dl>
       <RejectedNote p={p} />
-      <div className="flex flex-col sm:flex-row gap-2">
-        {!p.rejected_at && <Button onClick={onQr} className="w-full sm:w-auto whitespace-nowrap" data-tour="morador-qr"><QrCode className="w-4 h-4" aria-hidden /> Mostrar QR de retirada</Button>}
+      <div className="pr-card-actions">
+        {!p.rejected_at && <Button onClick={onQr} className="pr-qr whitespace-nowrap" data-tour="morador-qr"><QrCode className="w-4 h-4" aria-hidden /> Mostrar QR de retirada</Button>}
         <RejectButton p={p} onDone={() => onChange?.()} />
-        <a href={href} onClick={onLink} className="inline-flex items-center justify-center gap-1 rounded-xl px-4 min-h-11 text-sm font-semibold hover:bg-surface-2">Ver detalhes <ChevronRight className="w-4 h-4" aria-hidden /></a>
+        <a href={href} onClick={onLink} className="pr-details">Ver detalhes <ChevronRight className="w-4 h-4" aria-hidden /></a>
       </div>
     </li>
   );
@@ -198,7 +200,7 @@ export function HistoryItem({ p }: { p: ResidentPackage }) {
   const t = useTenant();
   return (
     <li>
-      <a href={`/c/${t.tenant.slug}/encomenda?p=${p.id}`} onClick={onLink} className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 hover:bg-surface-2">
+      <a href={`/c/${t.tenant.slug}/encomenda?p=${p.id}`} onClick={onLink} className="pr-past">
         <CarrierLogo name={p.carrier} />
         <span className="min-w-0 flex-1 space-y-1">
           <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">{p.carrier} <span className="text-muted font-normal">#{p.ref}</span></span><StatusBadge status={p.status} /></span>

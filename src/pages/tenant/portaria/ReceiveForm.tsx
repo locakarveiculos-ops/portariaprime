@@ -13,6 +13,7 @@ import { canonical, recall, remember, suggestions } from '../../../lib/recent';
 import { Alert, Badge, Button, Chips, Field, Input, Modal, Select, toast } from '../../../components/ui';
 import { GalleryPhoto, PhotoGallery, preparePhoto, uploadGallery } from '../../../components/PhotoGallery';
 import { DemoLabelSample } from '../../../demo/samples';
+import { PrimeSteps } from '../../prime/context';
 import { CourierPicker } from './CourierPicker';
 import { CarrierChoice, CarrierLogo } from '../../../components/CarrierLogo';
 
@@ -274,6 +275,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
   return (
     <>
     <Modal title={preregistered ? 'Conferir pré-registro' : 'Receber encomenda'} step={stepText} onClose={onClose} footer={footer}>
+      <PrimeSteps at={Math.min(step, total)} of={total} />
       {step === 1 && (
         <div className="space-y-4">
           <CourierPicker value={courier} onChange={setCourier} courierId={courierId} onSelect={setCourierId} carrier={carrier} onCarrier={setCarrier} ocrEnabled={ocrEnabled}

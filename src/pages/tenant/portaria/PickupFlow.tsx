@@ -8,6 +8,7 @@ import { dateTime, unitName } from '../../../lib/format';
 import { locationName, matchUnits, type PackageRow } from '../../../lib/packages';
 import { setCaptureBusy } from '../../../lib/capture';
 import { Alert, Button, Field, Input, Modal, Select } from '../../../components/ui';
+import { PrimeSteps } from '../../prime/context';
 import { QrCodeScanner } from '../../../components/QrCodeScanner';
 import { SignaturePad } from '../../../components/SignaturePad';
 import { CameraCapture } from '../../../components/CameraCapture';
@@ -256,6 +257,7 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
 
   return (
     <Modal title="Entregar encomenda" step={stepText} onClose={onClose} wide footer={footer}>
+      <PrimeSteps at={Math.min(step, 3)} of={3} />
       {step === 1 && (
         <div className="space-y-4">
           {!unitId ? (

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BellRing, ChevronRight, Contact, Filter, Inbox, Search, X } from 'lucide-react';
+import { Bell, BellRing, ChevronRight, Filter, Inbox, MapPin, Search, UserRoundPlus, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate, onLink, query } from '../../lib/router';
@@ -10,6 +10,7 @@ import { Notif, useNotifications } from '../../components/NotificationBell';
 import { useResident } from './ResidentShell';
 import { InstallApp } from '../../components/InstallApp';
 import { ExceptionNote, HistoryItem, KeywordCard, pkgTitle, QrSheet, ReceiptActions, RejectButton, RejectedNote, ResidentPackage, StatusBadge, WAITING, WaitingCard } from './parts';
+import { PrimeHero } from '../prime/context';
 import { AnnouncementImage } from '../../components/AnnouncementImage';
 import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
 
@@ -31,7 +32,7 @@ function InstallNudge({ tenantId, name }: { tenantId: string; name: string }) {
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(key) === '1'; } catch { return false; } });
   if (hidden) return null;
   return (
-    <div className="space-y-1">
+    <div className="pr-install">
       <InstallApp compact title="Acompanhe pelo app" intro={<>Instale o aplicativo do {name}: abre direto da tela inicial e avisa quando chegar encomenda.</>} />
       <button type="button" className="text-xs text-muted underline min-h-9 px-1" onClick={() => { setHidden(true); try { localStorage.setItem(key, '1'); } catch { /* ok */ } }}>Agora não</button>
     </div>
@@ -57,26 +58,24 @@ export function InicioPage() {
   const n = d.waiting.length;
   const notified = d.channels.push_devices > 0 || d.channels.whatsapp || d.channels.email;
   const nm = firstName(r.name);
+  const places = [...new Set(d.waiting.map((p) => p.concierge_name).filter(Boolean))].join(' · ');
   return (
-    <div className="space-y-5">
-      <section className="pp-hero rounded-3xl p-5 sm:p-6 shadow-card" aria-labelledby="inicio-h">
-        <p className="text-sm opacity-85">{greeting(t.tenant.timezone)}{nm ? `, ${nm}` : ''}</p>
-        <div className="mt-1 flex items-end justify-between gap-4">
-          <h1 id="inicio-h" className="text-2xl font-semibold tracking-tight" data-tour="morador-aguardando">
-            {n === 0 ? 'Nenhuma encomenda aguardando retirada' : n === 1 ? 'Você tem 1 encomenda para retirar' : `Você tem ${n} encomendas para retirar`}
-          </h1>
-          {n > 0 && <span aria-hidden className="shrink-0 grid place-items-center h-14 w-14 rounded-2xl bg-current/10 ring-1 ring-current/25 text-2xl font-bold">{n}</span>}
-        </div>
-      </section>
+    <div className="pr-home">
+      <PrimeHero aria-labelledby="inicio-h"
+        eyebrow={<span>{greeting(t.tenant.timezone)}{nm ? `, ${nm}` : ''}</span>}
+        heading={<h1 id="inicio-h" data-tour="morador-aguardando">{n === 0 ? 'Nenhuma encomenda aguardando retirada' : <>Você tem <em>{n === 1 ? '1 encomenda' : `${n} encomendas`}</em> para retirar</>}</h1>}
+        detail={places && <><MapPin aria-hidden /><span>{places}</span></>} />
       {error && <Alert tone="warning">Não foi possível atualizar agora. Mostrando a última consulta.</Alert>}
 
+      <section className="pr-section" aria-labelledby="minhas-h">
+      <h2 id="minhas-h">Minhas encomendas</h2>
       {n > 0 ? (
-        <ul className="space-y-3" aria-label="Encomendas para retirar">
+        <ul className="pr-cards" aria-label="Encomendas para retirar">
           {d.waiting.map((p) => <WaitingCard key={p.id} p={p} multiUnit={r.units.length > 1 && !r.unit} onQr={() => setQr(p)} onChange={load} />)}
         </ul>
       ) : (
-        <div className="rounded-2xl border border-line bg-surface p-4 flex gap-3 items-start">
-          <Inbox className="w-6 h-6 text-muted shrink-0" aria-hidden />
+        <div className="pr-empty">
+          <span className="pr-tile"><Inbox aria-hidden /></span>
           <div className="text-sm space-y-1">
             <p className="font-medium">Suas próximas encomendas aparecerão aqui.</p>
             {notified ? <p className="text-muted">Quando algo chegar, avisamos por {[d.channels.push_devices > 0 && 'notificação neste aparelho', d.channels.whatsapp && 'WhatsApp', d.channels.email && 'e-mail'].filter(Boolean).join(', ')}.</p>
@@ -86,26 +85,34 @@ export function InicioPage() {
       )}
 
       {n > 0 && !notified && (
-        <a href={`${r.base}/conta#notificacoes`} onClick={onLink} className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
-          <BellRing className="w-5 h-5 shrink-0" aria-hidden /><span className="flex-1">Quer ser avisado quando chegar algo? Configure as notificações.</span><ChevronRight className="w-4 h-4" aria-hidden />
+        <a href={`${r.base}/conta#notificacoes`} onClick={onLink} className="pr-hint">
+          <BellRing aria-hidden /><span>Quer ser avisado quando chegar algo? Configure as notificações.</span><ChevronRight aria-hidden />
         </a>
       )}
+      </section>
+
+      <section className="pr-section" aria-labelledby="acesso-h">
+      <h2 id="acesso-h">Acesso rápido</h2>
+      <div className="pr-quicks">
+      {t.hasModule('visitors') && (
+        // Mesmo app, sem cadastro paralelo: o atalho leva às visitas da(s) unidade(s) do morador.
+        <a href={`${r.base}/visitantes`} onClick={onLink} className="pr-quick" data-tour="morador-visitas">
+          <span className="pr-tile"><UserRoundPlus aria-hidden /></span><span className="pr-quick-text"><strong>Convites de visita</strong><span className="text-xs text-muted">Vai receber visita ou prestador? Crie um convite com QR.</span></span><ChevronRight aria-hidden />
+        </a>
+      )}
+      <KeywordCard units={r.units} unit={r.unit} />
+        <a href={`${r.base}/notificacoes`} onClick={onLink} className="pr-quick">
+          <span className="pr-tile" data-tone="blue"><Bell aria-hidden /></span><span className="pr-quick-text"><strong>Notificações</strong><span className="text-xs text-muted">{r.unread > 0 ? `${r.unread} não lida${r.unread > 1 ? 's' : ''}` : 'Avisos e comunicados'}</span></span><ChevronRight aria-hidden />
+        </a>
+      </div>
+      </section>
 
       <InstallNudge tenantId={t.tenant.id} name={t.branding?.display_name || t.tenant.name} />
 
-      <KeywordCard units={r.units} unit={r.unit} />
-
-      {t.hasModule('visitors') && (
-        // Mesmo app, sem cadastro paralelo: o atalho leva às visitas da(s) unidade(s) do morador.
-        <a href={`${r.base}/visitantes`} onClick={onLink} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 text-sm" data-tour="morador-visitas">
-          <Contact className="w-5 h-5 shrink-0" aria-hidden /><span className="flex-1">Vai receber visita ou prestador? Crie um convite com QR.</span><ChevronRight className="w-4 h-4" aria-hidden />
-        </a>
-      )}
-
-      <section className="space-y-2" data-tour="morador-historico">
-        <div className="flex items-center justify-between"><h2 className="font-semibold">Recentes</h2><a href={`${r.base}/historico`} onClick={onLink} className="text-sm underline min-h-11 inline-flex items-center">Ver histórico</a></div>
+      <section className="pr-section" data-tour="morador-historico">
+        <div className="pr-section-head"><h2>Recentes</h2><a href={`${r.base}/historico`} onClick={onLink}>Ver histórico</a></div>
         {d.recent.length === 0 ? <p className="text-sm text-muted">Encomendas retiradas aparecem aqui com o comprovante.</p>
-          : <ul className="space-y-2">{d.recent.map((p) => <HistoryItem key={p.id} p={p} />)}</ul>}
+          : <ul className="pr-pasts">{d.recent.map((p) => <HistoryItem key={p.id} p={p} />)}</ul>}
       </section>
       {qr && <QrSheet p={qr} onClose={() => { setQr(null); void load(); }} />}
     </div>
@@ -240,7 +247,7 @@ export function HistoricoPage() {
       {error ? <div className="space-y-2"><Alert tone="danger">Não foi possível carregar o histórico. {error}</Alert><Button variant="secondary" onClick={load}>Tentar novamente</Button></div>
         : !rows ? <Spinner />
         : rows.length === 0 ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">{debounced || active.length ? 'Nada encontrado com essa busca ou filtros.' : 'Ainda não há encomendas retiradas ou encerradas.'}</p>
-        : <ul className="space-y-2">{rows.map((p) => <HistoryItem key={p.id} p={p} />)}</ul>}
+        : <ul className="pr-pasts">{rows.map((p) => <HistoryItem key={p.id} p={p} />)}</ul>}
       {more && rows && <Button variant="secondary" className="w-full" onClick={loadMore} loading={loadingMore}>Carregar mais</Button>}
       {drawer && (
         <Modal title="Filtros" onClose={() => setDrawer(false)}>

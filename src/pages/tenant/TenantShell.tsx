@@ -1,6 +1,6 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, ChartNoAxesCombined, ChevronsLeft, ChevronsRight, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound, X } from 'lucide-react';
+import { Building2, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
 import { AppearanceButton } from '../../components/Appearance';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
@@ -16,6 +16,7 @@ import { useTour } from '../../components/TourGuide';
 import { articleFor } from '../../lib/help';
 import { loadProgress, saveProgress, toursFor } from '../../lib/tours';
 import { AtlanticoShell } from './atlantico/AtlanticoShell';
+import { PrimeItem, PrimeShell } from '../prime/PrimeShell';
 
 const GROUPS = ['Operação', 'Comunidade', 'Gestão'];
 export interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number; group?: string }
@@ -57,19 +58,13 @@ function useScreenHelp(area: string, base: string) {
   };
 }
 
-function ScreenHelp({ help, base }: { help: ScreenHelpState; base: string }) {
-  const { article, offer } = help;
-  if (!article) return null;
+function TutorialOffer({ help }: { help: ScreenHelpState }) {
+  if (!help.offer) return null;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-      {offer && (
-        <span className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5">
-          Primeira vez aqui?
-          <button className="font-semibold underline min-h-9" onClick={help.accept}>Fazer o tutorial</button>
-          <button className="text-muted underline min-h-9" onClick={help.dismiss}>Agora não</button>
-        </span>
-      )}
-      <a href={`${base}/ajuda?artigo=${article.slug}`} onClick={onLink} className="inline-flex items-center gap-1 text-muted hover:text-text min-h-9" aria-label="Ajuda desta tela"><HelpCircle className="w-4 h-4" aria-hidden /><span className="hidden sm:inline">Ajuda desta tela</span></a>
+    <div className="pr-offer">
+      <span>Primeira vez aqui?</span>
+      <button className="font-semibold underline min-h-9" onClick={help.accept}>Fazer o tutorial</button>
+      <button className="text-muted underline min-h-9" onClick={help.dismiss}>Agora não</button>
     </div>
   );
 }
@@ -111,6 +106,7 @@ function AccountMenu({ base }: { base: string }) {
 
 export function TenantShell({ area, children }: { area: string; children: React.ReactNode }) {
   const t = useTenant();
+  const { ctx } = useSession();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const menuBtn = useRef<HTMLButtonElement>(null);
@@ -163,80 +159,33 @@ export function TenantShell({ area, children }: { area: string; children: React.
     )}
     {t.isStaff && t.can('billing') && (area === 'painel' || area === 'configuracoes') && <ContractNotice tenantId={t.tenant.id} base={base} />}
   </>;
-  const actions = <><ShiftCountdown /><AppearanceButton /><NotificationBell /><AccountMenu base={base} /></>;
 
   if (admin) return (
     <AtlanticoShell area={area} base={base} name={name} subtitle="Administração" logo={logo} title={TITLES[area] || name}
       groups={GROUPS.map((title) => ({ title, items: items.filter((i) => i.show && i.group === title) })).filter((g) => g.items.length)} bottom={bottom.filter((i) => i.show)}
       open={open} onOpen={() => setOpen(true)} onClose={(refocus) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }} collapsed={collapsed} onToggle={toggleCollapsed}
-      menuBtn={menuBtn} drawer={drawer} help={help} push={push} notices={notices} actions={actions}>{children}</AtlanticoShell>
+      menuBtn={menuBtn} drawer={drawer} help={help} push={push} notices={notices} actions={<><ShiftCountdown /><AppearanceButton /><NotificationBell /><AccountMenu base={base} /></>}>{children}</AtlanticoShell>
   );
 
-  const link = (i: NavItem, mini: boolean) => {
-    const active = (i.match || [i.area]).includes(area);
-    return (
-      <a key={i.area} href={`${base}/${i.area}`} onClick={(e) => { onLink(e); setOpen(false); }} aria-current={active ? 'page' : undefined}
-        title={mini ? i.label : undefined} aria-label={mini || i.badge ? `${i.label}${i.badge ? ` (${i.badge} pendente${i.badge > 1 ? 's' : ''})` : ''}` : undefined}
-        className={`group relative flex items-center gap-3 rounded-xl ${mini ? 'justify-center' : 'px-3'} min-h-11 text-sm font-medium transition-colors ${active ? 'bg-primary/10 text-primary font-semibold' : 'text-muted hover:text-text hover:bg-surface-2'}`}>
-        {active && <span aria-hidden className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-primary" />}
-        <i.icon className={`w-5 h-5 shrink-0 ${active ? '' : 'opacity-80 group-hover:opacity-100'}`} strokeWidth={active ? 2.25 : 1.85} aria-hidden />{!mini && <span className="truncate flex-1">{i.label}</span>}
-        {!!i.badge && <span aria-hidden data-testid={`badge-${i.area}`} className={`${mini ? 'absolute top-1 right-1' : ''} min-w-5 h-5 px-1 rounded-full bg-danger text-white text-[11px] font-semibold grid place-items-center`}>{i.badge > 99 ? '99+' : i.badge}</span>}
-      </a>
-    );
-  };
-  const nav = (mini: boolean) => (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className={`flex items-center gap-3 min-w-0 ${mini ? 'justify-center' : ''}`} title={mini ? name : undefined}>
-        {logo ? <img src={logo} alt={mini ? name : ''} className="h-10 w-10 rounded-xl object-contain bg-surface-2 ring-1 ring-line shrink-0" />
-          : <span className="h-10 w-10 rounded-xl bg-primary text-primary-fg grid place-items-center shrink-0 shadow-soft" aria-label={mini ? name : undefined}><Building2 className="w-5 h-5" /></span>}
-        {!mini && <div className="min-w-0"><p className="font-semibold truncate" title={name}>{name}</p><p className="text-xs text-muted">{admin ? 'Administração' : role === 'porteiro' ? 'Portaria' : 'Morador'}</p></div>}
-      </div>
-      <nav aria-label="Principal" className="mt-5 overflow-y-auto flex-1 min-h-0 space-y-4">
-        {GROUPS.map((g) => {
-          const list = items.filter((i) => i.show && i.group === g);
-          if (!list.length) return null;
-          return <div key={g} className="space-y-1" role="group" aria-label={g}>
-            {mini ? <hr className="border-line mx-2" aria-hidden /> : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">{g}</p>}
-            {list.map((i) => link(i, mini))}
-          </div>;
-        })}
-      </nav>
-      <div className="pt-3 mt-3 border-t border-line space-y-1">{bottom.filter((i) => i.show).map((i) => link(i, mini))}
-        {!mini && <p className="text-[11px] text-muted pt-2 px-3">Tecnologia Portaria Prime</p>}</div>
-    </div>
-  );
-
+  const entry = (i: NavItem): PrimeItem => ({ id: i.area, href: `${base}/${i.area}`, label: i.label, icon: i.icon, active: (i.match || [i.area]).includes(area), badge: i.badge,
+    name: i.badge ? `${i.label} (${i.badge} pendente${i.badge > 1 ? 's' : ''})` : undefined });
+  const groups = GROUPS.map((title) => ({ title, items: items.filter((i) => i.show && i.group === title).map(entry) })).filter((g) => g.items.length);
+  const more = bottom.filter((i) => i.show).map(entry);
+  const invites = <>{push}<TutorialOffer help={help} /></>;
   return (
-    <div className={`min-h-dvh lg:grid ${collapsed ? 'lg:grid-cols-[72px_1fr]' : 'lg:grid-cols-[248px_1fr]'}`}>
-      <aside className="hidden lg:flex flex-col sticky top-0 h-dvh bg-surface border-r border-line p-3">
-        {nav(collapsed)}
-        <button onClick={toggleCollapsed} className="mt-2 flex items-center justify-center min-h-10 rounded-xl text-muted hover:bg-surface-2" aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}>
-          {collapsed ? <ChevronsRight className="w-5 h-5" /> : <ChevronsLeft className="w-5 h-5" />}
-        </button>
-      </aside>
-      {open && (
-        <div className="lg:hidden fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="absolute inset-0 bg-black/40" onClick={() => { setOpen(false); menuBtn.current?.focus(); }} />
-          <aside ref={drawer} className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface p-4 flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <button onClick={() => { setOpen(false); menuBtn.current?.focus(); }} className="self-end p-2 -mt-1 mb-1 min-h-11 min-w-11 grid place-items-center" aria-label="Fechar menu"><X /></button>
-            {nav(false)}
-          </aside>
-        </div>
-      )}
-      <div className="min-w-0 flex flex-col" inert={open ? true : undefined}>
-        <div className="pp-brandbar h-1" aria-hidden />
-        <header className="pp-glass sticky top-0 z-30 flex items-center gap-1 border-b border-line px-2 sm:px-4 min-h-14 pt-[env(safe-area-inset-top)]">
-          <button ref={menuBtn} onClick={() => setOpen(true)} aria-label="Abrir menu" className="lg:hidden min-h-11 min-w-11 grid place-items-center"><Menu /></button>
-          <p className="font-semibold tracking-tight truncate flex-1 px-1">{TITLES[area] || name}</p>
-          {actions}
-        </header>
-        <main className="w-full max-w-6xl mx-auto px-4 py-6 space-y-4 flex-1">
-          {push}
-          {notices}
-          <ScreenHelp help={help} base={base} />
-          {children}
-        </main>
-      </div>
-    </div>
+    <PrimeShell profile="porteiro" area={area} name={name} logo={logo} branding={t.branding} groups={groups} bottom={more}
+      // Celular: os quatro primeiros itens autorizados na barra; “Mais” abre o menu completo de sempre.
+      tabs={[...groups.flatMap((g) => g.items), ...more].slice(0, 4)}
+      menu={{ open, onOpen: () => setOpen(true), onClose: (refocus) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }, button: menuBtn, drawer }}
+      collapsed={collapsed} onToggle={toggleCollapsed} person={{ name: ctx?.email || name, role: role === 'porteiro' ? 'Portaria' : 'Morador' }}
+      context={<><ShiftCountdown /><p>{role === 'porteiro' ? 'Portaria' : 'Morador'} · <strong>{TITLES[area] || name}</strong></p></>}
+      actions={<>
+        {help.article && <a href={`${base}/ajuda?artigo=${help.article.slug}`} onClick={onLink} className="pr-action" aria-label="Ajuda desta tela" title="Ajuda desta tela"><HelpCircle aria-hidden /></a>}
+        <AppearanceButton /><NotificationBell /><AccountMenu base={base} />
+      </>} invites={area === 'portaria' && invites}>
+      {notices}
+      {area !== 'portaria' && invites}
+      {children}
+    </PrimeShell>
   );
 }
