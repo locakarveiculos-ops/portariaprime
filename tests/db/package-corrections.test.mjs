@@ -179,7 +179,9 @@ test('troca de unidade em aberta: QR e link revogados, acesso e avisos da unidad
     const [p] = await s.db.sql('select unit_id, recipient_name, tracking_code, carrier from packages where id=$1', [s.pkg.id]);
     assert.deepEqual(p, { unit_id: s.u102, recipient_name: 'Bia Souza', tracking_code: 'BR-C1', carrier: 'Correios' });
     const [kept] = await s.db.sql('select status, storage_location_id, concierge_location_id, resident_release_at, received_at, notified_at, stored_at from packages where id=$1', [s.pkg.id]);
-    assert.deepEqual(kept, before, 'estado, guarda e horários não mudam');
+    const { resident_release_at: restarted, ...rest } = kept, { resident_release_at: first, ...untouched } = before;
+    assert.deepEqual(rest, untouched, 'estado, guarda e horários não mudam');
+    assert.ok(+restarted > +first, 'a espera do morador recomeça para a unidade nova (20261223000300; aqui o prazo do condomínio é zero)');
     // QR e link anteriores.
     await assert.rejects(s.db.rpc(s.por, 'lookup_pickup_token', { p_tenant: s.A, p_qr: tok.token }), /substituído/);
     const [{ r: link }] = await s.db.sql('select public.resident_bot_qr_open($1) r', [code]);
