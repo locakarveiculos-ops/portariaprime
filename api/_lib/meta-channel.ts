@@ -35,7 +35,7 @@ export function legacyMetaTemplates(tenantName: string, slug: string, app: strin
   };
 }
 
-async function graph(path: string, body?: unknown): Promise<any> {
+export async function graph(path: string, body?: unknown): Promise<any> {
   const token = optionalEnv('META_WHATSAPP_ACCESS_TOKEN'), version = optionalEnv('META_WHATSAPP_GRAPH_VERSION');
   if (!token || !/^v\d{1,2}\.\d+$/.test(version || '')) throw new HttpError(503, 'Credencial da Meta não configurada no servidor.');
   let r: Response;

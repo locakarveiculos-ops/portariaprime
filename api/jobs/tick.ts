@@ -16,6 +16,7 @@ import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.
 import { createHash } from 'node:crypto';
 import { metaPackageJob } from '../_lib/meta-packages.js';
 import { syncMetaTemplates } from '../_lib/meta-channel.js';
+import { syncMetaCosts } from '../_lib/meta-costs.js';
 import { runBatches } from '../_lib/batch-worker.js';
 import { cleanupPickupPhotos } from '../_lib/pickup-photo-api.js';
 import { r2Config, r2Store } from '../_lib/pickup-photo.js';
@@ -125,6 +126,8 @@ async function run(request: Request) {
   // Canal oficial: a cada 5 min liga/desliga cada aviso conforme a aprovação do modelo na Meta.
   if (new Date().getUTCMinutes() % 5 === 2) {
     report.meta_templates = await syncMetaTemplates(svc).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
+    // Custo oficial por condomínio: o banco libera cada conta no máximo uma vez por hora.
+    report.meta_costs = await syncMetaCosts(svc).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
   }
   // Recebimento em lote: leitura e registro fora da tela (itens que o disparo imediato não terminou).
   report.batches = await runBatches(svc, labelReader(), { budgetMs: 35_000 }).catch((e) => ({ error: String(e?.message || e).slice(0, 200) }));
