@@ -49,6 +49,14 @@ function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: 
   return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (v[k]?.trim() ? `**${v[k].trim()}**` : m));
 }
 
+// Fora da página de propósito: criado a cada render, o React remontava os campos e o foco se perdia a cada tecla.
+const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => (
+  <section aria-labelledby={`etapa-${n}`} className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4 print:border-0 print:p-0">
+    <h2 id={`etapa-${n}`} className="text-xl font-semibold flex items-center gap-3"><span className="h-8 w-8 rounded-full bg-midnight text-porcelain grid place-items-center text-sm print:hidden">{n}</span>{title}</h2>
+    {children}
+  </section>
+);
+
 export default function PlanosPage() {
   const { session } = useSession();
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
@@ -103,13 +111,6 @@ export default function PlanosPage() {
     navigate(session ? q : `/cadastro?next=${encodeURIComponent(q)}`);
   };
 
-  const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => (
-    <section aria-labelledby={`etapa-${n}`} className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4 print:border-0 print:p-0">
-      <h2 id={`etapa-${n}`} className="text-xl font-semibold flex items-center gap-3"><span className="h-8 w-8 rounded-full bg-midnight text-porcelain grid place-items-center text-sm print:hidden">{n}</span>{title}</h2>
-      {children}
-    </section>
-  );
-
   return (
     <div className="min-h-dvh bg-bg text-text">
       <header className="border-b border-line bg-surface print:hidden">
@@ -118,7 +119,7 @@ export default function PlanosPage() {
           <nav aria-label="Atalhos" className="flex gap-4 text-sm"><a href="/tutoriais" onClick={onLink} className="hover:underline">Tutoriais</a><a href="/entrar" onClick={onLink} className="font-semibold">Entrar</a></nav>
         </div>
       </header>
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <main className="print-area max-w-5xl mx-auto px-4 py-8 space-y-6">
         <div className="print:hidden">
           <h1 className="text-3xl font-semibold">Planos e contrato</h1>
           <p className="text-muted mt-2 max-w-3xl">Escolha o plano e o ciclo, preencha os dados do condomínio e leia o contrato já montado com essas informações. Em seguida, envie o pedido ou comece direto pelo mês grátis.</p>

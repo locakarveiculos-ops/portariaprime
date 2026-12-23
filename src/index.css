@@ -110,7 +110,7 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* Impressão do comprovante: só o recibo. */
+/* Impressão: só o que está em .print-area (comprovante, /planos e documentos legais). Página que imprime sem ela sai em branco. */
 @media print {
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }

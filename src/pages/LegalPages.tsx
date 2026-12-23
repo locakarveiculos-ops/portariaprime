@@ -47,7 +47,7 @@ function LegalPage({ kind }: { kind: LegalKind }) {
           </nav>
         </div>
       </header>
-      <main className="max-w-5xl mx-auto px-4 py-8 grid gap-8 lg:grid-cols-[220px_1fr]">
+      <main className="print-area max-w-5xl mx-auto px-4 py-8 grid gap-8 lg:grid-cols-[220px_1fr] print:block">
         {!st ? <Spinner /> : !doc ? <Alert tone="warning">Documento indisponível.</Alert> : <>
           <aside className="print:hidden lg:sticky lg:top-6 self-start space-y-2">
             {toc.length > 0 && <nav aria-label="Índice" className="text-sm"><p className="font-semibold mb-2">Índice</p>
