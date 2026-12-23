@@ -111,12 +111,13 @@ async function evaluate(deps: PipelineDeps, label: ParsedLabel, extraAlerts: str
         reasons: [confirmed ? 'Complemento recuperado da etiqueta e confirmado pelo nome.' : 'Confira o complemento recuperado na etiqueta.', ...d.reasons] };
     }
   }
-  if (label.local.streetPair) {
+  if (label.local.streetPair || label.local.afterSender) {
     const direct = checked.find(c => c.hypothesis === hypotheses[0]);
     const eligible = !d.conflict && !label.local.complementAltConflict && checked.length === hypotheses.length &&
       direct?.unitExists && direct.match.unit_id && ['unit_only', 'matched'].includes(direct.match.status) &&
       checked.every(c => !c.unitExists || (c.hypothesis.block === direct.hypothesis.block && c.match.unit_id === direct.match.unit_id));
-    const reason = 'Bloco e apartamento sem marcadores após o número da rua. Confira a etiqueta.';
+    const reason = label.local.afterSender ? 'Endereço lido depois do remetente, sem título de destinatário. Confira a etiqueta.'
+      : 'Bloco e apartamento sem marcadores após o número da rua. Confira a etiqueta.';
     d = { ...d, decision: 'review', klass: 'C', bulkEligible: false, unitId: null,
       match: eligible ? direct.match : { status: 'ambiguous', unit_id: null },
       hint: reason, reasons: [reason, ...d.reasons] };

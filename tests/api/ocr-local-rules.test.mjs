@@ -624,6 +624,39 @@ test('logradouro quebrado: número predial seguido de bloco e apartamento é só
   } finally { await db.raw.close(); }
 });
 
+test('dois endereços sob o título REMETENTE: o segundo só orienta a conferência manual', async () => {
+  const { db, A, B, porA, porB, u } = await setupRegistry();
+  try {
+    const make = (pair, extra = {}) => ['9-ab1-X100-200', ...(extra.title ?? ['REMETENTE']), 'Loja Exemplo', ...(extra.sender ?? ['Rua da Loja 900', 'Cidade Modelo, 01234567']), 'Pessoa Exemplo',
+      pair, 'Avenida Modelo', 'do Campo 250, Cidade Modelo, SP', ...(extra.end ?? ['Cidade Modelo, 07654321'])];
+    const go = (pair, extra, opts) => run(deps(db, porA, A, make(pair, extra), opts), 'local');
+    for (const pair of ['BLOCO 12B APTO 32. JARDIM Exemplo', '12B 32, JARDIM Exemplo AVENIDA']) {
+      const r = await go(pair);
+      assert.equal(reviewCandidate(r), u.lucas, pair);
+      assert.deepEqual([r.decision.decision, r.decision.unitId, r.decision.bulkEligible, r.label.recipientName], ['review', null, false, null], pair);
+      assert.match(r.decision.reasons[0], /depois do remetente/);
+    }
+    const none = async (pair, extra, opts) => assert.equal(reviewCandidate(await go(pair, extra, opts)), null, JSON.stringify([pair, extra]));
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', { sender: ['Rua da Loja 900'] });                      // um só endereço: é o do remetente
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', { sender: ['BL 11A AP 15', 'Cidade Modelo, 01234567'] }); // remetente também tem unidade
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', { end: [] });                                          // segundo endereço incompleto
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', { title: ['REMETENTE: Loja'] });
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', { title: ['REMETENTE', 'DEVOLUÇÃO'] });
+    await none('BLOCO 12B APTO 99. JARDIM Exemplo');                                                       // unidade inexistente
+    await none('12B 32'); await none('ROTA 12B 32, JARDIM Exemplo'); await none('12B32, JARDIM Exemplo');
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', {}, { scores: { 6: 0.7 } });
+    await none('BLOCO 12B APTO 32. JARDIM Exemplo', {}, { alt: { 6: 'BLOCO 12B APTO 23. JARDIM Exemplo' } });
+    assert.equal(reviewCandidate(await run(deps(db, porB, B, make('BLOCO 12B APTO 32. JARDIM Exemplo')), 'local')), null, 'outro condomínio');
+    // Com destinatário identificado, nada muda.
+    const explicit = await run(deps(db, porA, A, ['DESTINATÁRIO', 'Pedro Alves', 'BL 1 AP 13', ...make('BLOCO 12B APTO 32. JARDIM Exemplo')]), 'local');
+    assert.equal(explicit.decision.unitId, u.pedro);
+    // Trava 5/15 continua valendo.
+    await db.sql("insert into units (tenant_id,block,label) values ($1,'15A','03')", [A]);
+    const pair = await go('BLOCO 5A APTO 03. JARDIM Exemplo');
+    assert.deepEqual([pair.decision.decision, pair.label.block, pair.decision.unitId], ['review', null, null]);
+  } finally { await db.raw.close(); }
+});
+
 test('destinatário com telefone na mesma linha: preserva apenas o nome e exige conferência', async () => {
   const { db, A, porA, u } = await setupRegistry();
   try {

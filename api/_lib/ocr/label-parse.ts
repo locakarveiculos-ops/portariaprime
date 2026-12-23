@@ -33,6 +33,8 @@ export interface ParsedLabel {
     destinationFound: boolean; trackingCandidates: number; qualityWarnings: string[]; injectedTextIgnored: boolean;
     recoveredComplement?: boolean;
     streetPair?: boolean;
+    /** Par lido no segundo endereço de uma etiqueta que só imprime o título do remetente. */
+    afterSender?: boolean;
     recoveredRecipient?: boolean;
     /** Campo abreviado de documento fiscal: hipótese interna, não é uma identificação. */
     fiscalName?: string;
@@ -470,6 +472,24 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
       }
     }
   }
+  // Só o título “REMETENTE” e dois endereços em seguida: o segundo, depois do CEP do remetente, é o do destino.
+  // Exigir os dois endereços completos e um único par antes do bairro. Nome não é inferido; o cadastro decide se há candidato.
+  let afterSender = false;
+  if (recover && di < 0 && !structured && !recipientName && !complementText && !injected && !undecoded && !read.quality?.warnings?.length &&
+      si >= 0 && /^REMETENTE\s*:?$/.test(U[si]) && U.filter(u => SENDER.test(u)).length === 1) {
+    const rest = U.map((_, i) => i).filter(i => i > si);
+    const zip = rest.find(i => i <= si + 5 && /,\s*\d{5}-?[A-Z0-9]{1,3}$/.test(U[i]));
+    const address = (u: string) => /^(?:(?:BLOCO|BLC|BL)\s+)?(\d{1,2}[A-Z])\s+(?:(?:APARTAMENTO|APTO|APT|AP)\s+)?(\d{1,3})\s*[.,]\s*(?:JARDIM|BAIRRO|VILA|CENTRO)\s+[A-Z ]+$/.exec(u);
+    const i = zip === undefined ? undefined : rest.find(k => k > zip && k <= zip + 4 && address(U[k]));
+    if (i !== undefined && lines[i].score >= 0.9 && !lines[i].altText
+        && rest.some(k => k > i && k <= i + 4 && /,\s*\d{5,8}$/.test(U[k]))
+        && !rest.some(k => k !== i && ((UNIT_WORDS.test(U[k]) && /\d/.test(U[k])) || ADDRESS_PAIR.test(U[k])))) {
+      const pair = address(U[i])!;
+      afterSender = true;
+      complementText = UNIT_WORDS.test(U[i]) ? `BL ${pair[1]} AP ${pair[2]}` : `${pair[1]} ${pair[2]}`;
+      complementLine = lines[i];
+    }
+  }
   // Remetente: primeira linha de nome após o marcador.
   let senderName: string | null = null;
   if (si >= 0) {
@@ -528,7 +548,7 @@ export function parseLocalRead(read: LocalRead, recover = true): ParsedLabel {
     block: null, unit: null, complement: complementText?.slice(0, 60) || null,
     trackingCode, orderNumber: order, invoiceNumber: nfe,
     evidence, alerts: alerts.slice(0, 6), confidence,
-    local: { recoveredComplement, recoveredRecipient, fiscalName, streetPair, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
+    local: { recoveredComplement, recoveredRecipient, fiscalName, streetPair, afterSender, fusedMarkers: /\d[A-Z]?(?:APARTAMENTO|APTO|APT|AP|UNIDADE)\d/i.test(complementLine?.text ?? ''),
       recipientScore: rs, complementScore: cs, recipientBox: recipientLine?.box ?? null, complementBox: complementLine?.box ?? null,
       complementAltConflict, complementAlt: complementAlt?.slice(0, 60) ?? null, undecodedAddress: undecoded, destinationFound: di >= 0 || structured, trackingCandidates: valid.length, qualityWarnings, injectedTextIgnored: injected },
   };
