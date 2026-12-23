@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { FilePen, Funnel as FunnelIcon, Globe, Layers, ListFilter, MousePointerClick, Rocket, UserPlus } from 'lucide-react';
 import { friendly, rpc } from '../lib/api';
 import { brl, dateTime, download, toCsv } from '../lib/format';
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner } from '../components/ui';
-import { PortariaPrimeLogo } from '../components/Brand';
+import { SuperAdminRoot, SuperAdminShell } from './admin/SuperAdminShell';
+import OverviewPanel from './admin/OverviewPanel';
 import { PLATFORM_SECTIONS, PlatformSection, searchPlatformHelp } from '../lib/platform-help';
 import ActionDialog from './admin/ActionDialog';
 import MfaSettings from './admin/MfaSettings';
@@ -35,6 +37,7 @@ const COLUMNS: Record<string, [string, string][]> = {
 };
 const METRICS: [string, string][] = [['tenants_total', 'Condomínios'], ['tenants_active', 'Condomínios ativos'], ['trial_active', 'Testes ativos'], ['trial_expired', 'Testes expirados'], ['paid_cents', 'Pagamentos confirmados no período'], ['orders_pending', 'Pedidos pendentes'], ['incidents_open', 'Incidentes abertos'], ['jobs_failed', 'Avisos com falha'], ['contacts_total', 'Contatos']];
 const FUNNEL_LABEL: Record<string, string> = { landing_view: 'Visitaram a página', pricing_view: 'Viram os planos', cta_trial_click: 'Clicaram em testar', signup_started: 'Abriram cadastro', signup_completed: 'Criaram conta', trial_started: 'Ativaram o teste' };
+const FUNNEL_ICON: Record<string, React.ElementType> = { landing_view: Globe, pricing_view: Layers, cta_trial_click: MousePointerClick, signup_started: FilePen, signup_completed: UserPlus, trial_started: Rocket };
 const DEFAULT_FILTERS = { query: '', status: '', tenant: '', from: '', to: '' };
 type Filters = typeof DEFAULT_FILTERS;
 function display(key: string, value: unknown): string {
@@ -54,7 +57,7 @@ function Funnel({ from, to }: { from: string; to: string }) {
     rpc('funnel_summary', { p_from: from || new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), p_to: to || new Date().toISOString().slice(0, 10) }).then(data => { if (active) setRows(data); }).catch(e => { if (active) setError(friendly(e)); });
     return () => { active = false; };
   }, [from, to]);
-  return <Card className="space-y-3"><h2 className="font-semibold">Funil da landing</h2><p className="text-sm text-muted">Visitantes anônimos únicos por etapa; não equivale a vendas. Sem período selecionado: últimos 30 dias.</p>{error ? <Alert tone="danger">{error}</Alert> : !rows ? <Spinner /> : <dl className="space-y-2">{Object.entries(FUNNEL_LABEL).map(([key, label]) => <div key={key} className="flex justify-between gap-4 border-b border-line py-1"><dt>{label}</dt><dd className="font-semibold tabular-nums">{rows.find(item => item.event === key)?.visitors ?? 0}</dd></div>)}</dl>}</Card>;
+  return <Card className="sa-funnel"><h2 className="sa-panel-title"><FunnelIcon aria-hidden />Funil da landing</h2><p className="text-sm text-muted mt-2">Visitantes anônimos únicos por etapa; não equivale a vendas. Sem período selecionado: últimos 30 dias.</p>{error ? <Alert tone="danger">{error}</Alert> : !rows ? <Spinner /> : <dl>{Object.entries(FUNNEL_LABEL).map(([key, label]) => { const Icon = FUNNEL_ICON[key]; return <div key={key}><dt><Icon aria-hidden /><span>{label}</span></dt><dd className="sa-value">{rows.find(item => item.event === key)?.visitors ?? 0}</dd></div>; })}</dl>}</Card>;
 }
 
 export default function AdminPage() {
@@ -79,7 +82,7 @@ export default function AdminPage() {
   const [helpQuery, setHelpQuery] = useState('');
   const can = (name: string) => context?.capabilities.includes(name) === true;
   const listSection = section === 'orders' ? orderTab : section === 'reports' ? source : section;
-  const navigate = useCallback((next: PlatformSection) => { setSection(next); setPage(0); setResult(null); setOverview(null); setError(''); setFilterError(''); setDraft(DEFAULT_FILTERS); setFilters(DEFAULT_FILTERS); setNotice(''); }, []);
+  const navigate = useCallback((next: PlatformSection) => { setSection(next); setPage(0); setResult(null); setOverview(null); setError(''); setFilterError(''); setDraft(DEFAULT_FILTERS); setFilters(DEFAULT_FILTERS); setNotice(''); setVersion(v => v + 1); }, []); // versão nova: reabrir a área atual consulta de novo em vez de ficar vazia
   useEffect(() => {
     let active = true; setContext(null); setContextError('');
     rpc<PlatformContext>('platform_context').then(data => {
@@ -110,19 +113,15 @@ export default function AdminPage() {
     }).catch(e => { if (active) setError(friendly(e)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [context, section, listSection, filters, page, version]);
-  if (contextError) return <main className="max-w-4xl mx-auto p-4 space-y-4"><Alert tone="danger">{contextError}</Alert><Button onClick={() => setContextVersion(v => v + 1)}>Tentar novamente</Button><a href="/app" className="underline block">Voltar aos condomínios</a></main>;
-  if (!context) return <Spinner label="Verificando acesso global…" />;
-  if (!context.role) return <main className="p-4"><Alert tone="danger">Sua conta não tem acesso global à plataforma.</Alert><a href="/app" className="underline">Voltar aos condomínios</a></main>;
+  if (contextError) return <SuperAdminRoot><main className="max-w-4xl mx-auto p-4 space-y-4"><Alert tone="danger">{contextError}</Alert><Button onClick={() => setContextVersion(v => v + 1)}>Tentar novamente</Button><a href="/app" className="underline block">Voltar aos condomínios</a></main></SuperAdminRoot>;
+  if (!context) return <SuperAdminRoot><div className="flex-1"><Spinner label="Verificando acesso global…" /></div></SuperAdminRoot>;
+  if (!context.role) return <SuperAdminRoot><main className="p-4"><Alert tone="danger">Sua conta não tem acesso global à plataforma.</Alert><a href="/app" className="underline">Voltar aos condomínios</a></main></SuperAdminRoot>;
   const readable = Object.keys(COLUMNS).filter(name => can(name));
   const visibleSections = PLATFORM_SECTIONS.filter(([name]) => ['help', 'settings', 'reports'].includes(name) || can(name) || name === 'orders' && can('incidents'));
   const columns = [['id', 'ID'], ...(COLUMNS[listSection] || [])] as [string, string][];
-  return <main className="max-w-7xl mx-auto px-4 py-6 sm:py-8 space-y-5">
-    <header className="flex flex-wrap items-start justify-between gap-4"><div className="space-y-2"><PortariaPrimeLogo /><h1 className="text-2xl font-semibold">Administração global</h1><p className="text-sm text-muted">Portaria Prime · <Badge>{context.role}</Badge></p></div><a href="/app" className="underline min-h-11 inline-flex items-center">Voltar aos condomínios</a></header>
-    <Alert>Somente metadados autorizados. Acesso global não permite consultar fotos, assinaturas ou conteúdo de encomendas dos clientes.</Alert>
-    <nav data-tour="platform-navigation" aria-label="Áreas da administração global" className="flex flex-wrap gap-2">{visibleSections.map(([name, label]) => <Button key={name} variant={section === name ? 'primary' : 'secondary'} aria-current={section === name ? 'page' : undefined} onClick={() => navigate(name)}>{label}</Button>)}</nav>
-    {context.role === 'owner' && <OwnerTour key={context.user_id} userId={context.user_id} onNavigate={navigate} />}
+  return <SuperAdminShell items={visibleSections} section={section} onNavigate={navigate} role={context.role}
+    tour={context.role === 'owner' && <OwnerTour key={context.user_id} userId={context.user_id} onNavigate={navigate} />}>
     {notice && <Alert tone="success">{notice}</Alert>}
-    <h2 className="text-xl font-semibold">{PLATFORM_SECTIONS.find(([key]) => key === section)?.[1]}</h2>
     {section === 'support' && can('support') ? <><SupportPanel context={context} />{can('support_manage') && <SupportSettings context={context} />}</>
       : section === 'organizations' && can('organizations') ? <OrganizationsPanel context={context} />
       : section === 'devices' && can('devices') ? <DevicesPanel context={context} />
@@ -133,18 +132,18 @@ export default function AdminPage() {
       : section === 'help' ? <Card className="space-y-4"><Field label="Pesquisar ajuda"><Input type="search" value={helpQuery} onChange={e => setHelpQuery(e.target.value)} placeholder="Teste, senha, planos, auditoria…" /></Field><div aria-live="polite" className="space-y-3">{searchPlatformHelp(helpQuery).map(item => <article key={item.section} className="border-t border-line pt-3 space-y-1"><h3 className="font-semibold">{item.title}</h3><p className="text-sm text-muted">{item.text}</p>{visibleSections.some(([name]) => name === item.section) && item.section !== 'help' && <Button variant="ghost" onClick={() => navigate(item.section)}>Abrir área</Button>}</article>)}{searchPlatformHelp(helpQuery).length === 0 && <p>Nenhum tópico encontrado. Tente outro termo.</p>}</div></Card> : section === 'settings' ? <><MfaSettings />{(can('orders') || can('billing_providers_manage')) && <BillingProvidersPanel canManage={can('billing_providers_manage')} />}{can('tenants') && <OcrPilotPanel canManage={can('modules_manage')} />}<Alert>Integrações, segredos e configurações de infraestrutura não são editáveis neste painel.</Alert></> : <>
       {section === 'reports' && <Card className="space-y-3"><p>Relatórios de metadados autorizados. CSV contém somente a página carregada, até 25 registros; não é exportação da base inteira.</p><Field label="Fonte do relatório"><Select value={source} onChange={e => { setSource(e.target.value); setPage(0); setResult(null); }}>{readable.map(name => <option key={name} value={name}>{name === 'incidents' ? 'Incidentes' : PLATFORM_SECTIONS.find(([key]) => key === name)?.[1] || name}</option>)}</Select></Field></Card>}
       {section === 'orders' && <div className="flex gap-2">{['orders', 'incidents'].filter(can).map(name => <Button key={name} variant={orderTab === name ? 'primary' : 'secondary'} onClick={() => { setOrderTab(name); setPage(0); setResult(null); }}>{name === 'orders' ? 'Pedidos' : 'Incidentes financeiros'}</Button>)}</div>}
-      <Card data-tour="platform-filters"><form className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end" onSubmit={e => {
+      <Card data-tour="platform-filters" className={section === 'overview' ? 'sa-filters-plain' : ''}><form className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end" onSubmit={e => {
         e.preventDefault(); setFilterError('');
         if (draft.tenant && !UUID.test(draft.tenant)) { setFilterError('Informe um ID de condomínio válido (UUID).'); return; }
         if (draft.from && draft.to && draft.from > draft.to) { setFilterError('Início deve ser anterior ou igual ao fim.'); return; }
         setPage(0); setResult(null); setFilters({ ...draft }); setVersion(v => v + 1);
       }}>
         {section !== 'overview' && <><Field label="Busca"><Input type="search" maxLength={120} value={draft.query} onChange={e => setDraft(d => ({ ...d, query: e.target.value }))} /></Field><Field label="Situação exata" hint="Vazio inclui todas as situações autorizadas."><Input maxLength={40} value={draft.status} onChange={e => setDraft(d => ({ ...d, status: e.target.value }))} placeholder="Ex.: active, failed, novo" /></Field><Field label="ID do condomínio"><Input value={draft.tenant} onChange={e => setDraft(d => ({ ...d, tenant: e.target.value.trim() }))} placeholder="UUID (opcional)" /></Field></>}
-        <Field label="De (UTC)"><Input type="date" value={draft.from} max={draft.to || undefined} onChange={e => setDraft(d => ({ ...d, from: e.target.value }))} /></Field><Field label="Até (UTC, inclusivo)"><Input type="date" value={draft.to} min={draft.from || undefined} onChange={e => setDraft(d => ({ ...d, to: e.target.value }))} /></Field><div className="flex gap-2"><Button type="submit" loading={loading}>Aplicar filtros</Button><Button type="button" variant="ghost" onClick={() => { setDraft(DEFAULT_FILTERS); setFilters(DEFAULT_FILTERS); setPage(0); setResult(null); setFilterError(''); }}>Limpar</Button></div>
+        <Field label="De (UTC)"><Input type="date" value={draft.from} max={draft.to || undefined} onChange={e => setDraft(d => ({ ...d, from: e.target.value }))} /></Field><Field label="Até (UTC, inclusivo)"><Input type="date" value={draft.to} min={draft.from || undefined} onChange={e => setDraft(d => ({ ...d, to: e.target.value }))} /></Field><div className="flex gap-2"><Button type="submit" loading={loading}>{!loading && <ListFilter className="w-[18px] h-[18px]" aria-hidden />}Aplicar filtros</Button><Button type="button" variant="ghost" className="sa-quiet" onClick={() => { setDraft(DEFAULT_FILTERS); setFilters(DEFAULT_FILTERS); setPage(0); setResult(null); setFilterError(''); }}>Limpar</Button></div>
       </form>{filterError && <Alert tone="danger">{filterError}</Alert>}</Card>
       {error && <div className="space-y-2"><Alert tone="danger">{error}</Alert><Button variant="secondary" onClick={() => setVersion(v => v + 1)}>Tentar carregar novamente</Button></div>}
       <section data-tour="platform-results" aria-label="Resultados autorizados" aria-busy={loading} className="space-y-4">
-        {loading ? <Spinner /> : section === 'overview' ? overview ? <><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{METRICS.filter(([key]) => overview[key] != null).map(([key, label]) => <Card key={key}><p className="text-sm text-muted">{label}</p><p className="text-2xl font-semibold tabular-nums mt-2">{key === 'paid_cents' ? brl(Number(overview[key])) : String(overview[key])}</p></Card>)}</div><p className="text-xs text-muted">Totais operacionais representam o estado atual; pagamento confirmado respeita o período selecionado. Nenhum valor é estimado.</p></> : !error && <Alert>Visão geral não autorizada para este papel. Escolha uma área disponível.</Alert> : result ? <>
+        {loading ? <Spinner /> : section === 'overview' ? overview ? <OverviewPanel overview={overview} metrics={METRICS} /> : !error && <Alert>Visão geral não autorizada para este papel. Escolha uma área disponível.</Alert> : result ? <>
           <div className="flex flex-wrap justify-between gap-3 items-center"><p className="text-sm" role="status">{result.total} registro(s) · página {page + 1} de {Math.max(1, Math.ceil(result.total / 25))} · até 25 por página</p><Button variant="secondary" disabled={!result.rows.length} onClick={() => {
             const safeRows = result.rows.map(row => Object.fromEntries(columns.map(([key]) => [key, display(key, row[key])])));
             download(`plataforma-${listSection}-pagina-${page + 1}.csv`, toCsv(safeRows, columns));
@@ -157,5 +156,5 @@ export default function AdminPage() {
     </>}
     {action && <ActionDialog action={action.name} row={action.row} onClose={() => setAction(null)} onDone={message => { setAction(null); setNotice(message); setResult(null); setVersion(v => v + 1); }} />}
     {detailTenant && <TenantDetailModal tenantId={detailTenant} context={context} onClose={() => setDetailTenant(null)} onAction={(name, row) => { setAction({ name, row }); }} />}
-  </main>;
+  </SuperAdminShell>;
 }

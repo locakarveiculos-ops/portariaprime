@@ -5,6 +5,7 @@ import { TenantProvider } from './lib/tenant';
 import { matchTenant, navigate, onLink, query, usePath } from './lib/router';
 import { Alert, Button, Card, Spinner, Toaster } from './components/ui';
 import { PortariaPrimeLogo } from './components/Brand';
+import AdminSplash from './pages/admin/AdminSplash';
 import { TourProvider } from './components/TourGuide';
 import { isKioskApp, kioskLogin } from './lib/kiosk-shift';
 import { DEMO, profile, profilePath } from './demo/mode';
@@ -114,7 +115,7 @@ function Routes() {
   }
   // Landing pública: não espera a sessão; com sessão mostra "Acessar meu condomínio".
   if (path === '/') return <Landing />;
-  if (loading) return <Spinner />;
+  if (loading) return path === '/admin' ? <AdminSplash /> : <Spinner />;
   if (path === '/entrar') return <LoginPage />;
   if (path === '/cadastro') return <SignupPage />;
   if (path === '/recuperar-senha') return <RecoverPage />;
@@ -137,7 +138,7 @@ function Routes() {
   if (path === '/org' || path.startsWith('/org/')) return <Org />;
   if (path === '/onboarding') return <Onboarding />;
   if (path === '/checkout/retorno') return <Retorno />;
-  if (path === '/admin') return (ctx.platform_admin || ctx.platform_role) ? <Admin /> : <Alert tone="danger">Acesso restrito à administração da plataforma.</Alert>;
+  if (path === '/admin') return (ctx.platform_admin || ctx.platform_role) ? <Suspense fallback={<AdminSplash />}><Admin /></Suspense> : <Alert tone="danger">Acesso restrito à administração da plataforma.</Alert>;
   if (path === '/app') return <main className="max-w-2xl mx-auto px-4 py-10 space-y-5">
     <PortariaPrimeLogo /><h1 className="text-2xl font-semibold">Escolha o condomínio</h1>
     {ctx.tenants.length === 0 && <Alert>Nenhum vínculo ativo. Use o convite recebido ou cadastre seu condomínio.</Alert>}
