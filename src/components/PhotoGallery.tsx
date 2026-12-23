@@ -5,12 +5,14 @@ import { rpc } from '../lib/api';
 import { reencode, signedUrl, uploadPackageFile } from '../lib/files';
 import { CameraCapture } from './CameraCapture';
 import { createPortal } from 'react-dom';
+import { usePortalHost } from './portal-host';
 import { Alert, Button, Modal } from './ui';
 
 /** Amplia a foto já autorizada dentro do aplicativo, inclusive no quiosque sem navegador externo. */
 export function ExpandablePhoto({ src, alt, className, zoom = false }: { src: string; alt: string; className: string; zoom?: boolean }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const host = usePortalHost();
   return <>
     <button type="button" aria-label={`Ampliar: ${alt}`} aria-haspopup="dialog" onClick={() => setOpen(true)} className={`min-w-0 shrink-0 cursor-zoom-in rounded-lg ${zoom ? 'w-full bg-surface-2' : ''}`}>
       <img src={src} alt={alt} className={className} />
@@ -18,7 +20,7 @@ export function ExpandablePhoto({ src, alt, className, zoom = false }: { src: st
     </button>
     {open && createPortal(<Modal title={alt} onClose={close} wide footer={<Button type="button" onClick={close}>Voltar à conferência</Button>}>
       {zoom ? <LabelZoom src={src} alt={alt} /> : <img src={src} alt={alt} className="block w-full max-h-[70dvh] object-contain" />}
-    </Modal>, document.body)}
+    </Modal>, host)}
   </>;
 }
 

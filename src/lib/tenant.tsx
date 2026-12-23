@@ -6,6 +6,7 @@ import type { TenantLink } from './session';
 import { loadTenantInfo } from './tenant-data';
 import type { UnitLabels } from './format';
 import { Alert, Button, Spinner } from '../components/ui';
+import { SindicoSplash } from '../components/SindicoSplash';
 
 export interface TenantInfo {
   link: TenantLink;
@@ -65,7 +66,7 @@ export function TenantProvider({ link, children }: { link: TenantLink; children:
   }, [load]);
 
   if (error) return <div className="p-6 space-y-4"><Alert tone="danger">{error}</Alert><Button onClick={load}>Tentar novamente</Button></div>;
-  if (!info) return <Spinner label="Carregando condomínio…" />;
+  if (!info) return link.role === 'admin' ? <SindicoSplash><Spinner label="Carregando condomínio…" /></SindicoSplash> : <Spinner label="Carregando condomínio…" />;
   return (
     <TenantContext.Provider value={{
       ...info, link, reload: load,

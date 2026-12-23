@@ -12,6 +12,7 @@ import { signedUrl } from '../../lib/files';
 import { distinctBlocks, naturalCompare, parseUnitQuery, textMatches, unitCode, unitScore } from '../../lib/unit-query';
 import { useUnitLabels } from '../../hooks/useUnitLabels';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { AccessRequestEditModal, InvitationEditModal, ResidentDeleteModal, ResidentEditModal } from './ResidentManage';
 import { UNIDENTIFIED_REASONS } from './portaria/ReceiveForm';
 import { ImportResidents } from './ImportResidents';
@@ -133,7 +134,7 @@ export function PessoasPage({ tab }: { tab: string | null }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Unidades e moradores</h1>
+        <PageTitle>Unidades e moradores</PageTitle>
         {canTeam && (
           <a href={`/c/${t.tenant.slug}/configuracoes?m=equipe`} onClick={onLink} className="text-sm text-muted hover:text-text underline min-h-11 inline-flex items-center">
             Equipe da portaria e administradores › Configurações

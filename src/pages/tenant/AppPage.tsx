@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { PushToggle } from '../../components/PushToggle';
 import { Alert, Button, Card } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { AppearancePanel } from '../../components/Appearance';
 
 /** Estado detectado neste dispositivo; o que não dá para detectar fica como “não detectável”. */
@@ -27,7 +28,7 @@ export function AppPage() {
   const row = (k: string, v: string) => <><dt className="text-muted">{k}</dt><dd className="font-medium">{v}</dd></>;
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Aplicativo e notificações</h1>
+      <PageTitle>Aplicativo e notificações</PageTitle>
       <Card className="space-y-3"><p className="font-semibold">Aparência</p><AppearancePanel /></Card>
       <Card className="space-y-3">
         <p className="font-semibold">Este dispositivo</p>

@@ -3,6 +3,7 @@ import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { Notif, notifTarget, useNotifications } from '../../components/NotificationBell';
 import { onLink } from '../../lib/router';
 
@@ -23,7 +24,7 @@ export function AvisosPage() {
   };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap justify-between items-center gap-2"><h1 className="text-2xl font-semibold">Notificações</h1>
+      <div className="flex flex-wrap justify-between items-center gap-2"><PageTitle>Notificações</PageTitle>
         <div className="flex flex-wrap gap-2">
           <div role="radiogroup" aria-label="Filtro" className="inline-flex rounded-xl border border-line p-1">
             <button role="radio" aria-checked={!onlyUnread} onClick={() => setOnlyUnread(false)} className={`px-3 min-h-10 rounded-lg text-sm ${!onlyUnread ? 'bg-surface-2 font-semibold' : ''}`}>Todas</button>

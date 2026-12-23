@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, LifeBuoy, Link2, PlayCircle, RotateCcw, Search } from 'lucide-react';
 import { Alert, Button, Card, Input, Modal } from '../components/ui';
+import { PageTitle } from './tenant/atlantico/context';
 import { useTenant } from '../lib/tenant';
 import { useSession } from '../lib/session';
 import { usePwaInstall } from '../hooks/usePwaInstall';
@@ -59,7 +60,7 @@ export default function HelpPage() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold">Central de ajuda</h1><p className="text-muted text-sm mt-1">Passo a passo de cada tarefa, com tutorial dentro da tela real.</p></div>
+        <div><PageTitle>Central de ajuda</PageTitle><p className="text-muted text-sm mt-1">Passo a passo de cada tarefa, com tutorial dentro da tela real.</p></div>
         <Button variant="secondary" onClick={openContact}><LifeBuoy className="w-4 h-4" /> {resident ? 'Contato da portaria' : 'Falar com o suporte'}</Button>
       </div>
       <div className="relative">

@@ -6,6 +6,7 @@ import { rpc } from '../../../lib/api';
 import { dateTime, STATUS_LABEL, unitName } from '../../../lib/format';
 import { listPackages, loadStorage, loadUnits, PackageRow, StorageLoc, UnitRow } from '../../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
+import { PageTitle } from '../atlantico/context';
 import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
 import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
@@ -70,7 +71,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">{totem ? 'Totem da portaria' : 'Encomendas'}</h1>
+        <PageTitle>{totem ? 'Totem da portaria' : 'Encomendas'}</PageTitle>
         {totem ? <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/portaria`)}>Voltar às encomendas</Button>
           : <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/totem-equipe`)}><Tablet className="w-4 h-4" /> Abrir totem</Button>}
       </div>

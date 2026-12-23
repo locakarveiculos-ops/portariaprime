@@ -6,6 +6,7 @@ import { navigate, query } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { articlesFor, searchArticles } from '../../lib/help';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Select, Spinner, inputCls, useAction } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 
 export const SUPPORT_STATUS: Record<string, [string, 'neutral' | 'success' | 'warning' | 'danger' | 'accent']> = {
   aberto: ['Aberto', 'accent'], em_atendimento: ['Em atendimento', 'accent'], aguardando_cliente: ['Aguardando sua resposta', 'warning'],
@@ -48,7 +49,7 @@ export function SupportPage() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold">Suporte Portaria Prime</h1><p className="text-sm text-muted mt-1">Chamados com protocolo para a equipe da plataforma.</p></div>
+        <div><PageTitle>Suporte Portaria Prime</PageTitle><p className="text-sm text-muted mt-1">Chamados com protocolo para a equipe da plataforma.</p></div>
         {!creating && <Button onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> Novo chamado</Button>}
       </div>
       <ServiceHours />

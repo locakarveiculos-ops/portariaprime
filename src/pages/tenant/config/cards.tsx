@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { api, rpc } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
-import { PALETTES, applyTheme, contrast, publicLogoUrl } from '../../../lib/theme';
+import { PALETTES, applyTheme, contrast, publicLogoUrl, themeVars } from '../../../lib/theme';
+import { useSindico } from '../atlantico/context';
 import { uploadLogo } from '../../../lib/files';
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner, useAction } from '../../../components/ui';
 
@@ -18,6 +19,12 @@ export function useUnsaved(dirty: boolean) {
   }, [dirty]);
 }
 
+/** O painel do síndico tem cores próprias: aplica as da marca em edição só neste cartão. */
+function brandPreview(form: any, mode: 'light' | 'dark') {
+  const v = themeVars(form, { mode: 'condo', palette: 'condo', text: 'normal' }, mode);
+  return Object.fromEntries(['--c-primary', '--c-primary-fg', '--c-secondary', '--c-accent'].filter((k) => v[k]).map((k) => [k, v[k]])) as React.CSSProperties;
+}
+
 export function BrandingCard() {
   const t = useTenant();
   const b = t.branding || {};
@@ -27,6 +34,7 @@ export function BrandingCard() {
     theme: b.theme || 'light', logo_path: b.logo_path || null,
   });
   const { busy, run } = useAction();
+  const sindico = useSindico();
   const preview = () => applyTheme(form as any);
   useEffect(() => { preview(); /* prévia ao vivo */ }, [form]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -50,7 +58,7 @@ export function BrandingCard() {
   useUnsaved(dirty);
   if (!t.can('settings')) return null;
   return (
-    <Card className="space-y-4" data-tour="config-marca">
+    <Card className="space-y-4" data-tour="config-marca" style={sindico ? brandPreview(form, sindico.theme) : undefined}>
       <p className="font-semibold">Marca do condomínio</p>
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Nome exibido"><Input value={form.display_name} maxLength={80} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></Field>

@@ -4,6 +4,7 @@ import { useTenant } from '../../lib/tenant';
 import { navigate, query } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Input, Select } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { ReceiptLayoutCard } from './ReceiptLayoutCard';
 import { PortalCard } from './PortalCard';
 import { AssinaturaPage } from './AssinaturaPage';
@@ -86,7 +87,7 @@ function Index({ mods, go }: { mods: Mod[]; go: (id: string | null) => void }) {
   const ov = t.overview;
   return (
     <div className="space-y-5 max-w-5xl">
-      <div><h1 className="text-2xl font-semibold">Configurações</h1><p className="text-sm text-muted">Escolha um módulo ou busque pelo que deseja ajustar.</p></div>
+      <div><PageTitle>Configurações</PageTitle><p className="text-sm text-muted">Escolha um módulo ou busque pelo que deseja ajustar.</p></div>
       {query('inicio') === '1' && (
         <Alert tone="success">
           Condomínio criado e mês grátis ativo. Enviamos o link do portal para o seu e-mail. Próximos passos: 1) identidade e logo; 2) locais de guarda; 3) unidades; 4) compartilhar o link do portal com os moradores; 5) registrar uma encomenda de teste.
@@ -141,7 +142,7 @@ function Module({ mod, mods, go }: { mod: Mod; mods: Mod[]; go: (id: string | nu
             {mods.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
           </Select>
         </div>
-        <div><h1 className="text-2xl font-semibold">{mod.title}</h1><p className="text-sm text-muted">{mod.desc}</p></div>
+        <div><PageTitle>{mod.title}</PageTitle><p className="text-sm text-muted">{mod.desc}</p></div>
         {mod.render(t)}
       </div>
     </div>

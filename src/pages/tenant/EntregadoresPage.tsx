@@ -3,6 +3,7 @@ import { api, rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { dateTime, STATUS_LABEL, unitName } from '../../lib/format';
 import { Alert, Badge, Button, Card, Empty, Modal, Spinner, toast } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 
 interface Courier {
   id: string; full_name: string; document_masked: string | null; has_cnh: boolean; cnh_category: string | null; has_photo: boolean;
@@ -68,7 +69,7 @@ export function EntregadoresPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">Entregadores</h1>
+        <PageTitle>Entregadores</PageTitle>
         <p className="text-sm text-muted">Cadastrados pela portaria a partir da CNH. O documento aparece mascarado; ver o número completo exige motivo e fica na auditoria.</p>
       </div>
       {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhum entregador cadastrado. A portaria cadastra ao ler a CNH no recebimento." /> : (

@@ -5,6 +5,7 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { dateTime, unitName } from '../../lib/format';
 import { loadUnits } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { QRCodeDisplay } from '../../components/VisualCodes';
 import { QrCodeScanner } from '../../components/QrCodeScanner';
 import { query } from '../../lib/router';
@@ -49,7 +50,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
   return (
     <div className="space-y-4 max-w-4xl">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div><h1 className="text-2xl font-semibold">Visitantes</h1>
+        <div><PageTitle>Visitantes</PageTitle>
           <p className="text-sm text-muted">{staff ? 'Confira o convite do morador ou registre a entrada com quem autorizou. Registrar a entrada não abre portão.' : 'Convide visitas e prestadores. Cada convite tem um QR de uso único com validade.'}</p></div>
         <div className="flex flex-wrap gap-2" data-tour="visitantes-acoes">
           {staff && <Button onClick={() => setCheckin('qr')}><ScanLine className="w-4 h-4" aria-hidden /> Ler convite (QR)</Button>}

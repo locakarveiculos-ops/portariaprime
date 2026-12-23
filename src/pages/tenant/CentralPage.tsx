@@ -5,6 +5,7 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Spinner } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 
 interface Overview {
   parcels: { waiting: number; received_today: number; picked_today: number };
@@ -32,7 +33,7 @@ export function CentralPage() {
   const go = (a: string) => navigate(`/c/${t.tenant.slug}/${a}`);
   return (
     <div className="space-y-4 max-w-5xl">
-      <div><h1 className="text-2xl font-semibold">Central da portaria</h1><p className="text-sm text-muted">Encomendas, visitantes e dispositivos do condomínio em um só lugar.</p></div>
+      <div><PageTitle>Central da portaria</PageTitle><p className="text-sm text-muted">Encomendas, visitantes e dispositivos do condomínio em um só lugar.</p></div>
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {!ov && !error ? <Spinner /> : ov && (
         <div className="grid gap-3 sm:grid-cols-2" data-tour="central-cards">

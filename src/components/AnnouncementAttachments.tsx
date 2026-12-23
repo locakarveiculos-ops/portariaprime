@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { usePortalHost } from './portal-host';
 import { Download, FileSpreadsheet, FileText, Film, Image as ImageIcon, Presentation } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { KIND_LABEL, sizeText, type FileKind } from '../lib/announcement-files';
@@ -23,6 +24,7 @@ async function link(path: string, download?: string) {
  * interno do próprio quiosque, sem outra aba). Word, Excel, PowerPoint e texto: baixar no aparelho (fora do quiosque).
  */
 export function AnnouncementAttachments({ files }: { files: Attachment[] }) {
+  const area = usePortalHost();
   const [view, setView] = useState<{ file: Attachment; url: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function AnnouncementAttachments({ files }: { files: Attachment[] }) {
   if (!files?.length) return null;
   // Dentro do pop-up de comunicado (<dialog> aberto com showModal, que fica na camada do topo e deixa o resto da página
   // inerte), o visualizador precisa nascer dentro do próprio <dialog>; no body ele ficaria por baixo e sem toque.
-  const target = (host.current?.closest('dialog[open]') as HTMLElement | null) || document.body;
+  const target = (host.current?.closest('dialog[open]') as HTMLElement | null) || area;
   const kiosk = isKioskApp();
   const open = async (f: Attachment) => {
     setBusy(f.path); setError(null);

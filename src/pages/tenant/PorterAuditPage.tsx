@@ -3,6 +3,7 @@ import { api, rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { toCsv, download } from '../../lib/format';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Spinner, toast, useAction } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { useSensitive } from '../../components/Reauth';
 
 type AuditData = {
@@ -50,7 +51,7 @@ export function PorterAuditPage() {
 
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h1 className="text-2xl font-semibold">Auditoria de acesso da portaria</h1>
+      <PageTitle>Auditoria de acesso da portaria</PageTitle>
       <Button variant="secondary" onClick={exportAttempts}>Exportar tentativas (CSV)</Button>
     </div>
 

@@ -15,9 +15,10 @@ import { ShiftCountdown } from '../../components/ShiftCountdown';
 import { useTour } from '../../components/TourGuide';
 import { articleFor } from '../../lib/help';
 import { loadProgress, saveProgress, toursFor } from '../../lib/tours';
+import { AtlanticoShell } from './atlantico/AtlanticoShell';
 
 const GROUPS = ['Operação', 'Comunidade', 'Gestão'];
-interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number; group?: string }
+export interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number; group?: string }
 
 /** Solicitações de cadastro pendentes (só quem aprova); atualiza com o aviso em tempo real e ao voltar à tela. */
 function usePendingAccess(tenantId: string, enabled: boolean) {
@@ -39,7 +40,8 @@ const TITLES: Record<string, string> = {
 };
 
 /** “Ajuda desta tela” + oferta do tutorial no primeiro acesso à área (sem obrigar). */
-function ScreenHelp({ area, base }: { area: string; base: string }) {
+export type ScreenHelpState = ReturnType<typeof useScreenHelp>;
+function useScreenHelp(area: string, base: string) {
   const t = useTenant();
   const { ctx } = useSession();
   const { start, running } = useTour();
@@ -47,15 +49,24 @@ function ScreenHelp({ area, base }: { area: string; base: string }) {
   const article = articleFor(area, role);
   const tour = toursFor(role, (p) => t.can(p as any), t.hasModule).find((x) => x.steps[0].area === area);
   const [progress, setProgress] = useState(() => loadProgress(ctx!.user_id, t.tenant.id));
-  if (area === 'ajuda' || !article) return null;
-  const offer = tour && progress[tour.id] === undefined && !running;
+  const shown = area === 'ajuda' || !article ? null : article;
+  return {
+    article: shown, offer: !!shown && !!tour && progress[tour.id] === undefined && !running,
+    accept: () => start(tour!, base, ctx!.user_id, t.tenant.id),
+    dismiss: () => { saveProgress(ctx!.user_id, t.tenant.id, tour!.id, 'skipped'); setProgress(loadProgress(ctx!.user_id, t.tenant.id)); },
+  };
+}
+
+function ScreenHelp({ help, base }: { help: ScreenHelpState; base: string }) {
+  const { article, offer } = help;
+  if (!article) return null;
   return (
     <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
       {offer && (
         <span className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5">
           Primeira vez aqui?
-          <button className="font-semibold underline min-h-9" onClick={() => start(tour, base, ctx!.user_id, t.tenant.id)}>Fazer o tutorial</button>
-          <button className="text-muted underline min-h-9" onClick={() => { saveProgress(ctx!.user_id, t.tenant.id, tour.id, 'skipped'); setProgress(loadProgress(ctx!.user_id, t.tenant.id)); }}>Agora não</button>
+          <button className="font-semibold underline min-h-9" onClick={help.accept}>Fazer o tutorial</button>
+          <button className="text-muted underline min-h-9" onClick={help.dismiss}>Agora não</button>
         </span>
       )}
       <a href={`${base}/ajuda?artigo=${article.slug}`} onClick={onLink} className="inline-flex items-center gap-1 text-muted hover:text-text min-h-9" aria-label="Ajuda desta tela"><HelpCircle className="w-4 h-4" aria-hidden /><span className="hidden sm:inline">Ajuda desta tela</span></a>
@@ -108,6 +119,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
   const role = t.link.role;
   const admin = role === 'admin';
   const pending = usePendingAccess(t.tenant.id, t.can('approve'));
+  const help = useScreenHelp(area, base);
   const items: NavItem[] = [
     // Agrupado por tarefa: operação do dia a dia, comunidade (pessoas e comunicação) e gestão.
     { area: 'painel', label: 'Visão geral', icon: LayoutDashboard, show: admin, group: 'Operação' },
@@ -139,6 +151,26 @@ export function TenantShell({ area, children }: { area: string; children: React.
     return () => document.removeEventListener('keydown', key);
   }, [open]);
   const toggleCollapsed = () => setCollapsed((v) => { try { localStorage.setItem('pp_nav_collapsed', v ? '0' : '1'); } catch { /* ok */ } return !v; });
+
+  const push = (area === 'painel' || area === 'portaria') && <PushPermissionNotice />;
+  const notices = <>
+    {/* Só bloqueio real aparece aqui; o prazo do teste fica em Plano e assinatura e no sino. */}
+    {t.isStaff && state === 'restricted' && (
+      <Alert tone="danger">Assinatura inativa: novos recebimentos estão bloqueados. Consulta, exportação e retirada de encomendas já guardadas continuam liberadas.{t.can('billing') && <> <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Regularizar</a></>}</Alert>
+    )}
+    {t.isStaff && state === 'grace' && t.can('billing') && (
+      <Alert tone="warning">O acesso pago terminou. Período de carência: regularize para não bloquear novos recebimentos. <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Pagar assinatura</a></Alert>
+    )}
+    {t.isStaff && t.can('billing') && (area === 'painel' || area === 'configuracoes') && <ContractNotice tenantId={t.tenant.id} base={base} />}
+  </>;
+  const actions = <><ShiftCountdown /><AppearanceButton /><NotificationBell /><AccountMenu base={base} /></>;
+
+  if (admin) return (
+    <AtlanticoShell area={area} base={base} name={name} subtitle="Administração" logo={logo} title={TITLES[area] || name}
+      groups={GROUPS.map((title) => ({ title, items: items.filter((i) => i.show && i.group === title) })).filter((g) => g.items.length)} bottom={bottom.filter((i) => i.show)}
+      open={open} onOpen={() => setOpen(true)} onClose={(refocus) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }} collapsed={collapsed} onToggle={toggleCollapsed}
+      menuBtn={menuBtn} drawer={drawer} help={help} push={push} notices={notices} actions={actions}>{children}</AtlanticoShell>
+  );
 
   const link = (i: NavItem, mini: boolean) => {
     const active = (i.match || [i.area]).includes(area);
@@ -196,22 +228,12 @@ export function TenantShell({ area, children }: { area: string; children: React.
         <header className="pp-glass sticky top-0 z-30 flex items-center gap-1 border-b border-line px-2 sm:px-4 min-h-14 pt-[env(safe-area-inset-top)]">
           <button ref={menuBtn} onClick={() => setOpen(true)} aria-label="Abrir menu" className="lg:hidden min-h-11 min-w-11 grid place-items-center"><Menu /></button>
           <p className="font-semibold tracking-tight truncate flex-1 px-1">{TITLES[area] || name}</p>
-          <ShiftCountdown />
-          <AppearanceButton />
-          <NotificationBell />
-          <AccountMenu base={base} />
+          {actions}
         </header>
         <main className="w-full max-w-6xl mx-auto px-4 py-6 space-y-4 flex-1">
-          {(area === 'painel' || area === 'portaria') && <PushPermissionNotice />}
-          {/* Só bloqueio real aparece aqui; o prazo do teste fica em Plano e assinatura e no sino. */}
-          {t.isStaff && state === 'restricted' && (
-            <Alert tone="danger">Assinatura inativa: novos recebimentos estão bloqueados. Consulta, exportação e retirada de encomendas já guardadas continuam liberadas.{t.can('billing') && <> <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Regularizar</a></>}</Alert>
-          )}
-          {t.isStaff && state === 'grace' && t.can('billing') && (
-            <Alert tone="warning">O acesso pago terminou. Período de carência: regularize para não bloquear novos recebimentos. <a className="underline" href={`${base}/configuracoes?m=plano`} onClick={onLink}>Pagar assinatura</a></Alert>
-          )}
-          {t.isStaff && t.can('billing') && (area === 'painel' || area === 'configuracoes') && <ContractNotice tenantId={t.tenant.id} base={base} />}
-          <ScreenHelp area={area} base={base} />
+          {push}
+          {notices}
+          <ScreenHelp help={help} base={base} />
           {children}
         </main>
       </div>

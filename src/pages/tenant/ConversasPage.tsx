@@ -6,6 +6,7 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate } from '../../lib/router';
 import { DEMO } from '../../demo/mode';
 import { Alert, Button, Empty, Input, Spinner, toast } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { matches } from '../../lib/chat-search';
 
 interface Chat { jid: string; name: string | null; unit: string | null; phone: string | null; unread: number; at: number; last: { text: string; media: string | null; fromMe: boolean } | null;
@@ -53,7 +54,7 @@ export function ConversasPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold">Conversas do WhatsApp</h1>
+          <PageTitle>Conversas do WhatsApp</PageTitle>
           <p className="text-sm text-muted">Mensagens do WhatsApp dos avisos, do número oficial <OfficialBadge /> e da conexão por QR Code. Os avisos automáticos continuam saindo normalmente.</p>
         </div>
         <Button variant="secondary" onClick={() => void load()}><RefreshCw className="w-4 h-4" aria-hidden /> Atualizar</Button>

@@ -9,6 +9,7 @@ import { dateTime, download, STATUS_LABEL, toCsv, unitName } from '../../lib/for
 import { RELATIONS, relationLabel } from '../../lib/resident-signup';
 import { parseReportQuery } from '../../lib/report-query';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Select, Spinner, toast } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 
 /**
  * Relatórios da administração: encomendas e moradores/unidades.
@@ -38,7 +39,7 @@ export function RelatoriosPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Relatórios</h1>
+        <PageTitle>Relatórios</PageTitle>
         <div role="tablist" aria-label="Tipo de relatório" className="inline-flex rounded-xl border border-line p-1">
           {([['encomendas', 'Encomendas'], ['moradores', 'Moradores e unidades'], ['envios', 'Mensagens enviadas']] as const).map(([k, l]) => (
             <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}

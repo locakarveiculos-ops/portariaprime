@@ -7,6 +7,7 @@ import { reencode } from '../../lib/files';
 import { dateTime, unitName } from '../../lib/format';
 import { loadUnits, matchUnits, type UnitRow } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Chips, Empty, Field, Input, Spinner, inputCls, toast } from '../../components/ui';
+import { PageTitle } from './atlantico/context';
 import { AnnouncementImage } from '../../components/AnnouncementImage';
 import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
 import { ACCEPT, MAX_FILES, checkFile, safeName, sizeText, type FileKind } from '../../lib/announcement-files';
@@ -103,7 +104,7 @@ export function ComunicadosPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold flex items-center gap-2"><Megaphone className="w-6 h-6" aria-hidden /> Comunicados</h1>
+      <PageTitle className="text-2xl font-semibold flex items-center gap-2"><Megaphone className="w-6 h-6" aria-hidden /> Comunicados</PageTitle>
       <Alert>“Todos” inclui moradores e equipe deste condomínio. O comunicado fica na central do app; o push chega aos aparelhos com notificações ativadas, se o canal estiver habilitado no condomínio. Não vai por WhatsApp nem e-mail.</Alert>
       <Card className="space-y-3">
         <Field label="Título"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Ex.: Manutenção do elevador" /></Field>

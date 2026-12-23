@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Package, PackageCheck, Tablet, UserCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Ban, CalendarDays, ClipboardCheck, Clock3, FileWarning, MailWarning, Package, PackageCheck, PackageOpen, PackagePlus, Tablet, TriangleAlert, UserCheck, UserRoundSearch, Warehouse } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate, onLink, query } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
 import { Analysis } from './PainelAnalise';
+import { HeadSlot, PushSlot } from './atlantico/context';
 
 const n = (v: unknown) => Number(v || 0).toLocaleString('pt-BR');
 
@@ -20,6 +21,18 @@ function Kpi({ label, value, hint, href, tone }: { label: string; value: React.R
   return href
     ? <a href={href} onClick={onLink} className="block rounded-2xl border border-line bg-surface p-4 hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-accent">{body}</a>
     : <Card>{body}</Card>;
+}
+
+/** Indicador da operação: rótulo, valor e observação do servidor, com ícone decorativo. */
+function Indicator({ label, value, hint, href, tone, icon: Icon }: { label: string; value: React.ReactNode; hint: React.ReactNode; href: string; tone: 'action' | 'warning' | 'neutral'; icon: React.ElementType }) {
+  return (
+    <a href={href} onClick={onLink} className="at-kpi" data-tone={tone}>
+      <span className="at-chip" aria-hidden><Icon /></span>
+      <p className="at-kpi-label">{label}</p>
+      <p className="at-kpi-value">{value}</p>
+      <p className="at-kpi-hint">{hint}</p>
+    </a>
+  );
 }
 
 /** Portaria (últimos 30 dias): só números, sem dados pessoais. Aparece com o módulo Visitantes contratado. */
@@ -47,7 +60,7 @@ export function PainelPage() {
   const pick = (v: 'operacao' | 'analise') => { setTab(v); try { localStorage.setItem('pp_dash_tab', v); } catch { /* ok */ } };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <HeadSlot>
         <h1 className="text-2xl font-semibold">Visão geral</h1>
         <div role="tablist" className="inline-flex rounded-xl border border-line bg-surface p-1" data-tour="painel-abas">
           {(['operacao', 'analise'] as const).map((v) => (
@@ -55,7 +68,7 @@ export function PainelPage() {
               className={`px-4 min-h-10 rounded-lg text-sm font-medium ${tab === v ? 'bg-primary text-primary-fg' : 'text-text hover:bg-surface-2'}`}>{v === 'operacao' ? 'Operação' : 'Análise'}</button>
           ))}
         </div>
-      </div>
+      </HeadSlot>
       {tab === 'operacao' ? <Operation /> : <Analysis />}
     </div>
   );
@@ -99,86 +112,100 @@ function Operation() {
   const rejected = flags.filter((f) => f.rejected_at).length;
   const unidentified = flags.filter((f) => f.unidentified_reason && !f.rejected_at).length;
   // Prioridade: ação que bloqueia pessoas > risco físico > comunicação > administrativo.
-  const items: [number, string, string, string][] = ([
-    [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`],
-    [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`],
-    [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`],
-    [a.stale_packages, `Encomendas aguardando há mais de ${d.stale_hours} h`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1`],
-    [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`],
-    [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`],
-    [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`],
-    [a.preregistered, 'Pré-registros antigos do totem a conferir', 'Conferir', `${base}/portaria`],
-  ] as [number, string, string, string][]).filter(([c]) => c > 0);
+  const items: [number, string, string, string, React.ElementType, string][] = ([
+    [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`, Ban, 'danger'],
+    [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`, UserRoundSearch, 'warning'],
+    [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`, UserCheck, 'warning'],
+    [a.stale_packages, `Encomendas aguardando há mais de ${d.stale_hours} h`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1`, Clock3, 'warning'],
+    [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`, Warehouse, 'warning'],
+    [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, MailWarning, 'danger'],
+    [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, FileWarning, 'danger'],
+    [a.preregistered, 'Pré-registros antigos do totem a conferir', 'Conferir', `${base}/portaria`, ClipboardCheck, 'warning'],
+  ] as [number, string, string, string, React.ElementType, string][]).filter(([c]) => c > 0);
   const pend = items.reduce((s, [c]) => s + c, 0);
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-tour="painel-kpis">
-        <Kpi label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} />
-        <Kpi label={`Acima de ${d.stale_hours} h`} value={n(d.stale_now)} tone={d.stale_now ? 'warning' : undefined} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1`} />
-        <Kpi label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} />
-        <Kpi label="Pendências que exigem ação" value={n(pend)} tone={pend ? 'danger' : undefined} hint={pend ? `${items.length} tipo(s), detalhados abaixo` : 'nada pendente'} />
-      </div>
-      {t.hasModule('visitors') && <ConciergeKpis />}
-
-      <Card className="space-y-2" data-tour="painel-atencao">
-        <p className="font-semibold">Precisa de atenção</p>
-        {items.length === 0 ? <p className="text-sm text-muted">Nada pendente agora.</p> : (
-          <ul className="divide-y divide-line">
-            {items.map(([c, label, cta, href]) => (
-              <li key={label} className={`py-2 flex items-center justify-between gap-3 text-sm ${label.startsWith('Encomendas recusadas') ? 'text-danger font-semibold border-l-4 border-danger bg-danger-bg pl-3 rounded-r-lg' : ''}`}>
-                <span><strong className="tabular-nums">{n(c)}</strong> · {label}</span>
-                <a href={href} onClick={onLink} className="shrink-0 underline min-h-10 inline-flex items-center">{cta}</a>
-              </li>
-            ))}
+    <div className="at-overview">
+      <section className="at-hero" data-tour="painel-atencao" aria-label="Precisa de atenção">
+        <div className="at-hero-total">
+          <h2><TriangleAlert aria-hidden />Precisa de atenção</h2>
+          <p className="at-hero-number">{n(pend)}</p>
+          <p className="at-hero-label">Pendências que exigem ação<span>{pend ? `${items.length} tipo(s)` : 'nada pendente'}</span></p>
+        </div>
+        {items.length === 0 ? <p className="at-hero-empty">Nada pendente agora.</p> : (
+          <ul>
+            {items.map(([c, label, cta, href, Icon, tone]) => {
+              const [text, detail] = label.split(/ (?=\()/);
+              return (
+                <li key={label} data-tone={tone} data-first={label.startsWith('Encomendas recusadas') || undefined}>
+                  <span className="at-hero-icon" aria-hidden><Icon /></span>
+                  <strong>{n(c)}</strong>
+                  <span className="at-hero-text">{text}{detail && <small> {detail}</small>}</span>
+                  <a href={href} onClick={onLink}>{cta}<ArrowUpRight aria-hidden /></a>
+                </li>
+              );
+            })}
           </ul>
         )}
-      </Card>
+      </section>
 
-      <div className="grid lg:grid-cols-3 gap-3">
-        <Card className="space-y-3">
-          <p className="font-semibold">Hoje</p>
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <div><p className="text-muted text-xs">Recebidas</p><p className="text-2xl font-semibold tabular-nums">{n(d.received_today)}</p></div>
-            <div><p className="text-muted text-xs">Retiradas</p><p className="text-2xl font-semibold tabular-nums">{n(d.picked_today)}</p></div>
+      <div className="at-grid">
+        <div className="at-primary">
+          <div className="at-kpis" data-tour="painel-kpis">
+            <Indicator icon={Package} tone="action" label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} />
+            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Acima de ${d.stale_hours} h`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1`} />
+            <Indicator icon={Warehouse} tone="neutral" label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} />
           </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            {t.isStaff && <Button variant="secondary" onClick={() => navigate(`${base}/portaria?aba=receber`)}><Package className="w-4 h-4" /> Receber</Button>}
-            {t.isStaff && <Button variant="secondary" onClick={() => navigate(`${base}/portaria?aba=entregar`)}><PackageCheck className="w-4 h-4" /> Entregar</Button>}
-            {t.can('approve') && a.access_requests > 0 && <Button variant="secondary" onClick={() => navigate(`${base}/pessoas?aba=solicitacoes`)}><UserCheck className="w-4 h-4" /> Aprovar cadastros</Button>}
-            {t.isStaff && <Button variant="ghost" onClick={() => navigate(`${base}/totem-equipe`)}><Tablet className="w-4 h-4" /> Abrir totem</Button>}
-          </div>
-        </Card>
-        <Card className="lg:col-span-2" data-tour="painel-ocupacao">
-          <p className="font-semibold mb-3">Ocupação por local</p>
-          {d.locations.length === 0 ? <Empty title="Nenhum local de guarda">Cadastre estantes em Configurações › Operação e armazenamento.</Empty> : (
-            <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
-              {d.locations.slice(0, 10).map((o: any) => {
-                const p = Math.round((o.used / o.capacity) * 100);
-                return (
-                  <li key={o.id}>
-                    <div className="flex justify-between text-sm gap-2"><span className="truncate">{[o.rack, o.shelf].filter(Boolean).join(' › ') || o.code}{o.is_contingency ? ' (contingência)' : ''}</span><span className="tabular-nums shrink-0">{o.used}/{o.capacity}</span></div>
-                    <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Ocupação ${o.code}: ${p}%`}>
-                      <div className={`h-full ${p >= 100 ? 'bg-danger' : p >= 85 ? 'bg-warning' : 'bg-secondary'}`} style={{ width: `${Math.min(p, 100)}%` }} />
-                    </div>
+          {t.hasModule('visitors') && <div className="at-visitors"><ConciergeKpis /></div>}
+          <Card className="at-activity">
+            <div className="at-card-head"><h2>Atividade recente</h2><a href={`${base}/relatorios`} onClick={onLink}>Histórico completo<ArrowRight aria-hidden /></a></div>
+            {d.recent.length === 0 ? <p className="text-sm text-muted">Nenhuma movimentação ainda.</p> : <>
+              <p className="at-columns" aria-hidden><span>Movimento</span><span>Unidade</span><span>Origem</span><span>Data e hora</span></p>
+              <ul>
+                {d.recent.map((r: any) => (
+                  <li key={r.id + r.kind} data-kind={r.kind}>
+                    <span className="at-move"><span className="at-chip" aria-hidden>{r.kind === 'picked' ? <ArrowUpRight /> : <PackageOpen />}</span>{r.kind === 'picked' ? 'Retirada' : 'Recebida'}</span>
+                    <span className="at-dot"> · </span><span className="at-unit">{r.unit || '—'}</span><span className="at-dot"> · </span><span className="at-from">{r.carrier}</span>
+                    <span className="at-when">{dateTime(r.at, t.tenant.timezone)}</span>
                   </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-      </div>
+                ))}
+              </ul>
+            </>}
+          </Card>
+        </div>
 
-      <Card>
-        <div className="flex items-center justify-between mb-2"><p className="font-semibold">Atividade recente</p><a href={`${base}/relatorios`} onClick={onLink} className="text-sm underline">Histórico completo</a></div>
-        {d.recent.length === 0 ? <p className="text-sm text-muted">Nenhuma movimentação ainda.</p> : (
-          <ul className="divide-y divide-line text-sm">
-            {d.recent.map((r: any) => (
-              <li key={r.id + r.kind} className="py-2 flex justify-between gap-2"><span className="truncate">{r.kind === 'picked' ? 'Retirada' : 'Recebida'} · {r.unit || '—'} · {r.carrier}</span><span className="text-muted shrink-0">{dateTime(r.at, t.tenant.timezone)}</span></li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      <p className="text-xs text-muted">Valores calculados no servidor, no fuso {d.timezone}. Atualizado em {dateTime(d.as_of, t.tenant.timezone)}.</p>
+        <div className="at-secondary">
+          <Card className="at-today">
+            <h2><CalendarDays aria-hidden />Hoje</h2>
+            <dl><div><dt>Recebidas</dt><dd>{n(d.received_today)}</dd></div><div><dt>Retiradas</dt><dd>{n(d.picked_today)}</dd></div></dl>
+            <div className="at-today-actions">
+              {t.isStaff && <Button onClick={() => navigate(`${base}/portaria?aba=receber`)}><PackagePlus className="w-4 h-4" aria-hidden /> Receber</Button>}
+              {t.isStaff && <Button variant="secondary" onClick={() => navigate(`${base}/portaria?aba=entregar`)}><PackageCheck className="w-4 h-4" aria-hidden /> Entregar</Button>}
+              {t.can('approve') && a.access_requests > 0 && <Button variant="secondary" onClick={() => navigate(`${base}/pessoas?aba=solicitacoes`)}><UserCheck className="w-4 h-4" aria-hidden /> Aprovar cadastros</Button>}
+              {t.isStaff && <Button variant="ghost" className="at-totem" onClick={() => navigate(`${base}/totem-equipe`)}><Tablet className="w-4 h-4" aria-hidden /> Abrir totem</Button>}
+            </div>
+          </Card>
+          <Card className="at-places" data-tour="painel-ocupacao">
+            <h2>Ocupação por local</h2>
+            {d.locations.length === 0 ? <div className="at-places-empty"><Warehouse aria-hidden /><Empty title="Nenhum local de guarda">Cadastre estantes em Configurações › Operação e armazenamento.</Empty></div> : (
+              <ul>
+                {d.locations.slice(0, 10).map((o: any) => {
+                  const p = Math.round((o.used / o.capacity) * 100);
+                  return (
+                    <li key={o.id}>
+                      <div className="flex justify-between text-sm gap-2"><span className="min-w-0 break-words">{[o.rack, o.shelf].filter(Boolean).join(' › ') || o.code}{o.is_contingency ? ' (contingência)' : ''}</span><span className="tabular-nums shrink-0">{o.used}/{o.capacity}</span></div>
+                      <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Ocupação ${o.code}: ${p}%`}>
+                        <div className={`h-full ${p >= 100 ? 'bg-danger' : p >= 85 ? 'bg-warning' : 'bg-secondary'}`} style={{ width: `${Math.min(p, 100)}%` }} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+          <PushSlot />
+        </div>
+      </div>
+      <p className="at-footnote"><Clock3 aria-hidden /><span>Valores calculados no servidor, no fuso {d.timezone}. Atualizado em {dateTime(d.as_of, t.tenant.timezone)}.</span></p>
     </div>
   );
 }

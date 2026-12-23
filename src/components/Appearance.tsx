@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { Check, Monitor, Moon, Palette, Sun, Building2, Type } from 'lucide-react';
 import { getAppearance, PALETTES, setAppearance, subscribeAppearance, type ModePref } from '../lib/theme';
 import { Modal } from './ui';
+import { usePortalHost } from './portal-host';
+import { SindicoThemePicker } from '../pages/tenant/atlantico/context';
 
 export const useAppearance = () => useSyncExternalStore(subscribeAppearance, getAppearance, getAppearance);
 
@@ -26,6 +28,7 @@ export function AppearancePanel() {
   const a = useAppearance();
   return (
     <div className="space-y-5">
+      <SindicoThemePicker />
       <section aria-labelledby="ap-modo" className="space-y-2">
         <h3 id="ap-modo" className="text-sm font-semibold">Tema</h3>
         <div role="radiogroup" aria-labelledby="ap-modo" className="grid grid-cols-2 gap-2">
@@ -62,10 +65,11 @@ export function AppearancePanel() {
 /** Botão do cabeçalho que abre a aparência. */
 export function AppearanceButton({ className = '' }: { className?: string }) {
   const [open, setOpen] = useState(false);
+  const host = usePortalHost();
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label="Aparência: tema e cores" title="Aparência"
       className={`min-h-11 min-w-11 grid place-items-center rounded-xl text-muted hover:text-text hover:bg-surface-2 ${className}`}><Palette className="w-5 h-5" aria-hidden /></button>
     {/* Portal: o botão fica em cabeçalhos fixos (camada própria); o pop-up precisa ficar acima de tudo. */}
-    {open && createPortal(<Modal title="Aparência" onClose={() => setOpen(false)}><AppearancePanel /></Modal>, document.body)}
+    {open && createPortal(<Modal title="Aparência" onClose={() => setOpen(false)}><AppearancePanel /></Modal>, host)}
   </>;
 }
