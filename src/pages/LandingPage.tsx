@@ -239,15 +239,16 @@ export default function LandingPage() {
           </ul>
         </section>
 
-        {/* Vídeo demonstrativo: horizontal no computador, vertical no celular. Só carrega ao tocar (preload="none"). */}
+        {/* Vídeo demonstrativo: horizontal no computador, vertical no celular. Só carrega ao tocar (preload="none").
+            Ao trocar os arquivos, aumente o ?v=: /video fica 7 dias em cache no navegador. */}
         <section id="video" className="lp-wrap lp-video" aria-labelledby="video-h">
-          <h2 id="video-h">Veja o Portaria Prime em 1 minuto</h2>
+          <h2 id="video-h">Veja o Portaria Prime em 40 segundos</h2>
           <p>Da chegada da encomenda ao comprovante de retirada, com as telas reais do sistema.</p>
           <div className="lp-video-box">
             <video key={demo} className="block w-full h-auto" controls playsInline preload="none"
-              poster={`/video/demonstracao-${demo}.webp`} aria-label="Vídeo demonstrativo do Portaria Prime"
+              poster={`/video/demonstracao-${demo}.webp?v=2`} aria-label="Vídeo demonstrativo do Portaria Prime"
               style={{ aspectRatio: demo === '16x9' ? '16 / 9' : '9 / 16' }}>
-              <source src={`/video/demonstracao-${demo}.mp4`} type="video/mp4" />
+              <source src={`/video/demonstracao-${demo}.mp4?v=2`} type="video/mp4" />
             </video>
           </div>
           <div className="lp-links"><a href="/tutoriais" onClick={onLink}><ClipboardList aria-hidden />Tutoriais por perfil</a><a href={plansUrl} {...NEW_TAB}><FileCheck2 aria-hidden />Consultar planos vigentes</a></div>
