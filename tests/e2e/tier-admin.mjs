@@ -1,0 +1,50 @@
+// Super Admin e propostas com as duas tabelas de faixas (nova: PLANO 99 … PLANO 1000; anterior: PLANO N até N unidades).
+// Dados fictícios, servidor simulado, nenhuma escrita real. As respostas do banco são conferidas em tests/db/faixas-novas-contratacoes.
+//   VITE_SUPABASE_URL=https://e2e-teste.supabase.co VITE_SUPABASE_ANON_KEY=anon-e2e vite build --outDir /tmp/pp-dist-e2e
+//   node tests/static-gzip-server.mjs /tmp/pp-dist-e2e 3018 &  APP=http://127.0.0.1:3018 node tests/e2e/tier-admin.mjs
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { chromium } from '@playwright/test';
+
+const APP = process.env.APP || 'http://127.0.0.1:3018', { SHOTS } = process.env; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, AT = '2026-12-26T12:00:00Z', N = (s) => s.replace(/\s+/g, ' ').trim();
+const session = { access_token: 'e2e', refresh_token: 'e2e', token_type: 'bearer', expires_in: 36000, expires_at: Math.floor(Date.now() / 1000) + 36000, user: { id: id(1), email: 'pessoa@e2e.invalid', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, factors: [] } };
+const tenant = (n, name, offer_units) => ({ id: id(n), tenant_id: id(n), name, slug: `cond-${n}`, status: 'active', plan_code: 'plano_400', plan_name: offer_units ? 'PLANO 300' : 'PLANO 400', offer_units, subscription_status: 'trialing', commercial_state: 'full', trial_state: 'active', trial_ends_at: '2027-01-26T12:00:00Z', period_end: null, created_at: AT });
+const NEW = tenant(10, 'Condomínio Novo', 399), OLD = tenant(11, 'Condomínio Anterior', null), quote = { id: id(95), protocol: 'ORC-1', contact_name: 'Pessoa Fictícia', email: 'teste@e2e.invalid', org_name: 'Condomínio Proposta', org_kind: 'condominio', units: 301, concierges: 1, condos_count: 1, status: 'em_analise', created_at: AT };
+const caps = 'tenants trials plans plan_limits plan_publish plan_price quotes quote_manage costs costs_manage overview'.split(' ');
+const proposal = (version, plan_name, limits) => ({ id: id(200 + version), version, status: 'draft', plan_code: 'plano_400', plan_name, cycle: 'monthly', amount_cents: 29990, limits, valid_days: 15, valid_until: null, conditions: 'Condições fictícias.', protocol: null });
+const browser = await chromium.launch({ channel: 'msedge' });
+try {
+  for (const width of [1440, 390]) {
+    const mobile = width < 500, ctx = await browser.newContext({ viewport: { width, height: 900 }, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block', locale: 'pt-BR' }), writes = [], errors = [];
+    await ctx.addInitScript((s) => localStorage.setItem('sb-e2e-teste-auth-token', JSON.stringify(s)), session);
+    const RPC = { my_context: () => ({ user_id: id(1), email: session.user.email, email_verified: true, platform_admin: true, tenants: [] }), platform_context: () => ({ user_id: id(1), role: 'owner', capabilities: caps }), platform_overview: () => ({}), funnel_summary: () => [],
+      platform_list: (a) => { const rows = a.p_section === 'plans' ? [{ id: id(50), name: 'PLANO 400', code: 'plano_400', published: true, prices: [], entitlements: {} }, { id: id(51), name: 'PLANO 1000', code: 'plano_1000', published: true, prices: [], entitlements: {} }, { id: id(52), name: 'Sob medida', code: 'sob-medida', published: true, prices: [], entitlements: {} }] : [NEW, OLD]; return { rows, total: rows.length }; },
+      platform_tenant_detail: (a) => { const t = a.p_tenant === NEW.id ? NEW : OLD; return { tenant: t, subscription: { status: 'trialing', plan_code: t.plan_code, offer_units: t.offer_units }, counts: {}, courtesies: [] }; },
+      commercial_overview: () => ({ costs: [], missing: [], scenarios: [], policy: { discount_pct: 5, campaign_active: false, criteria_text: null, updated_at: AT }, drafts: [], plans: [{ code: 'plano_400', name: 'PLANO 400', is_custom: false, price_month_cents: 29990, typical: null, high: null }] }),
+      quote_list: () => ({ total: 1, rows: [quote] }), quote_detail: () => ({ quote, events: [], suggestion: { status: 'catalog', plan: 'plano_400', plan_name: 'PLANO 300', cycle: 'monthly', suggested_cents: 29990, reason: 'Preço de catálogo.' }, proposals: [proposal(2, 'PLANO 300', { min_units: 300, max_units: 399 }), proposal(1, 'PLANO 400', { max_units: 400 })] }),
+      quote_action: (a) => { writes.push(a); return { ok: true }; }, proposal_view: () => ({ org_name: 'Condomínio Proposta', units: 301, condos_count: 1, plan_name: 'PLANO 300', cycle: 'monthly', amount_cents: 29990, limits: { min_units: 300, max_units: 399, max_concierges: 2 }, valid_until: '2027-01-10T12:00:00Z', conditions: 'Condições fictícias.', status: 'sent', protocol: 'PP-1', version: 1 }) };
+    await ctx.route('**/*', (r) => { const u = new URL(r.request().url()), json = (b) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }); if (u.pathname.startsWith('/api/')) return json({}); if (u.origin === new URL(APP).origin) return r.continue(); if (!u.hostname.endsWith('supabase.co')) return r.abort(); if (u.pathname.startsWith('/auth/v1/')) return json(session.user); const name = /\/rpc\/(\w+)/.exec(u.pathname)?.[1]; return json(name ? RPC[name]?.(JSON.parse(r.request().postData() || '{}')) ?? null : []); });
+    const page = await ctx.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', (e) => errors.push(e.message)); await page.goto(`${APP}/admin`);
+    const main = page.locator('main'), go = async (name) => { if (mobile) await page.getByRole('button', { name: 'Abrir menu' }).click(); await page.getByRole('navigation').getByRole('button', { name, exact: true }).first().click(); }, shot = (n) => SHOTS && page.screenshot({ path: `${SHOTS}/admin-${n}-${width}.png` });
+    const wide = async (w) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `rolagem lateral ${w} ${width}`);
+    await go('Condomínios'); await main.getByText('Condomínio Novo').first().waitFor(); let t = N(await main.innerText());
+    assert.match(t, /Condomínio Novo.*?PLANO 300 · 300 a 399 unidades/); assert.match(t, /Condomínio Anterior.*?PLANO 400 · 301 a 400 unidades \(tabela anterior\)/); await wide('condomínios'); await shot('condominios');
+    for (const [x, plan, selected, count] of [[NEW, 'PLANO 300 · 300 a 399 unidades', 'PLANO 300 · 300 a 399 unidades (atual)', 10], [OLD, 'PLANO 400 · 301 a 400 unidades (tabela anterior)', 'PLANO 400 · 301 a 400 unidades (tabela anterior) (atual)', 10]]) {
+      await main.getByRole('button', { name: 'Ver detalhes' }).nth(x === NEW ? 0 : 1).click(); const d = page.getByRole('dialog', { name: `Detalhes · ${x.name}` }); await d.getByText(`Plano: ${plan}`).waitFor(); await d.getByRole('button', { name: 'Trocar plano' }).click();
+      const s = page.getByLabel('Plano (faixa por unidades)'); await s.waitFor(); assert.equal(await s.inputValue(), 'plano_400'); await s.scrollIntoViewIfNeeded(); assert.ok(await s.evaluate((e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; }), 'a troca abre na frente do detalhe'); assert.equal(N(await s.locator('option:checked').innerText()), selected); assert.equal(await s.locator('option').count(), count); assert.equal((await s.locator('option').allInnerTexts()).filter((o) => /anterior/.test(o)).length, x === OLD ? 10 : 0); await shot(`troca-${x === NEW ? 'nova' : 'anterior'}`);
+      for (let k = 0; k < 3 && (await page.getByRole('dialog').count()); k++) { await page.keyboard.press('Escape'); await page.waitForTimeout(120); } assert.equal(await page.getByRole('dialog').count(), 0);
+    }
+    await go('Planos'); await main.getByText('PLANO 300 (300 a 399 unidades)').waitFor(); t = N(await main.innerText()); assert.match(t, /PLANO 900 \(900 a 999 unidades\) e PLANO 1000 \(1\.000 unidades\)/); assert.match(t, /Fora da venda por faixa/); await wide('planos');
+    await go('Custos e viabilidade'); await main.getByText('Venda nova: PLANO 300 (300 a 399 unidades)').waitFor();
+    await go('Orçamentos e propostas'); await main.getByText('ORC-1').waitFor(); await main.getByRole('button', { name: /Abrir|ORC-1/ }).first().click(); await page.getByText('Sugestão (interna, não é promessa)').waitFor(); t = N(await page.locator('body').innerText()); assert.match(t, /v2 · PLANO 300 \(300 a 399 unidades\) · R\$ 299,90/); assert.match(t, /v1 · PLANO 400 · R\$ 299,90/);
+    const plan = page.getByLabel('Plano', { exact: true }); assert.equal(N(await plan.locator('option:checked').innerText()), 'PLANO 300 — 300 a 399 unidades'); assert.equal(await plan.locator('option').count(), 12); await shot('proposta');
+    for (const [label, data] of [['PLANO 300 — 300 a 399 unidades', { plan: 'plano_400', offer_units: 300 }], ['PLANO 1000 — 1.000 unidades', { plan: 'plano_1000', offer_units: 1000 }], ['Sob medida', { plan: 'sob-medida' }]]) {
+      await plan.selectOption({ label }); await page.getByLabel('Condições').fill('Condições fictícias de teste.'); await page.getByRole('button', { name: 'Criar rascunho' }).click(); await page.getByLabel('Justificativa (registrada no histórico)').fill('Justificativa de teste'); await page.getByRole('button', { name: 'Confirmar', exact: true }).click(); await page.getByLabel('Justificativa (registrada no histórico)').waitFor({ state: 'detached' });
+      const sent = writes.at(-1); assert.equal(sent.p_action, 'proposal_draft'); const { plan: p, offer_units } = sent.p_data; assert.deepEqual({ plan: p, ...(offer_units ? { offer_units } : {}) }, data);
+    }
+    await page.goto(`${APP}/proposta#${'a'.repeat(64)}`); await page.getByText('Condomínio Proposta').waitFor(); assert.match(N(await page.locator('main').innerText()), /Plano PLANO 300 .*Unidades 300 a 399 unidades/); await wide('proposta');
+    assert.deepEqual(errors, []); await ctx.close(); console.log(`ok @${width}: lista, detalhe, troca, catálogo, custos, propostas e página da proposta`);
+  }
+  console.log('OK tier-admin');
+} finally { await browser.close(); }

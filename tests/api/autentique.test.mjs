@@ -20,8 +20,8 @@ const data = { id: ACC, tenant_id: T, accepted_at: '2026-11-11T15:00:00Z', timez
   terms: { source: 'catalog', plan_name: 'Profissional', plan_code: 'profissional', cycle: 'monthly', amount_cents: 16900, limits: { max_units: 400, max_concierges: 2 } },
   trial_started_at: '2026-11-11T15:00:00Z', trial_ends_at: '2026-12-11T15:00:00Z' };
 
-test('contrato v1.2 oficial: 24 cláusulas + 7ª-A, 2 anexos, contratada real, sem "minuta"', () => {
-  assert.equal(meta.version, '1.2');
+test('contrato v1.3 oficial: 24 cláusulas + 7ª-A, 2 anexos, contratada real, sem "minuta"', () => {
+  assert.equal(meta.version, '1.3');
   assert.equal((body.match(/^## CLÁUSULA \d+ª /gm) || []).length, 24);
   assert.match(body, /^## CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO DE APARELHO CELULAR/m);
   assert.match(body, /## ANEXO I –/); assert.match(body, /## ANEXO II –/);

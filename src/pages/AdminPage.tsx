@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FilePen, Funnel as FunnelIcon, Globe, Layers, ListFilter, MousePointerClick, Rocket, UserPlus } from 'lucide-react';
 import { friendly, rpc } from '../lib/api';
 import { brl, dateTime, download, toCsv } from '../lib/format';
+import { planLabel, saleLabel } from '../lib/tiers';
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner } from '../components/ui';
 import { SuperAdminRoot, SuperAdminShell } from './admin/SuperAdminShell';
 import OverviewPanel from './admin/OverviewPanel';
@@ -26,7 +27,7 @@ import { ACTION_LABELS, PlatformContext, Row, UUID, rowActions } from './admin/p
 const COLUMNS: Record<string, [string, string][]> = {
   tenants: [['name', 'Condomínio'], ['slug', 'Endereço'], ['status', 'Situação'], ['plan_code', 'Plano'], ['subscription_status', 'Assinatura'], ['commercial_state', 'Acesso comercial'], ['trial_ends_at', 'Fim do teste'], ['period_end', 'Fim do período pago']],
   trials: [['name', 'Condomínio'], ['trial_state', 'Teste'], ['trial_ends_at', 'Fim do teste'], ['status', 'Situação'], ['plan_code', 'Plano']],
-  plans: [['name', 'Plano'], ['code', 'Código'], ['published', 'Publicado'], ['prices', 'Preços atuais'], ['entitlements', 'Franquias']],
+  plans: [['name', 'Plano'], ['code', 'Código'], ['sale', 'Venda nova'], ['published', 'Publicado'], ['prices', 'Preços atuais'], ['entitlements', 'Franquias']],
   orders: [['tenant_id', 'Condomínio'], ['status', 'Situação'], ['amount_cents', 'Valor'], ['cycle', 'Ciclo'], ['kind', 'Tipo'], ['paid_at', 'Pagamento'], ['created_at', 'Criação']],
   incidents: [['order_id', 'Pedido'], ['kind', 'Tipo'], ['resolved_at', 'Resolução'], ['created_at', 'Criação']],
   users: [['full_name', 'Nome'], ['email', 'E-mail protegido'], ['tenant_id', 'Condomínio'], ['user_id', 'Usuário'], ['role', 'Papel local'], ['status', 'Vínculo']],
@@ -40,7 +41,9 @@ const FUNNEL_LABEL: Record<string, string> = { landing_view: 'Visitaram a págin
 const FUNNEL_ICON: Record<string, React.ElementType> = { landing_view: Globe, pricing_view: Layers, cta_trial_click: MousePointerClick, signup_started: FilePen, signup_completed: UserPlus, trial_started: Rocket };
 const DEFAULT_FILTERS = { query: '', status: '', tenant: '', from: '', to: '' };
 type Filters = typeof DEFAULT_FILTERS;
-function display(key: string, value: unknown): string {
+function display(key: string, value: unknown, row?: Row): string {
+  if (key === 'plan_code') return planLabel(value as string | null, row?.offer_units);
+  if (key === 'sale') return saleLabel(row?.code) || 'Fora da venda por faixa';
   if (value == null) return '—';
   if (key === 'amount_cents') return brl(Number(value));
   if (key.endsWith('_at') || ['trial_ends_at', 'period_end'].includes(key)) return dateTime(String(value));
@@ -145,16 +148,16 @@ export default function AdminPage() {
       <section data-tour="platform-results" aria-label="Resultados autorizados" aria-busy={loading} className="space-y-4">
         {loading ? <Spinner /> : section === 'overview' ? overview ? <OverviewPanel overview={overview} metrics={METRICS} /> : !error && <Alert>Visão geral não autorizada para este papel. Escolha uma área disponível.</Alert> : result ? <>
           <div className="flex flex-wrap justify-between gap-3 items-center"><p className="text-sm" role="status">{result.total} registro(s) · página {page + 1} de {Math.max(1, Math.ceil(result.total / 25))} · até 25 por página</p><Button variant="secondary" disabled={!result.rows.length} onClick={() => {
-            const safeRows = result.rows.map(row => Object.fromEntries(columns.map(([key]) => [key, display(key, row[key])])));
+            const safeRows = result.rows.map(row => Object.fromEntries(columns.map(([key]) => [key, display(key, row[key], row)])));
             download(`plataforma-${listSection}-pagina-${page + 1}.csv`, toCsv(safeRows, columns));
           }}>Exportar esta página CSV</Button></div>
-          {result.rows.length === 0 ? <Card>Nenhum registro para os filtros aplicados.</Card> : <div className="space-y-3">{result.rows.map((row, index) => <Card key={String(row.id || index)} className="space-y-3"><dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">{columns.map(([key, label]) => <div key={key} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words whitespace-pre-wrap">{display(key, row[key])}</dd></div>)}</dl><div className="flex flex-wrap gap-2 border-t border-line pt-3">{['tenants', 'trials'].includes(listSection) && <Button variant="secondary" onClick={() => setDetailTenant(String(row.id || row.tenant_id))}>Ver detalhes</Button>}{section !== 'reports' && rowActions(listSection, row, context).map(name => <Button key={name} variant="secondary" onClick={() => setAction({ name, row })}>{ACTION_LABELS[name]}</Button>)}</div></Card>)}</div>}
+          {result.rows.length === 0 ? <Card>Nenhum registro para os filtros aplicados.</Card> : <div className="space-y-3">{result.rows.map((row, index) => <Card key={String(row.id || index)} className="space-y-3"><dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">{columns.map(([key, label]) => <div key={key} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words whitespace-pre-wrap">{display(key, row[key], row)}</dd></div>)}</dl><div className="flex flex-wrap gap-2 border-t border-line pt-3">{['tenants', 'trials'].includes(listSection) && <Button variant="secondary" onClick={() => setDetailTenant(String(row.id || row.tenant_id))}>Ver detalhes</Button>}{section !== 'reports' && rowActions(listSection, row, context).map(name => <Button key={name} variant="secondary" onClick={() => setAction({ name, row })}>{ACTION_LABELS[name]}</Button>)}</div></Card>)}</div>}
           <div className="flex justify-between gap-3"><Button variant="secondary" disabled={page === 0} onClick={() => { setResult(null); setPage(p => p - 1); }}>Página anterior</Button><Button variant="secondary" disabled={(page + 1) * 25 >= result.total} onClick={() => { setResult(null); setPage(p => p + 1); }}>Próxima página</Button></div>
         </> : !error && <Alert>Esta consulta não está autorizada para seu papel. Escolha uma fonte disponível.</Alert>}
       </section>
       {section === 'overview' && context.role === 'owner' && <Funnel from={filters.from} to={filters.to} />}
     </>}
-    {action && <ActionDialog action={action.name} row={action.row} onClose={() => setAction(null)} onDone={message => { setAction(null); setNotice(message); setResult(null); setVersion(v => v + 1); }} />}
     {detailTenant && <TenantDetailModal tenantId={detailTenant} context={context} onClose={() => setDetailTenant(null)} onAction={(name, row) => { setAction({ name, row }); }} />}
+    {action && <ActionDialog action={action.name} row={action.row} onClose={() => setAction(null)} onDone={message => { setAction(null); setNotice(message); setResult(null); setVersion(v => v + 1); }} />}
   </SuperAdminShell>;
 }

@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { KioskPlanNote } from '../components/KioskPilotForm';
 import { AddonService, loadAddons, loadCatalog, PlanRow } from '../lib/catalog';
 import { TierPricing } from '../components/TierPricing';
-import { perUnitCents, rangeLabel, tierForUnits, tierPlans, tierRange } from '../lib/tiers';
+import { offerForCode, OfferTier, offerTierForUnits, offerTiers, parseUnits, perUnitCents, rangeLabel } from '../lib/tiers';
 import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { track } from '../lib/funnel';
@@ -33,7 +33,7 @@ async function sha256(text: string) {
 }
 
 /** Contrato com os dados desta contratação no lugar dos campos do contratante (só na tela; o documento base não muda). */
-function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: Cycle, amount: number | null, tiers: PlanRow[]) {
+function fillContract(md: string, f: typeof empty, plan: OfferTier<PlanRow> | null, cycle: Cycle, amount: number | null) {
   const monthly = amount != null ? Math.round(amount / CYCLE_MONTHS[cycle]) : null;
   const unit = plan ? perUnitCents(plan) : null;
   const v: Record<string, string> = {
@@ -41,7 +41,7 @@ function fillContract(md: string, f: typeof empty, plan: PlanRow | null, cycle: 
     SINDICO_NOME: f.repName, SINDICO_EMAIL: f.repEmail, SINDICO_TELEFONE: f.repPhone,
     PLANO_NOME: plan ? `${plan.name} (${CYCLE_LABEL[cycle].toLowerCase()})` : '',
     PLANO_VALOR_MENSAL: monthly != null ? brl(monthly).replace(/^R\$\s?/, '') : '',
-    PLANO_FAIXA_UNIDADES: plan ? `de ${rangeLabel(tierRange(plan, tiers))}` : '',
+    PLANO_FAIXA_UNIDADES: plan ? `${plan.offer.min < plan.offer.max ? 'de ' : ''}${rangeLabel(plan.offer)}` : '',
     PLANO_CUSTO_UNIDADE: unit != null ? brl(unit) : '',
     PLANO_CUSTO_UNIDADE_DESCRICAO: unit != null ? `${brl(unit)} por unidade/mês (referência da tabela mensal)` : '',
     PLANO_LIMITE_DESCRICAO: plan?.ent ? `até ${plan.ent.max_units} unidades e ${plan.ent.max_concierges} portaria(s)` : '',
@@ -61,10 +61,10 @@ export default function PlanosPage() {
   const { session } = useSession();
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [catalogError, setCatalogError] = useState(false);
-  const [units, setUnits] = useState(() => Math.max(1, Number(query('unidades')) || Number(query('plano')?.match(/^plano_(\d+)$/)?.[1]) || 120));
+  const [units, setUnits] = useState(() => parseUnits(query('unidades')) || offerForCode(query('plano'))?.number || 120);
   const [addons, setAddons] = useState<AddonService[]>([]);
   const [cycle, setCycle] = useState<Cycle>(((['monthly', 'quarterly', 'yearly'] as const).find((c) => c === query('ciclo'))) || 'yearly');
-  const [f, setF] = useState(() => ({ ...empty, units: query('unidades')?.replace(/\D/g, '').slice(0, 5) || '' }));
+  const [f, setF] = useState(() => ({ ...empty, units: String(parseUnits(query('unidades')) || '') }));
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,13 +72,13 @@ export default function PlanosPage() {
   const legal = useLegalDoc('contrato_saas');
 
   useEffect(() => { document.title = 'Planos e contrato · Portaria Prime'; loadCatalog().then(setPlans).catch(() => setCatalogError(true)); loadAddons().then(setAddons); }, []);
-  const selectable = useMemo(() => tierPlans(plans || []), [plans]);
-  const plan = tierForUnits(units, selectable);
+  const selectable = useMemo(() => offerTiers(plans || []), [plans]);
+  const plan = offerTierForUnits(units, selectable);
   const planCode = plan?.code || '';
   const price = (p: PlanRow | null, c: Cycle) => p?.prices.find((x) => x.cycle === c)?.amount_cents ?? null;
   const amount = price(plan, cycle);
   const monthly = price(plan, 'monthly');
-  const filled = useMemo(() => (legal?.doc ? fillContract(legal.doc.content_md, f, plan, cycle, amount, selectable) : ''), [legal, f, plan, cycle, amount, selectable]);
+  const filled = useMemo(() => (legal?.doc ? fillContract(legal.doc.content_md, f, plan, cycle, amount) : ''), [legal, f, plan, cycle, amount]);
   const toc = useMemo(() => (legal?.doc ? headings(legal.doc.content_md) : []), [legal]);
   const set = (k: keyof typeof empty, mask?: (v: string) => string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: mask ? mask(e.target.value) : e.target.value }));
@@ -99,7 +99,7 @@ export default function PlanosPage() {
     try {
       const documentSha256 = legal.doc.sha256 || await sha256(legal.doc.content_md);
       const r = await api<{ protocol: string; amount_cents: number }>('/api/plan-request', {
-        plan: planCode, cycle, condoName: f.condoName, cnpj: f.cnpj, units: f.units ? Number(f.units) : null, city: f.city, uf: f.uf || null,
+        plan: planCode, cycle, condoName: f.condoName, cnpj: f.cnpj, units: f.units ? Number(f.units) : null, simulatedUnits: units, city: f.city, uf: f.uf || null,
         repName: f.repName, repRole: f.repRole, repEmail: f.repEmail, repPhone: f.repPhone, agree, documentSha256, documentVersion: legal.doc.version, website: f.website,
       });
       track('cta_trial_click', planCode);
@@ -107,7 +107,7 @@ export default function PlanosPage() {
     } catch (err: any) { setError(err.message || 'Não foi possível enviar agora. Tente de novo.'); } finally { setBusy(false); }
   };
   const startTrial = () => {
-    const q = `/onboarding?plano=${planCode}&ciclo=${cycle}&unidades=${units}`;
+    const q = `/onboarding?plano=${planCode}&ciclo=${cycle}${units ? `&unidades=${units}` : ''}`;
     navigate(session ? q : `/cadastro?next=${encodeURIComponent(q)}`);
   };
 
@@ -136,7 +136,7 @@ export default function PlanosPage() {
             })}
           </div>
           {catalogError ? <Alert tone="danger">Não foi possível carregar os planos. Recarregue a página.</Alert> : !plans ? <Spinner /> : (
-            <TierPricing tiers={selectable} addons={addons} cycle={cycle} units={units} onUnits={(n) => { setUnits(n); setF((x) => ({ ...x, units: String(n) })); }}
+            <TierPricing tiers={selectable} addons={addons} cycle={cycle} units={units} onUnits={(n) => { setUnits(n); setF((x) => ({ ...x, units: String(n || '') })); }}
               cta={(p) => <div className="flex flex-col sm:flex-row gap-2">
                 <Button onClick={startTrial}>Contratar {p.name} (Começar 1 Mês Grátis)</Button>
                 <a href="#etapa-2" className="min-h-11 px-4 rounded-xl border border-line inline-flex items-center justify-center font-semibold hover:bg-surface-2">Preencher dados e ver contrato</a>
@@ -156,7 +156,7 @@ export default function PlanosPage() {
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="Nome do condomínio"><Input required maxLength={200} value={f.condoName} onChange={set('condoName')} autoComplete="organization" /></Field>
               <Field label="CNPJ do condomínio (opcional)"><Input inputMode="numeric" value={f.cnpj} onChange={set('cnpj', maskCnpj)} placeholder="00.000.000/0000-00" /></Field>
-              <Field label="Número de unidades (opcional)"><Input inputMode="numeric" value={f.units} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 5); setF((x) => ({ ...x, units: v })); if (Number(v) > 0) setUnits(Number(v)); }} /></Field>
+              <Field label="Número de unidades (opcional)"><Input inputMode="numeric" value={f.units} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 5); setF((x) => ({ ...x, units: v })); if (v) setUnits(Number(v)); }} /></Field>
               <div className="grid grid-cols-[1fr_6rem] gap-3">
                 <Field label="Cidade (opcional)"><Input maxLength={120} value={f.city} onChange={set('city')} autoComplete="address-level2" /></Field>
                 <Field label="UF"><Select value={f.uf} onChange={set('uf')}><option value="">—</option>{UFS.map((u) => <option key={u}>{u}</option>)}</Select></Field>

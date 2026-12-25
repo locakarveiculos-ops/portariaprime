@@ -8,6 +8,7 @@
  */
 import { handler, json, readJson, HttpError, sha256Hex } from '../_lib/http.js';
 import { serviceClient } from '../_lib/supabase.js';
+import { offerForCode, offerForUnits, offerRange } from '../_lib/commercial-tiers.js';
 
 const CYCLES = new Set(['monthly', 'quarterly', 'yearly']);
 const CYCLE_PT: Record<string, string> = { monthly: 'mensal', quarterly: 'trimestral', yearly: 'anual' };
@@ -35,6 +36,14 @@ export const POST = handler(async (request) => {
   // Preço SEMPRE do catálogo ativo (nunca do navegador).
   const { data: p } = await svc.from('plans').select('id, name, code, published, is_custom, sellable').eq('code', plan).maybeSingle();
   if (!p || !p.published || p.is_custom || p.sellable === false) throw new HttpError(400, 'Plano indisponível.');
+  // Nome e faixa da tabela de novas contratações; o identificador interno segue o mesmo. A quantidade informada precisa
+  // cair na faixa pedida: página aberta antes da mudança da tabela não registra um plano diferente do que mostrou.
+  const simulated = Number.isInteger(b.simulatedUnits) && b.simulatedUnits > 0 ? b.simulatedUnits : null;
+  const offer = offerForCode(p.code, units ?? simulated);
+  if (offer && units && offerForUnits(units)?.code !== p.code) {
+    throw new HttpError(409, 'A quantidade de unidades não corresponde ao plano escolhido. Recarregue a página e confira a faixa.');
+  }
+  const planName = offer?.name || p.name;
   const { data: price } = await svc.from('plan_prices').select('amount_cents, version').eq('plan_id', p.id).eq('cycle', cycle).eq('active', true).maybeSingle();
   if (!price) throw new HttpError(400, 'Ciclo indisponível para este plano.');
 
@@ -47,12 +56,12 @@ export const POST = handler(async (request) => {
   const protocol = `PC-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
   const message = [
     `Pedido de contratação ${protocol} (página /planos). Não é aceite contratual.`,
-    `Plano: ${p.name} · ciclo ${CYCLE_PT[cycle]} · ${brl(price.amount_cents)} por ciclo (catálogo v${price.version}).`,
+    `Plano: ${planName}${offer ? ` (${offerRange(offer)}; identificador ${p.code})` : ''} · ciclo ${CYCLE_PT[cycle]} · ${brl(price.amount_cents)} por ciclo (catálogo v${price.version}).`,
     `Condomínio: ${condo}${cnpj ? ` · CNPJ ${cnpj}` : ''}${units ? ` · ${units} unidades` : ''}${city ? ` · ${city}${uf ? `/${uf}` : ''}` : ''}.`,
     `Representante: ${name} (${role}).`,
     `Contrato exibido: versão ${docVersion || '?'} · SHA-256 ${docSha}.`,
   ].join('\n');
   const { error } = await svc.from('contact_requests').insert({ name, email: email.toLowerCase(), phone: phone || null, message, ip_hash: ipHash, source: 'planos:contrato' });
   if (error) throw new Error(error.message);
-  return json({ ok: true, protocol, plan: p.name, cycle, amount_cents: price.amount_cents });
+  return json({ ok: true, protocol, plan: planName, cycle, amount_cents: price.amount_cents });
 });

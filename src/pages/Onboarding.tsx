@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft } from 'lucide-react';
 import { api, friendly, rpc } from '../lib/api';
 import { AddonService, loadAddons, loadCatalog, featureList, PlanRow } from '../lib/catalog';
-import { fmtUnits, maxTierUnits, perUnitCents, rangeLabel, tierForUnits, tierPlans, tierRange } from '../lib/tiers';
+import { fmtUnits, MAX_OFFER_UNITS, offerForCode, offerTierForUnits, offerTiers, parseUnits, perUnitCents, rangeLabel } from '../lib/tiers';
 import { brl, CYCLE_LABEL, dateTime } from '../lib/format';
 import { navigate, onLink, query } from '../lib/router';
 import { useSession } from '../lib/session';
@@ -43,7 +43,7 @@ export function OnboardingPage() {
   const [state, setState] = useState<State | null>(null);
   const [step, setStep] = useState(1);
   const [f, setF] = useState<Draft>({ name: '', slug: '', document: '', phone: '', timezone: 'America/Sao_Paulo', plan: query('plano') || '', cycle: (query('ciclo') as Cycle) || 'monthly',
-    units: (query('unidades') || query('plano')?.match(/^plano_(\d+)$/)?.[1] || '').replace(/\D/g, '').slice(0, 5), addons: '' });
+    units: String(parseUnits(query('unidades')) || offerForCode(query('plano'))?.number || ''), addons: '' });
   const [addons, setAddons] = useState<AddonService[]>([]);
   const [addonPay, setAddonPay] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [slugTouched, setSlugTouched] = useState(false);
@@ -82,11 +82,11 @@ export function OnboardingPage() {
     return () => clearTimeout(t);
   }, [f.slug]);
 
-  const selectable = useMemo(() => tierPlans(plans || []), [plans]);
+  const selectable = useMemo(() => offerTiers(plans || []), [plans]);
   const unitsN = Number(f.units) || 0;
   // A faixa segue as unidades informadas; sem número, vale o plano da URL (ou a primeira faixa).
-  const chosen = (unitsN > 0 ? tierForUnits(unitsN, selectable) : selectable.find((p) => p.code === f.plan) || selectable[0]) || null;
-  const overTiers = unitsN > maxTierUnits(selectable);
+  const chosen = (f.units ? offerTierForUnits(unitsN, selectable) : selectable.find((p) => p.code === f.plan) || selectable[0]) || null;
+  const overTiers = unitsN > MAX_OFFER_UNITS;
   const price = chosen?.prices.find((p) => p.cycle === f.cycle);
   const picked = (f.addons || '').split(',').filter(Boolean);
   const fixedPicked = addons.filter((a) => a.pricing === 'fixed' && picked.includes(a.code));
@@ -169,7 +169,7 @@ export function OnboardingPage() {
     <Card className="space-y-2 text-sm">
       <p className="font-semibold">Resumo financeiro</p>
       <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-        <dt>{chosen.name} · {CYCLE_LABEL[f.cycle]} <span className="block text-xs text-muted">{rangeLabel(tierRange(chosen, selectable))}</span></dt>
+        <dt>{chosen.name} · {CYCLE_LABEL[f.cycle]} <span className="block text-xs text-muted">{rangeLabel(chosen.offer)}</span></dt>
         <dd className="text-right font-semibold">{brl(price.amount_cents)}<span className="block text-xs font-normal text-muted">{f.cycle === 'monthly' ? 'por mês' : 'por ciclo'}</span></dd>
         <dt className="text-muted">Mensalidade hoje (mês grátis)</dt><dd className="text-right">{brl(0)}</dd>
         {fixedPicked.map((a) => <React.Fragment key={a.code}><dt>{a.name} <span className="block text-xs text-muted">pagamento único, pedido separado</span></dt><dd className="text-right">{brl(a.amount_cents || 0)}</dd></React.Fragment>)}
@@ -229,13 +229,13 @@ export function OnboardingPage() {
               <Field label="Número de unidades do condomínio" hint="A faixa do plano é definida pelas unidades ativas. Se passar do teto, o cadastro continua e o plano é reenquadrado no ciclo seguinte.">
                 <Input required type="number" inputMode="numeric" min={1} max={99999} value={f.units} onChange={(e) => setF({ ...f, units: e.target.value.replace(/\D/g, '').slice(0, 5) })} />
               </Field>
-              <div role="group" aria-label="Faixas" className="flex flex-wrap gap-2">
-                {selectable.map((p) => <button key={p.code} type="button" aria-pressed={chosen?.code === p.code} onClick={() => setF({ ...f, units: String(p.ent!.max_units), plan: p.code })}
-                  className={`min-h-11 min-w-11 px-3 rounded-xl border text-sm font-semibold ${chosen?.code === p.code ? 'bg-midnight text-porcelain border-midnight' : 'border-line hover:bg-surface-2'}`}>{fmtUnits(p.ent!.max_units)}</button>)}
+              <div role="group" aria-label="Escolher faixa de unidades" className="flex flex-wrap gap-2">
+                {selectable.map((p) => <button key={p.offer.number} type="button" aria-pressed={chosen?.offer.number === p.offer.number} aria-label={`${fmtUnits(p.offer.number)}: ${p.name}, ${rangeLabel(p.offer)}`} onClick={() => setF({ ...f, units: String(p.offer.number), plan: p.code })}
+                  className={`min-h-11 min-w-11 px-3 rounded-xl border text-sm font-semibold ${chosen?.offer.number === p.offer.number ? 'bg-midnight text-porcelain border-midnight' : 'border-line hover:bg-surface-2'}`}>{fmtUnits(p.offer.number)}</button>)}
               </div>
               <p aria-live="polite" className="text-sm">{overTiers
-                ? <>Acima de {fmtUnits(maxTierUnits(selectable))} unidades o plano é <strong>sob orçamento</strong>. <a className="underline" href="/#contato">Fale com a equipe comercial</a>.</>
-                : chosen && price ? <>Plano indicado: <strong>{chosen.name}</strong> ({rangeLabel(tierRange(chosen, selectable))}) — {brl(price.amount_cents)} {f.cycle === 'monthly' ? 'por mês' : `por ciclo ${CYCLE_LABEL[f.cycle].toLowerCase()}`}.</> : 'Informe o número de unidades.'}</p>
+                ? <>Acima de {fmtUnits(MAX_OFFER_UNITS)} unidades o plano é <strong>sob orçamento</strong>. <a className="underline" href="/#contato">Fale com a equipe comercial</a>.</>
+                : chosen && price ? <>Plano indicado: <strong>{chosen.name}</strong> ({rangeLabel(chosen.offer)}) — {brl(price.amount_cents)} {f.cycle === 'monthly' ? 'por mês' : `por ciclo ${CYCLE_LABEL[f.cycle].toLowerCase()}`}.</> : 'Informe o número de unidades.'}</p>
               {addons.length > 0 && <fieldset className="space-y-2 pt-2 border-t border-line">
                 <legend className="font-semibold pt-2">Serviços adicionais (opcionais)</legend>
                 <p className="text-xs text-muted">Os de valor fixo são cobrados uma única vez, em pedido separado da mensalidade, logo após a ativação. Os sob orçamento viram um pedido para a equipe comercial.</p>
@@ -260,7 +260,7 @@ export function OnboardingPage() {
             <Card className="mt-6 space-y-4">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                 {([['Condomínio', f.name], ['Endereço', `${location.host}/c/${f.slug}`], ['Documento', f.document], ['Responsável', ctx?.email], ['Telefone', f.phone || '—'], ['Fuso horário', f.timezone],
-                  ['Plano', `${chosen.name} (${rangeLabel(tierRange(chosen, selectable))})`], ['Unidades informadas', f.units || '—'], ['Periodicidade', CYCLE_LABEL[f.cycle]], ['Duração do teste', 'Um mês de calendário, sem cartão'],
+                  ['Plano', `${chosen.name} (${rangeLabel(chosen.offer)})`], ['Unidades informadas', f.units || '—'], ['Periodicidade', CYCLE_LABEL[f.cycle]], ['Duração do teste', 'Um mês de calendário, sem cartão'],
                   ['Serviços adicionais', [...fixedPicked, ...quotePicked].map((a) => a.name).join(', ') || 'Nenhum']] as [string, string | undefined][])
                   .map(([k, v]) => <React.Fragment key={k}><dt className="text-muted">{k}</dt><dd className="font-medium break-words">{v}</dd></React.Fragment>)}
               </dl>

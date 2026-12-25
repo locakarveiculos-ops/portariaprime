@@ -6,7 +6,7 @@ import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { QuoteForm, QUOTE_POLICY_SUMMARY } from '../components/QuoteForm';
 import { Button, Card } from '../components/ui';
 import { AddonService, loadAddons, loadCatalog, loadQuotePolicy, PlanRow } from '../lib/catalog';
-import { tierPlans } from '../lib/tiers';
+import { offerTiers } from '../lib/tiers';
 import { TierPricing } from '../components/TierPricing';
 import { brl, CYCLE_LABEL, CYCLE_MONTHS } from '../lib/format';
 import { track } from '../lib/funnel';
@@ -148,7 +148,7 @@ export default function LandingPage() {
     const q = plan ? `?plano=${plan}&ciclo=${cycle}` : '';
     navigate(session ? `/onboarding${q}` : `/cadastro?next=${encodeURIComponent(`/onboarding${q}`)}`);
   };
-  const tiers = tierPlans(plans || []);
+  const tiers = offerTiers(plans || []);
   const askQuote = (msg: string) => {
     setContact({ msg, key: Date.now() });
     requestAnimationFrame(() => document.getElementById('contato')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -556,7 +556,7 @@ export default function LandingPage() {
           <div className="lp-answers">
             {[
               ['Como funciona o mês grátis?', 'O teste começa ao cadastrar o condomínio e vai até o mesmo dia do mês seguinte (ou o último dia do mês, quando esse dia não existir). Não pedimos cartão. É um teste por condomínio.'],
-              ['Quanto custa?', 'O preço depende do número de unidades: do PLANO 100 (até 100 unidades, R$ 149,90/mês) ao PLANO 1000 (901 a 1.000 unidades, R$ 599,90/mês). Todas as faixas têm o sistema completo. Acima de 1.000 unidades, sob orçamento. Implantação inicial e treinamento presencial são opcionais, de R$ 250,00 cada, pagos uma única vez.'],
+              ['Quanto custa?', 'O preço depende do número de unidades: do PLANO 99 (até 99 unidades, R$ 149,90/mês) ao PLANO 1000 (1.000 unidades, R$ 599,90/mês). Todas as faixas têm o sistema completo. Acima de 1.000 unidades, sob orçamento. Implantação inicial e treinamento presencial são opcionais, de R$ 250,00 cada, pagos uma única vez.'],
               ['E se o condomínio passar do limite da faixa?', 'O cadastro de unidades continua liberado. O síndico recebe um aviso e o plano passa para a faixa correta a partir do próximo ciclo, sem cobrança retroativa. No mês grátis, a troca é imediata e sem custo.'],
               ['Como é a cobrança depois? Posso cancelar?', 'No fim do teste é gerado um link de pagamento (Pix ou cartão, pelo Asaas) para o ciclo escolhido. Não há débito automático. Cancelar interrompe as próximas cobranças e mantém o acesso até o fim do período pago; os comprovantes não são apagados.'],
               ['Preciso comprar equipamento?', 'Não. Todos os planos incluem 1 celular da Portaria Prime em comodato para a portaria, e o sistema também funciona no navegador de celular, tablet ou computador do condomínio. Leitor de código de barras USB e câmera são opcionais. Aparelhos adicionais, tablets, chip SIM e Wi-Fi ficam por conta do condomínio.'],

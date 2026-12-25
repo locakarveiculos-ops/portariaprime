@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Card, Field, Select, Spinner, useAction } from '.
 import { ContractsCard } from './ContractsCard';
 import { AddonsCard } from './AddonsCard';
 import { ComodatoCard } from './ComodatoCard';
-import { isTier, rangeLabel, tierForUnits, tierPlans, tierRange } from '../../lib/tiers';
+import { isTier, offerForCode, offerTierForUnits, offerTiers, rangeLabel, tierForUnits, tierPlans, tierRange } from '../../lib/tiers';
 
 const STATUS: Record<string, [string, 'success' | 'warning' | 'danger' | 'accent' | 'neutral']> = {
   trialing: ['Mês grátis', 'accent'], active: ['Ativa', 'success'], pending_payment: ['Aguardando pagamento', 'warning'],
@@ -43,11 +43,14 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
   if (!ov) return <Spinner />;
   const [label, tone] = STATUS[ov.status] || [ov.status, 'neutral'];
   const trialActive = ov.status === 'trialing' && new Date(ov.now) < new Date(ov.trial_ends_at);
-  const tiers = tierPlans(plans || []);
+  // Quem contratou pela tabela nova (offer_units) vê os nomes dela; os demais continuam com a leitura original do plano.
+  const offers = ov.offer_units ? offerTiers(plans || []) : null;
+  const tiers = offers ? offers.filter((o) => o.offer.number === offerForCode(o.code, ov.offer_units)?.number) : tierPlans(plans || []);
   // Venda nova só nas faixas; o plano atual (legado) continua na lista para trocar de ciclo sem perder o valor.
   const current = (plans || []).find((p) => p.code === ov.plan?.code && !p.is_custom && !isTier(p.code));
   const selectable = current ? [...tiers, current] : tiers;
-  const suggested = tierForUnits(ov.usage?.units || 0, tiers);
+  const suggested = offers ? offerTierForUnits(ov.usage?.units || 0, offers) : tierForUnits(ov.usage?.units || 0, tiers);
+  const tierRangeOf = (p: PlanRow) => offers?.find((o) => o.name === p.name)?.offer || tierRange(p, tiers);
   const sel = selectable.find((p) => p.code === plan);
   const selPrice = sel?.prices.find((x) => x.cycle === cycle);
 
@@ -122,7 +125,7 @@ export function AssinaturaPage({ embedded = false }: { embedded?: boolean } = {}
         {current && <p className="text-xs text-muted">Seu plano atual ({current.name}) e o valor contratado continuam valendo enquanto você não trocar. As faixas por unidades valem para novas contratações e trocas.</p>}
         {!plans ? <Spinner /> : (
           <div className="grid sm:grid-cols-3 gap-3 items-end">
-            <Field label="Plano"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{selectable.map((p) => <option key={p.code} value={p.code}>{p.name}{isTier(p.code) ? ` — ${rangeLabel(tierRange(p, tiers))}` : ' (plano atual, fora da venda)'}</option>)}</Select></Field>
+            <Field label="Plano"><Select value={plan} onChange={(e) => setPlan(e.target.value)}>{selectable.map((p) => <option key={p.code} value={p.code}>{p.name}{isTier(p.code) ? ` — ${rangeLabel(tierRangeOf(p))}` : ' (plano atual, fora da venda)'}</option>)}</Select></Field>
             <Field label="Ciclo"><Select value={cycle} onChange={(e) => setCycle(e.target.value)}>{sel?.prices.map((p) => <option key={p.cycle} value={p.cycle}>{CYCLE_LABEL[p.cycle]} — {brl(p.amount_cents)}</option>)}</Select></Field>
             <Button variant="secondary" className="min-h-11" disabled={!selPrice || (plan === ov.plan.code && cycle === ov.cycle)} loading={busy}
               onClick={() => run(async () => { await rpc('change_plan', { p_tenant: t.tenant.id, p_plan_code: plan, p_cycle: cycle }); await t.reload(); }, 'Plano atualizado.')}>Confirmar troca</Button>

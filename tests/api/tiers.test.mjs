@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tierForUnits, tierPlans, tierRange, perUnitCents, rangeLabel, TIER_CODES, isTier } from '../../src/lib/tiers.ts';
+import { tierForUnits, tierPlans, tierRange, perUnitCents, rangeLabel, TIER_CODES, isTier, offerForCode, offerForUnits, offerTierForUnits, offerTiers, parseUnits, planLabel, saleLabel } from '../../src/lib/tiers.ts';
+import { OFFERS } from '../../api/_lib/commercial-tiers.ts';
 import { parseDraft } from '../../src/lib/legal-text.ts';
 import { fillContract, tierRange as serverRange } from '../../api/_lib/contract-fill.ts';
 import { renderOfficialContract } from '../../api/_lib/contract-official-pdf.ts';
@@ -20,7 +21,7 @@ const catalog = [
 ].reverse();
 const tiers = tierPlans(catalog);
 
-test('classificação por unidades nos limites das faixas', () => {
+test('assinaturas existentes: classificação original por unidades nos limites das faixas', () => {
   assert.deepEqual(tiers.map((t) => t.code), TIER_CODES);
   const cases = { 1: 'plano_100', 100: 'plano_100', 101: 'plano_200', 200: 'plano_200', 360: 'plano_400', 901: 'plano_1000', 1000: 'plano_1000' };
   for (const [u, code] of Object.entries(cases)) assert.equal(tierForUnits(Number(u), tiers)?.code, code, `${u} unidades`);
@@ -29,7 +30,7 @@ test('classificação por unidades nos limites das faixas', () => {
   assert.ok(isTier('plano_400') && !isTier('profissional'));
 });
 
-test('faixa e custo de referência por unidade (teto da faixa)', () => {
+test('assinaturas existentes: faixa e custo de referência por unidade (teto da faixa)', () => {
   const byCode = Object.fromEntries(tiers.map((t) => [t.code, t]));
   assert.deepEqual(tierRange(byCode.plano_100, tiers), { min: 1, max: 100 });
   assert.deepEqual(tierRange(byCode.plano_400, tiers), { min: 301, max: 400 });
@@ -42,8 +43,62 @@ test('faixa e custo de referência por unidade (teto da faixa)', () => {
   assert.equal(serverRange('profissional', 400), 'até 400 unidades');
 });
 
+// [nome, mínimo, máximo, mensalidade (centavos), custo de referência (centavos), identificador interno]
+const NEW_TABLE = [['PLANO 99', 1, 99, 14990, 151, 'plano_100'], ['PLANO 100', 100, 199, 19990, 100, 'plano_200'], ['PLANO 200', 200, 299, 24990, 84, 'plano_300'],
+  ['PLANO 300', 300, 399, 29990, 75, 'plano_400'], ['PLANO 400', 400, 499, 34990, 70, 'plano_500'], ['PLANO 500', 500, 599, 39990, 67, 'plano_600'],
+  ['PLANO 600', 600, 699, 44990, 64, 'plano_700'], ['PLANO 700', 700, 799, 49990, 63, 'plano_800'], ['PLANO 800', 800, 899, 54990, 61, 'plano_900'],
+  ['PLANO 900', 900, 999, 59990, 60, 'plano_1000'], ['PLANO 1000', 1000, 1000, 59990, 60, 'plano_1000']];
+
+test('novas contratações: tabela, preços na ordem das linhas e custo pelo teto real da faixa', () => {
+  const offers = offerTiers(catalog);
+  assert.deepEqual(offers.map((o) => [o.name, o.offer.min, o.offer.max, o.prices[0].amount_cents, perUnitCents(o), o.code]), NEW_TABLE);
+  assert.ok(offers.every((o) => o.ent.max_units === o.offer.max), '“Até X unidades” usa o teto da faixa nova');
+  assert.equal(rangeLabel(offers[3].offer), '300 a 399 unidades'); assert.equal(rangeLabel(offers[10].offer), '1.000 unidades');
+  assert.equal(tiers.find((t) => t.code === 'plano_400').ent.max_units, 400, 'o catálogo não é alterado');
+});
+
+test('novas contratações: cada quantidade de 1 a 1.000 tem uma única faixa; extremos, transições e inválidos', () => {
+  const offers = offerTiers(catalog);
+  for (let n = 1; n <= 1000; n++) {
+    const hits = OFFERS.filter((o) => n >= o.min && n <= o.max); assert.equal(hits.length, 1, `${n}`);
+    const number = n <= 99 ? 99 : Math.floor(n / 100) * 100;
+    assert.equal(hits[0].number, number, `${n}`); assert.equal(hits[0].max, number === 99 ? 99 : Math.min(number + 99, 1000));
+    assert.equal(offerForUnits(n), hits[0]); assert.equal(offerTierForUnits(n, offers).name, `PLANO ${number}`);
+  }
+  for (const [n, name] of [[120, 'PLANO 100'], [301, 'PLANO 300'], [399, 'PLANO 300'], [400, 'PLANO 400'], [499, 'PLANO 400'], [500, 'PLANO 500'], [999, 'PLANO 900'], [1000, 'PLANO 1000']]) assert.equal(offerForUnits(n).name, name);
+  for (const bad of [0, -1, -300, 99.5, 300.1, NaN, Infinity, 1001, 5000, '300', null, undefined]) { assert.equal(offerForUnits(bad), null, String(bad)); assert.equal(offerTierForUnits(bad, offers), null, String(bad)); }
+  assert.deepEqual(['', ' ', '0', '-5', '99.5', 'abc', '300', ' 42 ', '200000'].map(parseUnits), [0, 0, 0, 0, 0, 0, 300, 42, 99999]);
+  // Identificador de link antigo: mesma linha de preço; só a última depende da quantidade.
+  assert.equal(offerForCode('plano_400').name, 'PLANO 300'); assert.equal(offerForCode('plano_1000').name, 'PLANO 900');
+  assert.equal(offerForCode('plano_1000', 1000).name, 'PLANO 1000'); assert.equal(offerForCode('plano_1000', 950).name, 'PLANO 900'); assert.equal(offerForCode('prime'), null);
+});
+
+test('contrato: termo com mínimo usa a faixa contratada; termo antigo continua com a leitura original', () => {
+  assert.equal(serverRange('plano_400', 399, 300), 'de 300 a 399 unidades');
+  assert.equal(serverRange('plano_1000', 1000, 1000), '1.000 unidades');
+  assert.equal(serverRange('plano_400', 400), 'de 301 a 400 unidades');
+  const terms = { source: 'catalog', plan_name: 'PLANO 300', plan_code: 'plano_400', cycle: 'monthly', amount_cents: 29990, limits: { max_units: 399, min_units: 300, max_concierges: 2 }, monthly_amount_cents: 29990 };
+  const { text } = fillContract({ ...base, document_version: '1.3', terms });
+  for (const s of ['Plano Escolhido: PLANO 300', 'Faixa de Unidades: de 300 a 399 unidades', 'até 399 unidades e 2 portaria(s)', 'R$ 0,75 por unidade/mês', '| PLANO 300 | 300 a 399 | R$ 299,90 | R$ 0,75 |']) assert.ok(text.includes(s), s);
+  assert.doesNotMatch(text, /\{\{|301 a 400/);
+});
+
+test('Super Admin: rótulos distinguem tabela nova, tabela anterior e planos fora das faixas', () => {
+  assert.equal(planLabel('plano_400', 399), 'PLANO 300 · 300 a 399 unidades'); assert.equal(planLabel('plano_400', null), 'PLANO 400 · 301 a 400 unidades (tabela anterior)');
+  assert.equal(planLabel('plano_100'), 'PLANO 100 · 1 a 100 unidades (tabela anterior)'); assert.equal(planLabel('plano_1000', 1000), 'PLANO 1000 · 1.000 unidades'); assert.equal(planLabel('plano_1000', 999), 'PLANO 900 · 900 a 999 unidades');
+  assert.equal(planLabel('profissional', 399), 'profissional'); assert.equal(planLabel(null), '—');
+  assert.equal(saleLabel('plano_1000'), 'PLANO 900 (900 a 999 unidades) e PLANO 1000 (1.000 unidades)'); assert.equal(saleLabel('sob-medida'), '');
+});
+
+test('modelo do contrato: quadro do Anexo I é exatamente a tabela de venda; cláusulas citam PLANO 99 a PLANO 1000', () => {
+  const money = (c) => `R$ ${(c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
+  const rows = [...body.matchAll(/^\| (PLANO \d+) \| (.+?) \| (.+?) \| (.+?) \|$/gm)].map((m) => m.slice(1));
+  assert.deepEqual(rows, NEW_TABLE.map(([name, min, max, m, unit]) => [name, min === max ? '1.000' : `${min} a ${max}`, money(m), money(unit)]));
+  assert.equal(body.match(/PLANO 99 a PLANO 1000/g).length, 2); assert.doesNotMatch(body, /PLANO 100 a PLANO 1000/);
+});
+
 const { meta, body } = parseDraft(readFileSync('docs/legal/contrato-saas.md', 'utf8'));
-const base = { id: '99999999-2222-4333-8444-555555555555', accepted_at: '2026-12-16T15:00:00Z', timezone: 'America/Sao_Paulo', document_version: '1.2', document_md: body,
+const base = { id: '99999999-2222-4333-8444-555555555555', accepted_at: '2026-12-16T15:00:00Z', timezone: 'America/Sao_Paulo', document_version: '1.3', document_md: body,
   contractor_name: 'Condomínio Faixa', contractor_document: '11444777000161', contractor_address: 'Rua das Flores, 10, Centro, São Paulo/SP, 01000-000',
   representative_name: 'Maria Síndica', representative_cpf: '52998224725', representative_email: 'maria@exemplo.invalid', representative_phone: '11999990000',
   trial_started_at: '2026-12-16T15:00:00Z', trial_ends_at: '2027-01-16T15:00:00Z' };
@@ -51,9 +106,9 @@ const base = { id: '99999999-2222-4333-8444-555555555555', accepted_at: '2026-12
 // v1.1 publicada antes (histórico): o texto vem da própria migration que a publicou.
 const v11 = readFileSync('supabase/migrations/20261216000200_contrato_v1_1.sql', 'utf8').replace(/\r\n/g, '\n').split('$ctr$')[1];
 
-test('contrato v1.2: comodato (7ª-A), cláusula 11 por faixas, Anexo I com aparelho e tabela, sem preços antigos', () => {
-  assert.equal(meta.version, '1.2');
-  assert.match(body, /COMODATO DE EQUIPAMENTO/); assert.match(body, /VERSÃO OFICIAL 1\.2/);
+test('contrato v1.3: comodato (7ª-A), cláusula 11 por faixas, Anexo I com aparelho e tabela, sem preços antigos', () => {
+  assert.equal(meta.version, '1.3');
+  assert.match(body, /COMODATO DE EQUIPAMENTO/); assert.match(body, /VERSÃO OFICIAL 1\.3/);
   assert.match(body, /^## CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO DE APARELHO CELULAR \(SMARTPHONE PORTARIA PRIME\)$/m);
   assert.match(body, /arts\. 579 a 585/); assert.match(body, /art\. 168 do Código Penal/);
   for (const k of ['EQUIPAMENTO_MODELO', 'EQUIPAMENTO_IMEI', 'EQUIPAMENTO_ACESSORIOS', 'PLANO_CUSTO_UNIDADE_DESCRICAO']) assert.ok(body.includes(`{{${k}}}`), k);
@@ -63,7 +118,7 @@ test('contrato v1.2: comodato (7ª-A), cláusula 11 por faixas, Anexo I com apar
   assert.match(body, /REENQUADRAMENTO/); assert.match(body, /sem cobrança retroativa/);
   for (const k of ['PLANO_NOME', 'PLANO_FAIXA_UNIDADES', 'PLANO_VALOR_MENSAL', 'PLANO_VALOR_EXTENSO', 'TAXA_IMPLANTACAO_DESCRICAO', 'TREINAMENTO_PRESENCIAL_DESCRICAO'])
     assert.ok(body.includes(`{{${k}}}`), k);
-  assert.match(body, /\| PLANO 400 \| 301 a 400 \| R\$ 299,90 \| R\$ 0,75 \|/);
+  assert.match(body, /\| PLANO 300 \| 300 a 399 \| R\$ 299,90 \| R\$ 0,75 \|/);
   assert.match(body, /\| Acima de 1\.000 unidades \| — \| Sob orçamento \| — \|/);
   assert.doesNotMatch(body, /R\$ ?(99|119|169|269|369)(,00)?\b/);
   assert.doesNotMatch(body, /Isenta nos planos autogeridos/);

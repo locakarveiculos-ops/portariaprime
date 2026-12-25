@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { api, friendly, rpc } from '../../lib/api';
 import { Alert, Button, Field, Input, Modal, Select, inputCls } from '../../components/ui';
 import { ACTION_EFFECTS, ACTION_LABELS, FEATURES, LIMITS, Row, UUID, actionData } from './platform-model';
-import { TIER_CODES } from '../../lib/tiers';
+import { planLabel, TIER_CODES } from '../../lib/tiers';
 
 export default function ActionDialog({ action, row, onClose, onDone }: { action: string; row: Row; onClose: () => void; onDone: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -58,7 +58,7 @@ export default function ActionDialog({ action, row, onClose, onDone }: { action:
           setReview({ data: actionData(action, form, row), reason, request: crypto.randomUUID() });
         } catch (e) { setError(friendly(e)); }
       }}>
-        {action === 'plan_change' && <><Field label="Plano (faixa por unidades)" hint="Faixas novas valem para trocas; o plano atual do condomínio também pode ser mantido (troca só de ciclo)."><Select name="plan_code" defaultValue={row.plan_code || 'plano_100'}>{[...TIER_CODES, ...(row.plan_code && !TIER_CODES.includes(row.plan_code) ? [row.plan_code] : [])].map(c => <option key={c} value={c}>{c.replace(/^plano_(\d+)$/, 'PLANO $1')}{c === row.plan_code ? ' (atual)' : ''}</option>)}</Select></Field><Field label="Ciclo"><Select name="cycle" defaultValue="monthly"><option value="monthly">Mensal</option><option value="quarterly">Trimestral</option><option value="yearly">Anual</option></Select></Field></>}
+        {action === 'plan_change' && <><Field label="Plano (faixa por unidades)" hint={row.offer_units ? 'Condomínio contratado pela tabela nova.' : 'Condomínio contratado pela tabela anterior: os nomes e as faixas dele não mudam. O plano atual pode ser mantido (troca só de ciclo).'}><Select name="plan_code" defaultValue={row.plan_code || 'plano_100'}>{[...TIER_CODES, ...(row.plan_code && !TIER_CODES.includes(row.plan_code) ? [row.plan_code] : [])].map(c => <option key={c} value={c}>{planLabel(c, row.offer_units && (c === row.plan_code ? row.offer_units : 1))}{c === row.plan_code ? ' (atual)' : ''}</option>)}</Select></Field><Field label="Ciclo"><Select name="cycle" defaultValue="monthly"><option value="monthly">Mensal</option><option value="quarterly">Trimestral</option><option value="yearly">Anual</option></Select></Field></>}
         {action === 'notification_retry' && <label className="flex gap-2 items-start"><input type="checkbox" name="delivery_confirmed_failed" required />Conferi o provedor e confirmo falha definitiva, sem entrega nem processamento pendente.</label>}
         {action === 'courtesy_grant' && <><Field label="Início da cortesia (horário local)"><Input type="datetime-local" name="starts_at" required /></Field><Field label="Fim da cortesia (horário local)"><Input type="datetime-local" name="ends_at" required /></Field></>}
         {action === 'trial_extend' && <><Field label="Novo fim do teste (horário local)"><Input type="datetime-local" name="ends_at" required /></Field>{row.trial_state === 'expired' && <label className="flex items-center gap-2"><input type="checkbox" name="reactivate" />Reativar explicitamente este teste expirado</label>}</>}

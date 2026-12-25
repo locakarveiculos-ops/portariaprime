@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { TIER_CODES } from '../../lib/tiers';
+import { offerForCode, OFFERS, rangeLabel } from '../../lib/tiers';
 import { api, friendly, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { brl, CYCLE_LABEL, dateTime } from '../../lib/format';
@@ -39,7 +39,7 @@ function Detail({ id, can, onChanged }: { id: string; can: (c: string) => boolea
     catch (e) { setError(friendly(e)); }
   };
   if (!d) return error ? <Alert tone="danger">{error}</Alert> : <Spinner />;
-  const q = d.quote, s = d.suggestion;
+  const q = d.quote, s = d.suggestion, suggested = offerForCode(s.plan, q.units);
   const rows: [string, React.ReactNode][] = [
     ['Protocolo', q.protocol], ['Contato', `${q.contact_name} · ${q.email}${q.phone ? ` · ${q.phone}` : ''}`],
     ['Organização', `${q.org_name} (${q.org_kind === 'administradora' ? 'administradora' : 'condomínio'})`],
@@ -71,7 +71,7 @@ function Detail({ id, can, onChanged }: { id: string; can: (c: string) => boolea
         {d.proposals.length === 0 && <p className="text-sm text-muted">Nenhuma proposta.</p>}
         {d.proposals.map((p: Row) => (
           <div key={p.id} className="border border-line rounded-xl p-3 space-y-1 text-sm">
-            <div className="flex flex-wrap justify-between gap-2"><strong>v{p.version} · {p.plan_name} · {brl(p.amount_cents)} {CYCLE_LABEL[p.cycle]?.toLowerCase()}</strong><Badge tone={p.status === 'accepted' ? 'success' : p.status === 'sent' ? 'accent' : 'neutral'}>{P_STATUS[p.status]}</Badge></div>
+            <div className="flex flex-wrap justify-between gap-2"><strong>v{p.version} · {p.plan_name}{p.limits?.min_units ? ` (${rangeLabel({ min: p.limits.min_units, max: p.limits.max_units })})` : ''} · {brl(p.amount_cents)} {CYCLE_LABEL[p.cycle]?.toLowerCase()}</strong><Badge tone={p.status === 'accepted' ? 'success' : p.status === 'sent' ? 'accent' : 'neutral'}>{P_STATUS[p.status]}</Badge></div>
             <p className="text-muted">{p.protocol || 'Sem protocolo (rascunho)'} · validade {p.valid_until ? dateTime(p.valid_until) : `${p.valid_days} dias após envio`}</p>
             <p className="whitespace-pre-line">{p.conditions}</p>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -84,10 +84,11 @@ function Detail({ id, can, onChanged }: { id: string; can: (c: string) => boolea
           <form className="grid sm:grid-cols-2 gap-2 border-t border-line pt-3" onSubmit={e => {
             e.preventDefault(); const f = new FormData(e.currentTarget); const cents = toCents(String(f.get('amount') || ''));
             if (!cents) { setError('Preço inválido.'); return; }
-            act('Criar rascunho de proposta', 'proposal_draft', { plan: f.get('plan'), cycle: f.get('cycle'), amount_cents: cents,
+            const [plan, offer] = String(f.get('plan')).split(':'); // a mesma linha de preço atende PLANO 900 e PLANO 1000
+            act('Criar rascunho de proposta', 'proposal_draft', { plan, ...(offer ? { offer_units: Number(offer) } : {}), cycle: f.get('cycle'), amount_cents: cents,
               valid_days: Number(f.get('valid_days')), conditions: String(f.get('conditions') || '') });
           }}>
-            <Field label="Plano"><Select name="plan" defaultValue={s.plan || 'sob-medida'}>{[...TIER_CODES, 'sob-medida'].map(c => <option key={c} value={c}>{c}</option>)}</Select></Field>
+            <Field label="Plano"><Select name="plan" defaultValue={suggested ? `${suggested.code}:${suggested.number}` : 'sob-medida'}>{OFFERS.map(o => <option key={o.number} value={`${o.code}:${o.number}`}>{o.name} — {rangeLabel(o)}</option>)}<option value="sob-medida">Sob medida</option></Select></Field>
             <Field label="Ciclo"><Select name="cycle" defaultValue={s.cycle || 'monthly'}>{Object.entries(CYCLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Preço total por ciclo (R$)"><Input name="amount" required inputMode="decimal" defaultValue={s.suggested_cents ? (s.suggested_cents / 100).toFixed(2).replace('.', ',') : ''} /></Field>
             <Field label="Validade (dias)"><Input name="valid_days" type="number" min={1} max={90} defaultValue={15} /></Field>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { rpc } from '../lib/api';
 import { brl, CYCLE_LABEL, dateOnly, dateTime } from '../lib/format';
 import { navigate } from '../lib/router';
+import { rangeLabel } from '../lib/tiers';
 import { Alert, Badge, Button, Card, Spinner } from '../components/ui';
 import { PortariaPrimeLogo } from '../components/Brand';
 
@@ -46,7 +47,7 @@ export default function ProposalPage() {
     ['Plano', view.plan_name],
     ['Preço', <><strong>{brl(view.amount_cents)}</strong> por ciclo {(CYCLE_LABEL[view.cycle] || view.cycle).toLowerCase()}</>],
     ['Validade', `até ${dateOnly(view.valid_until, 'America/Sao_Paulo')}`],
-    ['Unidades', String(L.max_units ?? '—')],
+    ['Unidades', L.min_units ? rangeLabel({ min: Number(L.min_units), max: Number(L.max_units) }) : String(L.max_units ?? '—')],
     ['Portarias', String(L.max_concierges ?? '—')],
     ['Leituras de etiqueta (OCR) por mês', L.feature_ocr ? String(L.ocr_monthly) : 'Não incluso'],
     ['Mensagens de WhatsApp por mês', L.feature_whatsapp ? String(L.whatsapp_monthly) : 'Não incluso'],

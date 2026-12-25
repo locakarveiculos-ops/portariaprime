@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { friendly, rpc } from '../../lib/api';
 import { brl, CYCLE_LABEL, dateTime } from '../../lib/format';
 import { toCents } from '../../components/QuoteForm';
+import { saleLabel } from '../../lib/tiers';
 import { Alert, Badge, Button, Card, Field, Input, Modal, Select, Spinner, inputCls } from '../../components/ui';
 
 type Sim = { validated: boolean; missing: string[]; usage: Record<string, number | boolean>; total_cost_cents?: number;
@@ -74,7 +75,7 @@ export default function CostsPanel({ capabilities }: { capabilities: string[] })
             <thead><tr className="text-left text-muted"><th className="py-2 pr-3">Plano</th><th className="pr-3">Preço/mês</th><th className="pr-3">Típico</th><th>Alto</th></tr></thead>
             <tbody>{data.plans.map(p => (
               <tr key={p.code} className="border-t border-line align-top">
-                <td className="py-2 pr-3 font-medium">{p.name}</td>
+                <td className="py-2 pr-3 font-medium">{p.name}{saleLabel(p.code) && <span className="block text-xs font-normal text-muted">Venda nova: {saleLabel(p.code)}</span>}</td>
                 <td className="pr-3">{p.is_custom ? 'Sob proposta' : p.price_month_cents ? brl(p.price_month_cents) : '—'}</td>
                 <td className="pr-3"><SimCell sim={p.typical} /></td><td><SimCell sim={p.high} /></td>
               </tr>))}</tbody>
@@ -88,7 +89,7 @@ export default function CostsPanel({ capabilities }: { capabilities: string[] })
         {data.drafts.length === 0 ? <p className="text-sm text-muted">Nenhum rascunho.</p> : data.drafts.map(d => (
           <div key={d.id} className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-3">
             <div className="space-y-1">
-              <p className="font-medium">{d.plan_name} · {CYCLE_LABEL[d.cycle]} · {brl(d.amount_cents)} <span className="text-muted text-sm">(atual {d.current_cents ? brl(d.current_cents) : '—'})</span></p>
+              <p className="font-medium">{saleLabel(d.plan) || d.plan_name} · {CYCLE_LABEL[d.cycle]} · {brl(d.amount_cents)} <span className="text-muted text-sm">(atual {d.current_cents ? brl(d.current_cents) : '—'})</span></p>
               <p className="text-xs text-muted">{d.note} · {dateTime(d.created_at)}</p>
               <SimCell sim={d.viability} />
             </div>
@@ -105,7 +106,7 @@ export default function CostsPanel({ capabilities }: { capabilities: string[] })
             if (!cents) { setError('Preço inválido.'); return; }
             setPending({ action: 'price_draft', target: 'new', title: 'Novo rascunho de preço', data: { plan: f.get('plan'), cycle: f.get('cycle'), amount_cents: cents } });
           }}>
-            <Field label="Plano"><Select name="plan">{data.plans.filter(p => !p.is_custom).map(p => <option key={p.code} value={p.code}>{p.name}</option>)}</Select></Field>
+            <Field label="Plano"><Select name="plan">{data.plans.filter(p => !p.is_custom).map(p => <option key={p.code} value={p.code}>{saleLabel(p.code) || p.name}</option>)}</Select></Field>
             <Field label="Ciclo"><Select name="cycle">{Object.entries(CYCLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Preço (R$)"><Input name="amount" inputMode="decimal" required /></Field>
             <div className="flex items-end"><Button type="submit" variant="secondary">Criar rascunho</Button></div>

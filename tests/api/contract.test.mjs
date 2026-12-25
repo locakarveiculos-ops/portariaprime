@@ -92,7 +92,7 @@ test('documentos: contrato oficial v1.0 (só campos do condomínio/plano em aber
     assert.ok(headings(body).length >= 3);
   }
   const { meta, body: contrato } = parseDraft(readFileSync('docs/legal/contrato-saas.md', 'utf8'));
-  assert.equal(meta.version, '1.2');
+  assert.equal(meta.version, '1.3');
   // Os únicos marcadores são os preenchidos por aceite (dados do condomínio, síndico, plano e assinatura).
   assert.deepEqual(pendingMarks(contrato).filter((m) => !/^\{\{(CONDOMINIO|SINDICO|PLANO|DATA|DIA|TAXA|TREINAMENTO|EQUIPAMENTO|AUTENTIQUE|CONTRACT)_/.test(m)), []);
   for (const re of [/MP|Medida Provisória nº 2\.200-2\/2001/, /Lei nº 14\.063\/2020/, /30 \(trinta\) dias corridos/, /InfinitePay/, /Autentique/, /Foro Central da Comarca da Capital do Estado de São Paulo/])

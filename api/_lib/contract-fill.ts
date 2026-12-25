@@ -3,6 +3,7 @@
  * Puro e testável: recebe o JSON de contract_fill_data e devolve o texto preenchido.
  */
 import { createHash } from 'node:crypto';
+import { offerRange } from './commercial-tiers.js';
 
 const UNITS = ['', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze',
   'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
@@ -57,8 +58,9 @@ export interface FillData {
 
 const units = (n: number) => n.toLocaleString('pt-BR');
 
-/** Faixa do plano por unidades: plano_N cobre de N-99 a N (PLANO 100 começa em 1). */
-export function tierRange(planCode?: string, maxUnits?: number): string {
+/** Faixa do plano por unidades. Com mínimo no termo (tabela nova), vale o que foi contratado; sem ele, plano_N cobre de N-99 a N (PLANO 100 começa em 1). */
+export function tierRange(planCode?: string, maxUnits?: number, minUnits?: number): string {
+  if (minUnits && maxUnits) return `${minUnits < maxUnits ? 'de ' : ''}${offerRange({ min: minUnits, max: maxUnits })}`;
   const n = Number(planCode?.match(/^plano_(\d+)$/)?.[1]);
   if (n) return `de ${units(n === 100 ? 1 : n - 99)} a ${units(n)} unidades`;
   return maxUnits ? `até ${units(maxUnits)} unidades` : 'conforme proposta comercial';
@@ -123,7 +125,7 @@ export function contractVars(d: FillData): Record<string, string> {
     PLANO_VALOR_MENSAL: brl(monthly),
     PLANO_VALOR_EXTENSO: reaisExtenso(monthly) + (months > 1 ? ', equivalente mensal' : ''),
     PLANO_LIMITE_DESCRICAO: [lim.max_units && `até ${lim.max_units} unidades`, lim.max_concierges && `${lim.max_concierges} portaria(s)`].filter(Boolean).join(' e ') || 'conforme plano',
-    PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, lim.max_units),
+    PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, lim.max_units, lim.min_units),
     PLANO_CUSTO_UNIDADE: lim.max_units ? `R$ ${brl(Math.round(monthly / lim.max_units))}` : 'conforme proposta comercial',
     TAXA_IMPLANTACAO_DESCRICAO: t.addons ? addonText(t, 'implantacao_inicial') : t.source === 'proposal' ? 'Conforme proposta comercial aceita' : 'Isenta',
     TREINAMENTO_PRESENCIAL_DESCRICAO: addonText(t, 'treinamento_presencial'),

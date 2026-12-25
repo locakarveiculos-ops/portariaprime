@@ -3,6 +3,7 @@
  * banco (quote_proposal_pdf_data); nenhum recurso externo é buscado aqui.
  */
 import { PDFDocument, PDFFont, StandardFonts, rgb } from 'pdf-lib';
+import { offerRange } from './commercial-tiers.js';
 
 export interface ProposalPdfData {
   protocol?: string | null; quote_protocol: string; version: number; status: string;
@@ -61,7 +62,7 @@ export async function renderProposalPdf(d: ProposalPdfData): Promise<Uint8Array>
     ['Plano', d.plan_name],
     ['Preço', `${brl(d.amount_cents)} por ciclo ${CYCLE[d.cycle] || d.cycle}`],
     ['Validade da proposta', `até ${date(d.valid_until)}`],
-    ['Unidades', String(L.max_units ?? '—')], ['Portarias', String(L.max_concierges ?? '—')],
+    ['Unidades', L.min_units ? offerRange({ min: Number(L.min_units), max: Number(L.max_units) }) : String(L.max_units ?? '—')], ['Portarias', String(L.max_concierges ?? '—')],
     ['Leituras de etiqueta (OCR)/mês', L.feature_ocr ? String(L.ocr_monthly) : 'Não incluso'],
     ['Mensagens WhatsApp/mês', L.feature_whatsapp ? String(L.whatsapp_monthly) : 'Não incluso'],
     ['Armazenamento', `${Math.round(Number(L.storage_mb || 0) / 1024)} GB`],

@@ -1,5 +1,9 @@
-// Faixas comerciais por unidades (PLANO 100 … PLANO 1000). Regras puras: o catálogo publicado
-// (plans/plan_prices/plan_entitlements) é a fonte dos valores; aqui só classificação e formatação.
+// Faixas comerciais por unidades. Regras puras: o catálogo publicado (plans/plan_prices/plan_entitlements)
+// é a fonte dos valores; aqui só classificação e formatação.
+// • Novas contratações: offerTiers (PLANO 99 … PLANO 1000, tabela em api/_lib/commercial-tiers.ts).
+// • Assinaturas existentes: tierPlans/tierForUnits/tierRange, com a leitura original (plano_N = N-99 a N unidades).
+import { MAX_OFFER_UNITS, offerForCode, OFFERS, offerRange } from '../../api/_lib/commercial-tiers';
+export { MAX_OFFER_UNITS, OFFERS, offerForCode, offerForUnits } from '../../api/_lib/commercial-tiers';
 
 export { COMODATO } from './kiosk-offer';
 
@@ -38,6 +42,34 @@ export function tierRange<T extends TierLike>(plan: T, tiers: T[]): { min: numbe
   return { min: i > 0 ? tiers[i - 1].ent!.max_units + 1 : 1, max: plan.ent?.max_units || 0 };
 }
 
+/** Faixa de venda nova: nome e limites comerciais sobre o preço e as franquias do plano interno (`code` não muda). */
+export type OfferTier<T> = T & { offer: { number: number; min: number; max: number } };
+
+/** Tabela de novas contratações montada sobre o catálogo publicado. */
+export function offerTiers<T extends TierLike>(plans: T[]): OfferTier<T>[] {
+  const byCode = new Map(tierPlans(plans).map((p) => [p.code, p]));
+  return OFFERS.flatMap(({ number, name, min, max, code }) => {
+    const p = byCode.get(code);
+    return p ? [{ ...p, name, ent: { ...p.ent!, max_units: max }, offer: { number, min, max } }] : [];
+  });
+}
+
+/** Faixa única que atende a quantidade (inteira e positiva); null fora da tabela. */
+export const offerTierForUnits = <T extends TierLike>(units: number, tiers: OfferTier<T>[]) =>
+  (Number.isInteger(units) ? tiers.find((t) => units >= t.offer.min && units <= t.offer.max) : null) || null;
+
+const tierNumber = (code?: string | null) => Number(code?.match(TIER_RE)?.[1]) || 0;
+/** Nome e faixa para o Super Admin: tabela nova quando o condomínio (ou a proposta) contratou por ela; senão a leitura original. */
+export function planLabel(code?: string | null, offerUnits?: number | null): string {
+  const n = tierNumber(code), o = offerUnits ? offerForCode(code, offerUnits) : null;
+  return o ? `${o.name} · ${offerRange(o)}` : n ? `PLANO ${n} · ${offerRange({ min: n === 100 ? 1 : n - 99, max: n })} (tabela anterior)` : code || '—';
+}
+/** Como o plano do catálogo é vendido hoje, ex.: "PLANO 300 (300 a 399 unidades)". */
+export const saleLabel = (code?: string | null) => OFFERS.filter((o) => o.code === code).map((o) => `${o.name} (${offerRange(o)})`).join(' e ');
+
+/** Quantidade digitada: inteiro positivo ou 0 (não enquadra zero, negativo, fração nem texto). */
+export const parseUnits = (raw: unknown) => { const n = typeof raw === 'string' && !raw.trim() ? 0 : Number(raw); return Number.isInteger(n) && n > 0 ? Math.min(n, 99999) : 0; };
+
 export const monthlyCents = (p: TierLike) => p.prices.find((x) => x.cycle === 'monthly')?.amount_cents ?? null;
 
 /** Custo de referência por unidade/mês no teto da faixa (centavos, arredondado). */
@@ -47,6 +79,6 @@ export function perUnitCents(p: TierLike): number | null {
 }
 
 export const fmtUnits = (n: number) => n.toLocaleString('pt-BR');
-export const rangeLabel = (r: { min: number; max: number }) => `${fmtUnits(r.min)} a ${fmtUnits(r.max)} unidades`;
+export const rangeLabel = offerRange;
 /** Teto da maior faixa (acima disso: sob orçamento). */
 export const maxTierUnits = (tiers: TierLike[]) => tiers.at(-1)?.ent?.max_units ?? 1000;

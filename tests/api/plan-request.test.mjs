@@ -9,6 +9,8 @@ const inserted = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   const json = (b, status = 200, headers = {}) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json', ...headers } });
+  if (u.pathname === '/rest/v1/plans' && /^eq\.plano_(400|1000)$/.test(u.searchParams.get('code'))) { const n = u.searchParams.get('code').slice(9); return json({ id: `p${n}`, name: `PLANO ${n}`, code: `plano_${n}`, published: true, is_custom: false, sellable: true }); }
+  if (u.pathname === '/rest/v1/plan_prices' && /^eq\.p(400|1000)$/.test(u.searchParams.get('plan_id'))) return json({ amount_cents: u.searchParams.get('plan_id') === 'eq.p400' ? 29990 : 59990, version: 1 });
   if (u.pathname === '/rest/v1/plans') return json(u.searchParams.get('code') === 'eq.prime' ? { id: 'p1', name: 'Prime', code: 'prime', published: true, is_custom: false } : null);
   if (u.pathname === '/rest/v1/plan_prices') return json(u.searchParams.get('cycle') === 'eq.yearly' ? { amount_cents: 355900, version: 2 } : null);
   if (u.pathname === '/rest/v1/contact_requests' && (init.method || 'GET') === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
@@ -40,6 +42,19 @@ test('exige concordância, hash do contrato, campos e plano válido', async () =
     const r = await POST(req({ ...base, ...patch }));
     assert.equal(r.status, status, JSON.stringify(patch));
   }
+});
+
+test('faixas novas: o pedido registra o plano e a faixa simulados, com o identificador interno intacto', async () => {
+  for (const [body, name, range, cents] of [[{ plan: 'plano_400', units: 301 }, 'PLANO 300', '300 a 399 unidades', 29990], [{ plan: 'plano_400', units: null, simulatedUnits: 399 }, 'PLANO 300', '300 a 399 unidades', 29990],
+    [{ plan: 'plano_1000', units: 999 }, 'PLANO 900', '900 a 999 unidades', 59990], [{ plan: 'plano_1000', units: 1000 }, 'PLANO 1000', '1.000 unidades', 59990], [{ plan: 'plano_1000', simulatedUnits: 1000 }, 'PLANO 1000', '1.000 unidades', 59990]]) {
+    const r = await POST(req({ ...base, cycle: 'monthly', ...body })); assert.equal(r.status, 200, name);
+    const b = await r.json(); assert.equal(b.plan, name); assert.equal(b.amount_cents, cents);
+    assert.ok(inserted.at(-1).message.includes(`Plano: ${name} (${range}; identificador ${body.plan}) · ciclo mensal`), inserted.at(-1).message);
+  }
+  // Página aberta antes da mudança (400 unidades ainda como plano_400): não registra um plano diferente do exibido.
+  const n = inserted.length;
+  for (const units of [400, 299, 1001]) assert.equal((await POST(req({ ...base, cycle: 'monthly', plan: 'plano_400', units }))).status, 409, String(units));
+  assert.equal(inserted.length, n);
 });
 
 test('honeypot não grava', async () => {

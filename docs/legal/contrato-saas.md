@@ -1,12 +1,12 @@
 ---
 kind: contrato_saas
-version: 1.2
-summary: Contrato oficial do Portaria Prime (versão 1.2). Todos os planos (PLANO 100 a PLANO 1000) incluem 01 (um) aparelho celular da Portaria Prime em comodato para uso exclusivo na portaria (Cláusula 7ª-A), com devolução no encerramento e cobrança pelo valor atual de mercado em caso de mau uso, quebra, sinistro ou não devolução. Mantém os preços por faixa de unidades, o reenquadramento no ciclo seguinte e os serviços adicionais opcionais da versão 1.1. Contratos assinados em versões anteriores mantêm as condições pactuadas.
+version: 1.3
+summary: Contrato oficial do Portaria Prime (versão 1.3). Todos os planos (PLANO 99 a PLANO 1000) incluem 01 (um) aparelho celular da Portaria Prime em comodato para uso exclusivo na portaria (Cláusula 7ª-A), com devolução no encerramento e cobrança pelo valor atual de mercado em caso de mau uso, quebra, sinistro ou não devolução. Mantém os preços por faixa de unidades, o reenquadramento no ciclo seguinte e os serviços adicionais opcionais da versão 1.1. Contratos assinados em versões anteriores mantêm as condições pactuadas.
 ---
 
 # CONTRATO DE LICENCIAMENTO DE SOFTWARE (SaaS), COMODATO DE EQUIPAMENTO, PRESTAÇÃO DE SERVIÇOS DE TECNOLOGIA E TRATAMENTO DE DADOS PESSOAIS – PORTARIA PRIME
 
-**VERSÃO OFICIAL 1.2 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
+**VERSÃO OFICIAL 1.3 — PREENCHIMENTO AUTOMÁTICO E ASSINATURA ELETRÔNICA VIA AUTENTIQUE**
 
 Pelo presente instrumento particular, de um lado:
 
@@ -154,7 +154,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 ## CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO DE APARELHO CELULAR (SMARTPHONE PORTARIA PRIME)
 
-7A.1. INCLUSÃO EM TODOS OS PLANOS E REGIME DE COMODATO: Todos os planos comerciais vigentes do Portaria Prime (PLANO 100 a PLANO 1000) incluem a cessão gratuita, em regime de comodato (arts. 579 a 585 do Código Civil), de 01 (um) aparelho celular (smartphone) de propriedade exclusiva da CONTRATADA, destinado exclusivamente à operação da Plataforma na portaria do condomínio. A cessão não transfere a propriedade do equipamento à CONTRATANTE em nenhuma hipótese.
+7A.1. INCLUSÃO EM TODOS OS PLANOS E REGIME DE COMODATO: Todos os planos comerciais vigentes do Portaria Prime (PLANO 99 a PLANO 1000) incluem a cessão gratuita, em regime de comodato (arts. 579 a 585 do Código Civil), de 01 (um) aparelho celular (smartphone) de propriedade exclusiva da CONTRATADA, destinado exclusivamente à operação da Plataforma na portaria do condomínio. A cessão não transfere a propriedade do equipamento à CONTRATANTE em nenhuma hipótese.
 
 7A.2. CONDIÇÕES DE ENTREGA, REGISTRO E TERMO DE COMODATO: A entrega física ou envio do smartphone pela CONTRATADA ocorrerá após a assinatura eletrônica deste contrato e validação cadastral da CONTRATANTE, podendo a CONTRATADA condicionar a remessa à confirmação da primeira mensalidade (após o período de teste) ou à assinatura de Termo de Recebimento/Comodato com registro de marca, modelo, número de série/IMEI, acessórios entregues e fotos do estado de conservação. A marca e o modelo do smartphone serão definidos pela CONTRATADA dentre aparelhos compatíveis com a operação da Plataforma.
 
@@ -196,7 +196,7 @@ c) A CONTRATADA não responderá por perda de fotos, contatos ou arquivos locais
 
 11.1. Após o término do Período de Teste Gratuito previsto na Cláusula 4.2, pela licença de uso e pelos serviços objeto deste contrato, a CONTRATANTE pagará à CONTRATADA a mensalidade da faixa de unidades contratada, especificada no Quadro Resumo do Anexo I.
 
-11.2. FAIXAS DE UNIDADES: o preço é definido pelo número de unidades ativas cadastradas na Plataforma, conforme a tabela de referência do Anexo I (PLANO 100 a PLANO 1000). Todas as faixas incluem o sistema completo descrito na Cláusula 3ª e o comodato de 01 (um) aparelho celular nos termos da Cláusula 7ª-A; as franquias mensais de leitura de etiquetas (OCR) e de avisos por WhatsApp e o número de portarias são proporcionais à faixa. Condomínios com mais de 1.000 (mil) unidades são atendidos sob orçamento, mediante proposta comercial específica.
+11.2. FAIXAS DE UNIDADES: o preço é definido pelo número de unidades ativas cadastradas na Plataforma, conforme a tabela de referência do Anexo I (PLANO 99 a PLANO 1000). Todas as faixas incluem o sistema completo descrito na Cláusula 3ª e o comodato de 01 (um) aparelho celular nos termos da Cláusula 7ª-A; as franquias mensais de leitura de etiquetas (OCR) e de avisos por WhatsApp e o número de portarias são proporcionais à faixa. Condomínios com mais de 1.000 (mil) unidades são atendidos sob orçamento, mediante proposta comercial específica.
 
 11.3. O custo por unidade indicado no Anexo I é apenas referência, calculado no limite superior da faixa. A mensalidade é o valor fixo da faixa, independentemente do número exato de unidades dentro dela.
 
@@ -376,16 +376,17 @@ Dispensa legal de testemunhas conforme Art. 784, § 4º do Código de Processo C
 
 | Plano | Faixa de unidades | Mensalidade | Custo ref. unidade/mês |
 | --- | --- | --- | --- |
-| PLANO 100 | 1 a 100 | R$ 149,90 | R$ 1,50 |
-| PLANO 200 | 101 a 200 | R$ 199,90 | R$ 1,00 |
-| PLANO 300 | 201 a 300 | R$ 249,90 | R$ 0,83 |
-| PLANO 400 | 301 a 400 | R$ 299,90 | R$ 0,75 |
-| PLANO 500 | 401 a 500 | R$ 349,90 | R$ 0,70 |
-| PLANO 600 | 501 a 600 | R$ 399,90 | R$ 0,67 |
-| PLANO 700 | 601 a 700 | R$ 449,90 | R$ 0,64 |
-| PLANO 800 | 701 a 800 | R$ 499,90 | R$ 0,62 |
-| PLANO 900 | 801 a 900 | R$ 549,90 | R$ 0,61 |
-| PLANO 1000 | 901 a 1.000 | R$ 599,90 | R$ 0,60 |
+| PLANO 99 | 1 a 99 | R$ 149,90 | R$ 1,51 |
+| PLANO 100 | 100 a 199 | R$ 199,90 | R$ 1,00 |
+| PLANO 200 | 200 a 299 | R$ 249,90 | R$ 0,84 |
+| PLANO 300 | 300 a 399 | R$ 299,90 | R$ 0,75 |
+| PLANO 400 | 400 a 499 | R$ 349,90 | R$ 0,70 |
+| PLANO 500 | 500 a 599 | R$ 399,90 | R$ 0,67 |
+| PLANO 600 | 600 a 699 | R$ 449,90 | R$ 0,64 |
+| PLANO 700 | 700 a 799 | R$ 499,90 | R$ 0,63 |
+| PLANO 800 | 800 a 899 | R$ 549,90 | R$ 0,61 |
+| PLANO 900 | 900 a 999 | R$ 599,90 | R$ 0,60 |
+| PLANO 1000 | 1.000 | R$ 599,90 | R$ 0,60 |
 | Acima de 1.000 unidades | — | Sob orçamento | — |
 
 ## ANEXO II – ACORDO DE TRATAMENTO DE DADOS PESSOAIS (DPA – LGPD)

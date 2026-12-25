@@ -4,7 +4,30 @@ Migrations: `20261023000200_commercial.sql` (custos, simulação, preço em rasc
 `20261023000201_quotes.sql` (orçamentos, propostas, link público, outbox `quote_sent`).
 Testes: `tests/db/commercial.test.mjs`, `tests/api/quote.test.mjs`.
 
-## Tabela por faixa de unidades (vigente desde 16/12/2026)
+## Tabela de novas contratações (PLANO 99 a PLANO 1000)
+
+Fonte: `api/_lib/commercial-tiers.ts` (site e servidor) e `app.tier_offer` (banco). Vale para cadastros e propostas novos a partir
+da publicação das migrations `20261224000100` e `20261224000200` (contrato 1.3), que precisam subir junto com o site.
+O identificador interno guarda preço e franquias e não muda; 1.000 unidades exatas usam a condição do PLANO 900.
+
+| Nome | Unidades | Mensal | Ref./unidade | Identificador |
+|---|---|---|---|---|
+| PLANO 99 | 1–99 | R$ 149,90 | R$ 1,51 | `plano_100` |
+| PLANO 100 | 100–199 | R$ 199,90 | R$ 1,00 | `plano_200` |
+| PLANO 200 | 200–299 | R$ 249,90 | R$ 0,84 | `plano_300` |
+| PLANO 300 | 300–399 | R$ 299,90 | R$ 0,75 | `plano_400` |
+| PLANO 400 | 400–499 | R$ 349,90 | R$ 0,70 | `plano_500` |
+| PLANO 500 | 500–599 | R$ 399,90 | R$ 0,67 | `plano_600` |
+| PLANO 600 | 600–699 | R$ 449,90 | R$ 0,64 | `plano_700` |
+| PLANO 700 | 700–799 | R$ 499,90 | R$ 0,63 | `plano_800` |
+| PLANO 800 | 800–899 | R$ 549,90 | R$ 0,61 | `plano_900` |
+| PLANO 900 | 900–999 | R$ 599,90 | R$ 0,60 | `plano_1000` |
+| PLANO 1000 | 1.000 | R$ 599,90 | R$ 0,60 | `plano_1000` |
+
+Quem contratou antes tem `subscriptions.offer_units` nulo e continua com a tabela abaixo. Proposta nova guarda `min_units` nos limites.
+Testes: `tests/db/faixas-novas-contratacoes.test.mjs`, `tests/e2e/tier-offers.mjs` e `tests/e2e/tier-admin.mjs`.
+
+## Tabela das contratações anteriores (desde 16/12/2026)
 
 Migrations `20261216000100_faixas_comerciais.sql` e `20261216000200_contrato_v1_1.sql` (contrato v1.1).
 Testes: `tests/db/faixas-comerciais.test.mjs`, `tests/api/tiers.test.mjs`.

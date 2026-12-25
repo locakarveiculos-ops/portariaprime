@@ -12,6 +12,7 @@ import { Alert, Badge, Button, Card, Field, Input, Select, Spinner } from '../co
 import { PortariaPrimeLogo } from '../components/Brand';
 import { COMODATO, KIOSK } from '../lib/kiosk-offer';
 import { SignaturePanel } from '../components/SignaturePanel';
+import { rangeLabel } from '../lib/tiers';
 
 const LIMIT: Record<string, string> = { max_units: 'Unidades', max_concierges: 'Portarias', ocr_monthly: 'Leituras OCR por mês', whatsapp_monthly: 'Mensagens de WhatsApp por mês', storage_mb: 'Armazenamento (MB)' };
 
@@ -23,8 +24,9 @@ type Quote = {
   active: { id: string; document_version: string; accepted_at: string } | null;
 };
 
-/** Faixa por unidades (mesma regra do servidor: plano_N cobre de N-99 a N; PLANO 100 começa em 1). */
-const tierRange = (code: string, max?: number) => {
+/** Faixa por unidades (mesma regra do servidor): limites da nova tabela quando vêm no termo; senão plano_N cobre de N-99 a N. */
+const tierRange = (code: string, max?: number, min?: number) => {
+  if (min && max) return `${min < max ? 'de ' : ''}${rangeLabel({ min, max })}`;
   const n = Number(code?.match(/^plano_(\d+)$/)?.[1]);
   return n ? `de ${n === 100 ? 1 : n - 99} a ${n.toLocaleString('pt-BR')} unidades` : max ? `até ${max} unidades` : '';
 };
@@ -34,7 +36,7 @@ function previewContract(md: string, f: Record<string, string>, t: Quote['terms'
   const v: Record<string, string> = {
     CONDOMINIO_NOME: f.contractorName, CONDOMINIO_CNPJ: f.contractorDocument, CONDOMINIO_ENDERECO: f.contractorAddress,
     SINDICO_NOME: f.representativeName, SINDICO_CPF: f.representativeCpf, SINDICO_EMAIL: f.representativeEmail, SINDICO_TELEFONE: f.representativePhone,
-    PLANO_NOME: t.plan_name, PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, t.limits?.max_units), PLANO_VALOR_MENSAL: (t.amount_cents / 100 / ({ monthly: 1, quarterly: 3, yearly: 12 } as Record<string, number>)[t.cycle]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
+    PLANO_NOME: t.plan_name, PLANO_FAIXA_UNIDADES: tierRange(t.plan_code, t.limits?.max_units, t.limits?.min_units), PLANO_VALOR_MENSAL: (t.amount_cents / 100 / ({ monthly: 1, quarterly: 3, yearly: 12 } as Record<string, number>)[t.cycle]).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
   };
   return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (v[k]?.trim() ? `**${v[k].trim()}**` : m));
 }

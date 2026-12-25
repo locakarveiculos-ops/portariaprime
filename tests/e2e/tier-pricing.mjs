@@ -1,5 +1,5 @@
 // Landing (#planos) e /planos com o build local e catálogo simulado (sem banco real):
-// simulador por unidades (360 → PLANO 400), acima de 1.000 = orçamento, quadro comparativo, adicionais,
+// simulador por unidades (360 → PLANO 300), acima de 1.000 = orçamento, quadro comparativo, adicionais,
 // CTA com plano pré-selecionado, alvos ≥ 44 px e nenhuma rolagem horizontal em 1440, 1024 e 390.
 //   node tests/static-gzip-server.mjs dist 3017 &  APP=http://127.0.0.1:3017 node tests/e2e/tier-pricing.mjs
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ const addons = [
   { code: 'integracoes_externas', name: 'Integrações externas', description: null, pricing: 'quote', amount_cents: null, sort_order: 4 },
   { code: 'migracao_dados', name: 'Migração de dados', description: null, pricing: 'quote', amount_cents: null, sort_order: 5 }];
 const md = readFileSync('docs/legal/contrato-saas.md', 'utf8').replace(/\r\n/g, '\n').replace(/^---[\s\S]*?---\n+/, '');
-const doc = { id: 'doc', kind: 'contrato_saas', version: '1.2', content_md: md, sha256: 'a'.repeat(64), summary: null, effective_from: null, published_at: null };
+const doc = { id: 'doc', kind: 'contrato_saas', version: '1.3', content_md: md, sha256: 'a'.repeat(64), summary: null, effective_from: null, published_at: null };
 
 const browser = await chromium.launch({ channel: 'msedge' });
 try {
@@ -50,20 +50,20 @@ try {
     const num = section.getByLabel('Número de unidades');
     await num.waitFor();
     await num.fill('360');
-    await assert.doesNotReject(section.getByRole('heading', { name: 'PLANO 400' }).first().waitFor());
-    assert.match(await section.locator('[aria-live="polite"]').innerText(), /360 unidades: PLANO 400, R\$\s?299,90 por mês/);
+    await assert.doesNotReject(section.getByRole('heading', { name: 'PLANO 300' }).first().waitFor());
+    assert.match(await section.locator('[aria-live="polite"]').innerText(), /360 unidades: PLANO 300, R\$\s?299,90 por mês/);
     assert.match(await section.innerText(), /Apenas R\$\s?0,75 por unidade\/mês/);
-    assert.match(await section.innerText(), /301 a 400 unidades/);
-    assert.ok(await section.getByRole('button', { name: 'Contratar PLANO 400 (Começar 1 Mês Grátis)' }).isVisible());
+    assert.match(await section.innerText(), /300 a 399 unidades/);
+    assert.ok(await section.getByRole('button', { name: 'Contratar PLANO 300 (Começar 1 Mês Grátis)' }).isVisible());
     assert.doesNotMatch(await section.innerText(), /Profissional|R\$\s?169/);
     // Quadro: selecionar outra faixa; acima de 1.000 = orçamento.
     await section.getByRole('button', { name: 'Selecionar PLANO 1000' }).click();
     assert.equal(await num.inputValue(), '1000');
     await num.fill('1001');
     await section.getByRole('heading', { name: /Acima de 1\.000 unidades: sob orçamento/ }).waitFor();
-    for (const n of ['1', '100', '101', '200', '901']) {
+    for (const n of ['1', '99', '100', '101', '200', '901', '1000']) {
       await num.fill(n);
-      const expected = { 1: 'PLANO 100', 100: 'PLANO 100', 101: 'PLANO 200', 200: 'PLANO 200', 901: 'PLANO 1000' }[n];
+      const expected = { 1: 'PLANO 99', 99: 'PLANO 99', 100: 'PLANO 100', 101: 'PLANO 100', 200: 'PLANO 200', 901: 'PLANO 900', 1000: 'PLANO 1000' }[n];
       assert.match(await section.locator('[aria-live="polite"]').innerText(), new RegExp(`: ${expected},`), n);
     }
     assert.match(await section.innerText(), /📱 1 Celular da Portaria Prime incluso \(comodato\)/);
@@ -78,19 +78,19 @@ try {
     assert.ok(overflow <= 0, `rolagem horizontal ${overflow}px em ${w}`);
     // CTA leva ao cadastro com o plano escolhido.
     await num.fill('360');
-    await section.getByRole('button', { name: 'Contratar PLANO 400 (Começar 1 Mês Grátis)' }).click();
+    await section.getByRole('button', { name: 'Contratar PLANO 300 (Começar 1 Mês Grátis)' }).click();
     await page.waitForURL(/\/cadastro\?next=/);
     assert.match(decodeURIComponent(page.url()), /\/onboarding\?plano=plano_400&ciclo=monthly/);
 
     // /planos: simulador e contrato preenchido com a faixa.
     await page.goto(`${APP}/planos?unidades=360&ciclo=monthly`);
-    await page.getByRole('heading', { name: 'PLANO 400' }).first().waitFor();
+    await page.getByRole('heading', { name: 'PLANO 300' }).first().waitFor();
     const contract = page.getByLabel('Contrato preenchido');
     await contract.waitFor();
     const text = await contract.innerText();
-    assert.match(text, /de 301 a 400 unidades/);
+    assert.match(text, /de 300 a 399 unidades/);
     assert.match(text, /R\$\s?0,75/);
-    assert.match(text, /VERSÃO OFICIAL 1\.2/);
+    assert.match(text, /VERSÃO OFICIAL 1\.3/);
     assert.match(text, /CLÁUSULA 7ª-A – FORNECIMENTO E COMODATO/);
     const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow2 <= 0, `rolagem horizontal em /planos ${overflow2}px em ${w}`);
@@ -99,5 +99,5 @@ try {
     await page.close();
     console.log(`ok ${w}px`);
   }
-  console.log('OK: simulador, quadro, adicionais, CTA, contrato v1.2, comodato, 44 px e sem rolagem horizontal (1440/1024/390).');
+  console.log('OK: simulador, quadro, adicionais, CTA, contrato v1.3, comodato, 44 px e sem rolagem horizontal (1440/1024/390).');
 } finally { await browser.close(); }
