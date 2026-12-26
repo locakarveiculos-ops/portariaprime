@@ -111,7 +111,7 @@ export const ARTICLES: Article[] = [
     forWho: 'Porteiro e síndico, quando o condomínio tem o módulo Portaria.', when: 'Para ver encomendas, visitas e dispositivos de uma vez.',
     before: [],
     steps: ['Abra Central da portaria.', 'Veja as encomendas aguardando, quem está no condomínio e o estado do gateway local.', 'Toque em “Abrir encomendas” ou “Abrir visitantes” para agir.'],
-    result: 'Os números se atualizam sozinhos a cada 20 segundos.', confirm: '“Não instalado”, “Simulado” e “Sem hardware homologado” indicam o que ainda não está ligado a equipamento real.',
+    result: 'Os números se atualizam sozinhos a cada 20 segundos.', confirm: '“Não instalado”, “Simulado”, “Sem equipamento conectado” e “Somente simulador” indicam o que ainda não está ligado a equipamento real.',
     problems: [['Gateway offline', 'O gateway local perdeu a conexão há mais de 2 minutos. Confira a energia e a internet do equipamento no condomínio.']],
     next: [],
   },
