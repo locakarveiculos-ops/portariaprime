@@ -1,0 +1,437 @@
+// Bancada local sem equipamento. Quatro fontes RTSP de vídeo gerado. Nenhum dado de produção.
+import { strict as assert } from 'node:assert';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import { build } from 'esbuild';
+import { chromium } from '@playwright/test';
+import { setup } from '../db/operations-fixture.mjs';
+import { mediaTicket, publicKeys } from '../../api/totem/_media.ts';
+import { SignJWT } from 'jose';
+const dir = mkdtempSync(join(tmpdir(), 'pp-video-'));
+const children = [],
+  servers = [],
+  seen = new Set(),
+  errors = [];
+const mtx = process.env.MEDIAMTX_BIN || 'mediamtx',
+  agent = join(dir, 'pp-gateway');
+const ip = '127.0.0.1',
+  app = 'https://prime.invalid',
+  origin = 'https://media.invalid';
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const save = (path, obj) => writeFileSync(path, JSON.stringify(obj), { mode: 0o600 });
+let browser, db;
+function run(file, args) {
+  const child = spawn(file, args, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+  children.push(child);
+  child.stderr.on('data', (b) => {
+    if (process.env.LAB_DEBUG === '1') console.error(String(b).replace(/rtsp:\/\/[^ ]+/g, '[RTSP]'));
+  });
+  child.on('error', () => errors.push('falha ao executar ' + file));
+  return child;
+}
+async function listen(callback) {
+  const s = createServer(callback);
+  await new Promise((ok, fail) => s.once('error', fail).listen(0, ip, ok));
+  const port = s.address().port;
+  if (callback) servers.push(s);
+  else await new Promise((r) => s.close(r));
+  return port;
+}
+async function until(fn, n = 60) {
+  for (let i = 0; i < n; i++) {
+    try {
+      if (await fn()) return;
+    } catch {}
+    await delay(250);
+  }
+  throw Error('Tempo da bancada esgotado');
+}
+try {
+  execFileSync('go', ['build', '-o', agent, '.'], {
+    cwd: 'gateway/agent',
+    env: { ...process.env, GOPROXY: 'off' },
+  });
+  const env = await setup();
+  db = env.db;
+  const { A, B, porA, porB, sindA, owner, morA, setModule, asRecent } = env;
+  const one = randomUUID(),
+    two = randomUUID(),
+    ids = [one, two, randomUUID(), randomUUID()],
+    secret = randomBytes(32).toString('hex');
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  process.env.PRIME_MEDIA_PRIVATE_KEY = privateKey.export({ format: 'pem', type: 'pkcs8' });
+  process.env.PRIME_MEDIA_ORIGIN = origin;
+  const jwks = await (await publicKeys()).text();
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const commandPublicKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+  await setModule(A, 'concierge', true);
+  await setModule(A, 'cctv', true);
+  const [{ r: g }] = await asRecent(sindA, "select public.gateway_create($1,'Gateway bancada','linux') r", [
+    A,
+  ]);
+  const cloudPort = await listen(async (req, res) => {
+    try {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/api/totem/media-jwks') return res.end(jwks);
+      let raw = '';
+      for await (const b of req) raw += b;
+      const body = JSON.parse(raw);
+      if (req.url === '/api/totem/gateway-pair') {
+        const [{ r }] = await db.service("select public.gateway_pair($1,$2,'lab') r", [
+          body.code,
+          sha(secret),
+        ]);
+        return res.end(
+          JSON.stringify({
+            gatewayId: r.gateway_id,
+            tenantId: r.tenant_id,
+            gatewaySecret: secret,
+            commandPublicKey,
+          }),
+        );
+      }
+      assert.equal(req.url, '/api/totem/gateway-heartbeat');
+      assert.equal(req.headers['x-gateway-secret'], secret);
+      assert(!/password|username|127\.0\.0\.1|rtsp:|\/ch1/.test(raw));
+      assert.equal(body.devices.length, 4);
+      const [{ r }] = await db.service('select public.gateway_heartbeat($1, now(), $2::jsonb) r', [
+        sha(secret),
+        JSON.stringify(body.devices),
+      ]);
+      res.end(JSON.stringify({ gatewayId: r.gateway_id, suspended: r.suspended, commands: r.commands }));
+    } catch (e) {
+      errors.push(e.message.slice(0, 75));
+      res.writeHead(400);
+      res.end('{}');
+    }
+  });
+  const cloud = 'http://' + ip + ':' + cloudPort;
+  const rtsp = await listen(),
+    http = await listen(),
+    protectedPort = await listen();
+  assert.notEqual(rtsp, http);
+  const source = join(dir, 'dvr.yml');
+  save(source, {
+    rtsp: true,
+    rtspAddress: ip + ':' + rtsp,
+    rtspTransports: ['tcp'],
+    hls: false,
+    webrtc: false,
+    rtmp: false,
+    moq: false,
+    srt: false,
+    paths: { ch1: {}, ch2: {}, ch3: {}, ch4: {} },
+  });
+  const server = run(mtx, [source]);
+  await delay(850);
+  assert.equal(server.exitCode, null, 'servidor RTSP não iniciou');
+  const inputs = [
+    ['ch1', '320x240', 'testsrc2'],
+    ['ch2', '480x270', 'smptebars'],
+    ['ch3', '384x216', 'testsrc'],
+    ['ch4', '640x360', 'smptehdbars'],
+  ];
+  for (const [name, size, pattern] of inputs)
+    run('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-nostdin',
+      '-re',
+      '-f',
+      'lavfi',
+      '-i',
+      pattern + '=size=' + size + ':rate=12',
+      '-an',
+      '-c:v',
+      'libx264',
+      '-threads',
+      '1',
+      '-pix_fmt',
+      'yuv420p',
+      '-preset',
+      'ultrafast',
+      '-tune',
+      'zerolatency',
+      '-g',
+      '12',
+      '-f',
+      'rtsp',
+      '-rtsp_transport',
+      'tcp',
+      'rtsp://' + ip + ':' + rtsp + '/' + name,
+    ]);
+  const config = join(dir, 'config.json'),
+    out = join(dir, 'bridge.yml');
+  const devices = ids.map((id, i) => ({
+    id,
+    name: 'DVR · Canal ' + (i + 1),
+    device_type: 'nvr',
+    driver: 'rtsp',
+    capabilities: ['stream'],
+    address: ip + ':' + rtsp,
+    vendor: 'Laboratório',
+    model: 'DVR virtual',
+    firmware: '1',
+    video: { mode: 'rtsp', path: '/ch' + (i + 1) },
+  }));
+  save(config, {
+    cloud,
+    state_dir: join(dir, 'state'),
+    devices,
+    discovery: { allowed_cidrs: ['127.0.0.1/32'] },
+  });
+  async function cli(...args) {
+    const p = run(agent, args);
+    await new Promise((resolve, reject) =>
+      p.once('exit', (c) =>
+        c === 0 ? resolve() : reject(Error('Agente ' + args[0] + ' saiu com ' + c + ' ' + errors.join(' '))),
+      ),
+    );
+  }
+  await cli('pair', '-cloud', cloud, '-state', join(dir, 'state'), '-code', g.pair_code);
+  await cli('video', '-config', config, '-out', out, '-port', String(http));
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+  assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, 4);
+  const bridge = run(mtx, [out]);
+  const entry = run(agent, ['serve', '-config', config, '-out', out, '-port', String(protectedPort)]);
+
+  await delay(1400);
+  assert.equal(bridge.exitCode, null, 'ponte MediaMTX não iniciou');
+  await cli('run', '-config', config, '-once');
+  assert.equal(errors.length, 0, errors.join(' '));
+  const rpc = (user, device) =>
+    db.rpc(user, 'prime_cameras', { p_tenant: A, ...(device ? { p_device: device } : {}) });
+  const before = await rpc(porA);
+  assert.equal(before.length, 4);
+  assert(before.every((d) => !d.ready && d.state === 'online'));
+  await assert.rejects(rpc(porA, one));
+  for (const id of ids)
+    for (const st of ['tested_lab', 'tested_field']) {
+      // Somente neste Postgres efêmero. Nunca grava homologações de cliente.
+      await db.rpc(owner, 'platform_prime_camera_review', {
+        p_tenant: A,
+        p_device: id,
+        p_model: 'DVR virtual',
+        p_firmware: '1',
+        p_state: st,
+        p_evidence: 'LAB-SINTETICO',
+      });
+    }
+  await assert.rejects(rpc(porB, one));
+  await assert.rejects(rpc(morA, one));
+  const issued = new Map();
+  let pending = Promise.resolve();
+  function enqueue(f) {
+    const task = pending.then(f);
+    pending = task.catch(() => {});
+    return task;
+  }
+  async function ticket(id) {
+    issued.set(id, (issued.get(id) || 0) + 1);
+    assert((await rpc(porA, id)).ready);
+    return (await mediaTicket(A, id, porA)).json();
+  }
+  const t = await ticket(one),
+    path = new URL(t.url).pathname,
+    base = 'http://' + ip + ':' + protectedPort;
+  const get = (url, token) =>
+    fetch(base + url, {
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    });
+  await until(async () => [401, 403].includes((await get(path)).status));
+  assert.equal(entry.exitCode, null);
+  const expired = await new SignJWT({
+    mediamtx_permissions: [{ action: 'read', path: 'prime/' + A + '/' + one }],
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: 'prime-media-v1', typ: 'JWT' })
+    .setSubject(porA)
+    .setJti(randomUUID())
+    .setIssuedAt(Math.floor(Date.now() / 1000) - 150)
+    .setIssuer('portaria-prime')
+    .setAudience('prime-video')
+    .setExpirationTime(Math.floor(Date.now() / 1000) - 90)
+    .sign(privateKey);
+  const foreign = (await (await mediaTicket(B, one, porB)).json()).token;
+  for (const [url, token] of [
+    [path, expired],
+    [path, foreign],
+    [path.replace(one, two), t.token],
+    [path, 'invalid'],
+  ]) {
+    const r = await get(url, token);
+    assert([401, 403].includes(r.status), 'esperado bloqueio, HTTP ' + r.status);
+  }
+  console.log('OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração');
+  const start = Date.now();
+  const probe = await get(path, t.token);
+  assert.equal(probe.status, 200);
+  assert.match(await probe.text(), /#EXTM3U/);
+  console.log('OK · RTSP → HLS real. Primeiro manifesto em', Date.now() - start, 'ms');
+  const { outputFiles } = await build({
+    bundle: true,
+    platform: 'browser',
+    format: 'esm',
+    write: false,
+    stdin: {
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+      contents: `
+ import React from 'react'; import {createRoot} from 'react-dom/client';
+ import {Cameras} from './src/pages/tenant/operations/Video'; createRoot(document.body).render(<Cameras/>);`,
+    },
+    plugins: [
+      {
+        name: 'local',
+        setup(es) {
+          es.onResolve({ filter: /\/(api|tenant|mode)$/ }, (a) => ({ path: a.path, namespace: 'lab' }));
+          es.onLoad({ filter: /.*/, namespace: 'lab' }, () => ({
+            contents: `
+ export const useRefreshWhileVisible=()=>{}, useTenant=()=>({tenant:{id:'${A}'}}), DEMO=false, friendly=e=>e.message, rpc=()=>window.labList(),api=(path,b)=>window.labTicket(b.device);
+ `,
+          }));
+        },
+      },
+    ],
+  });
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_BIN,
+    args: ['--autoplay-policy=no-user-gesture-required'],
+  });
+  const cssFile = process.env.QA_DVR && readdirSync('dist/assets').find((x) => /^index-.*\.css$/.test(x));
+  const css = cssFile ? readFileSync(join('dist/assets', cssFile), 'utf8') : '';
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.exposeFunction('labTicket', (id) => enqueue(() => ticket(id)));
+  await page.exposeFunction('labList', () => rpc(porA));
+  await page.route('**/*', async (route) => {
+    const req = route.request(),
+      u = new URL(req.url());
+    if (u.origin === app)
+      return route.fulfill(
+        u.pathname === '/app.js'
+          ? { contentType: 'application/javascript', body: Buffer.from(outputFiles[0].contents) }
+          : {
+              contentType: 'text/html',
+              body:
+                '<!DOCTYPE html><html lang="pt-BR" data-theme="dark"><head><meta charset="utf-8"><style>' +
+                css +
+                '</style></head><body class="max-w-6xl mx-auto space-y-4 p-6"><script type="module" src="/app.js"></script></body></html>',
+            },
+      );
+    if (u.origin !== origin || !u.pathname.startsWith('/prime/' + A + '/')) return route.abort();
+    const headers = {
+      'access-control-allow-origin': app,
+      'access-control-allow-headers': 'authorization,range',
+      'access-control-allow-methods': 'GET,OPTIONS',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const token = req.headers().authorization;
+    if (!token?.startsWith('Bearer ')) return route.abort();
+    try {
+      const r = await get(u.pathname + u.search, token.slice(7));
+      const b = Buffer.from(await r.arrayBuffer());
+      if (process.env.LAB_DEBUG === '1') console.log('HTTP', r.status, u.pathname.split('/').pop());
+      if (r.ok && /\.(mp4|m4s|ts)$/.test(u.pathname)) seen.add(u.pathname);
+      await route.fulfill({
+        status: r.status,
+        contentType: r.headers.get('content-type') || 'application/octet-stream',
+        headers,
+        body: b,
+      });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  });
+  await page.goto(app);
+  const search = page.getByRole('searchbox');
+  await search.fill('canal 2');
+  assert.equal(await page.getByRole('button', { name: 'Visualizar', exact: true }).count(), 1);
+  await search.fill('');
+  const playStart = Date.now();
+  const open = page.getByRole('button', { name: 'Visualizar', exact: true });
+  await page.getByRole('button', { name: 'Abrir mosaico' }).click();
+  try {
+    await page.waitForFunction(
+      () => {
+        const v = [...document.querySelectorAll('video')];
+        return (
+          v.length === 4 &&
+          v.every((x) => x.currentTime > 0.1) &&
+          v
+            .map((x) => x.videoWidth)
+            .sort()
+            .join(',') === '320,384,480,640'
+        );
+      },
+      null,
+      { timeout: 45000 },
+    );
+  } catch (e) {
+    console.error((await page.locator('body').innerText()).slice(0, 600), errors);
+    throw e;
+  }
+  console.log(
+    'OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em',
+    Date.now() - playStart,
+    'ms',
+  );
+  assert(ids.every((id) => [...seen].some((x) => x.includes(id))));
+  const seg = [...seen].find((x) => x.includes(one) && x.includes('seg'));
+  assert(seg);
+  assert([401, 403].includes((await get(seg)).status), 'segmento sem permissão');
+  assert.equal((await get(seg, foreign)).status, 401);
+  assert.equal((await get(seg, (await enqueue(() => ticket(two))).token)).status, 401);
+  if (process.env.QA_DVR) await page.screenshot({ path: process.env.QA_DVR, fullPage: true });
+  if (process.env.QA_RENEW === '1') {
+    const previous = new Map(issued);
+    const initial = await page.locator('video').evaluateAll((v) => v.map((e) => e.currentTime));
+    for (let t = 0; t < 7; t++) {
+      await delay(9000);
+      console.log(
+        'Reprodução',
+        9 * (t + 1),
+        await page.locator('video').evaluateAll((v) => v.map((e) => [e.currentTime, e.readyState, e.paused])),
+        [...issued.values()],
+      );
+    }
+    const later = await page.locator('video').evaluateAll((v) => v.map((e) => e.currentTime));
+    assert(later.length === 4 && later.every((n, i) => n > initial[i] + 35));
+    assert(ids.every((id) => issued.get(id) > previous.get(id)));
+    console.log('OK · quatro vídeos avançando após 63 segundos, autorização renovada por canal');
+  }
+  await page.getByText('Zoom digital 1×', { exact: true }).first().click();
+  await page.getByText('Zoom digital 2×', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Fechar todos' }).click();
+  await page.locator('video').waitFor({ state: 'detached' });
+  await open.first().click();
+  await page.locator('video').waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.locator('video').waitFor({ state: 'detached' });
+  await pending;
+  await setModule(A, 'cctv', false);
+  await assert.rejects(ticket(one));
+  assert.deepEqual(errors, []);
+  console.log('OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada');
+} finally {
+  await browser?.close();
+  for (const cp of children.reverse())
+    if (cp.exitCode === null && cp.signalCode === null) {
+      const closed = new Promise((resolve) => cp.once('exit', resolve));
+      cp.kill('SIGTERM');
+      await Promise.race([closed, delay(1400)]);
+      if (cp.exitCode === null && cp.signalCode === null) cp.kill('SIGKILL');
+    }
+  for (const s of servers) s.close();
+  await db?.raw.close();
+  rmSync(dir, { force: true, recursive: true });
+}

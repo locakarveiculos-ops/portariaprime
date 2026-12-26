@@ -1,6 +1,7 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
+import { Incoming } from './operations/Incoming';
+import { Video, Phone, KeyRound, Radio, Activity, Building2, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
 import { AppearanceButton } from '../../components/Appearance';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
@@ -34,6 +35,7 @@ function usePendingAccess(tenantId: string, enabled: boolean) {
 }
 
 const TITLES: Record<string, string> = {
+  cameras: 'Câmeras', 'controle-acesso': 'Controle de acesso', interfonia: 'Interfonia', 'central-remota': 'Central remota', inteligencia: 'Inteligência',
   painel: 'Visão geral', portaria: 'Encomendas', 'totem-equipe': 'Totem da portaria', pessoas: 'Unidades e moradores', relatorios: 'Relatórios', entregadores: 'Entregadores', conversas: 'Conversas do WhatsApp', visitantes: 'Visitantes', central: 'Central da portaria',
   'auditoria-portaria': 'Auditoria da portaria',
   configuracoes: 'Configurações', assinatura: 'Plano e assinatura', suporte: 'Suporte', ajuda: 'Ajuda', morador: 'Minhas encomendas', avisos: 'Notificações',
@@ -121,6 +123,11 @@ export function TenantShell({ area, children }: { area: string; children: React.
     { area: 'painel', label: 'Visão geral', icon: LayoutDashboard, show: admin, group: 'Operação' },
     { area: 'central', label: 'Central da portaria', icon: ConciergeBell, show: t.isStaff && t.hasModule('concierge'), group: 'Operação' },
     { area: 'portaria', label: 'Encomendas', icon: PackageOpen, show: t.isStaff, match: ['portaria', 'totem-equipe'], group: 'Operação' },
+    { area: 'cameras', label: 'Câmeras', icon: Video, show: t.isStaff && t.hasModule('cctv'), group: 'Operação' },
+    { area: 'controle-acesso', label: 'Controle de acesso', icon: KeyRound, show: t.isStaff && t.hasModule('access_control'), group: 'Operação' },
+    { area: 'interfonia', label: 'Interfonia', icon: Phone, show: t.isStaff && t.hasModule('intercom'), group: 'Operação' },
+    { area: 'central-remota', label: 'Central remota', icon: Radio, show: t.isStaff && t.hasModule('remote_operations'), group: 'Operação' },
+    { area: 'inteligencia', label: 'Inteligência', icon: Activity, show: admin && t.hasModule('analytics_ai'), group: 'Gestão' },
     { area: 'visitantes', label: 'Visitantes', icon: DoorOpen, show: t.isStaff && t.hasModule('visitors'), group: 'Operação' },
     { area: 'pessoas', label: 'Unidades e moradores', icon: UsersRound, show: t.can('approve') || admin, badge: pending, group: 'Comunidade' },
     { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve'), group: 'Comunidade' },
@@ -183,6 +190,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
         {help.article && <a href={`${base}/ajuda?artigo=${help.article.slug}`} onClick={onLink} className="pr-action" aria-label="Ajuda desta tela" title="Ajuda desta tela"><HelpCircle aria-hidden /></a>}
         <AppearanceButton /><NotificationBell /><AccountMenu base={base} />
       </>} invites={area === 'portaria' && invites}>
+      {t.hasModule('intercom') && <Incoming area={area} />}
       {notices}
       {area !== 'portaria' && invites}
       {children}

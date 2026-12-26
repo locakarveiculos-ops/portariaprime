@@ -59,6 +59,7 @@ test('cadastro sem duplicar pessoa, bloqueio com entrada negada registrada e iso
   try {
     const entry = (extra) => db.rpc(porA, 'visitor_entry', { p_tenant: A, p_idempotency_key: uuid(), p_unit: uA, p_authorized_by: 'Morador por interfone', ...extra });
     const e1 = await entry({ p_name: 'José  da Silva', p_kind: 'prestador', p_document_last4: '9876', p_company: 'Net Fibra' });
+    await db.rpc(porA, 'visitor_check_out', { p_tenant: A, p_visit: e1.id }); // V3: mesma pessoa só entra de novo após a saída
     const e2 = await entry({ p_name: 'JOSÉ DA SILVA', p_kind: 'prestador', p_document_last4: '9876' });
     assert.equal(e1.profile_id, e2.profile_id, 'mesma pessoa = mesmo cadastro');
     const homonimo = await entry({ p_name: 'José da Silva', p_document_last4: '1111' });
@@ -116,6 +117,7 @@ test('entrega: entregador de Encomendas vira a mesma pessoa e as encomendas são
       p_recipient: null, p_notes: null, p_storage_location: null, p_courier: 'Carlos Entregador' });
     const v = await db.rpc(porA, 'visitor_entry', { p_tenant: A, p_idempotency_key: uuid(), p_unit: uA, p_name: 'Carlos Entregador', p_kind: 'entrega',
       p_authorized_by: 'Portaria (entrega)', p_courier: courier });
+    await db.rpc(porA, 'visitor_check_out', { p_tenant: A, p_visit: v.id }); // V3: mesma pessoa só entra de novo após a saída
     const v2 = await db.rpc(porA, 'visitor_entry', { p_tenant: A, p_idempotency_key: uuid(), p_unit: uA, p_name: 'Outro Nome', p_kind: 'entrega',
       p_authorized_by: 'Portaria (entrega)', p_courier: courier });
     assert.equal(v.profile_id, v2.profile_id, 'mesmo entregador = mesmo cadastro, mesmo com nome digitado diferente');

@@ -48,7 +48,9 @@ async function setup() {
       return r.rows[0].r;
     } catch (e) { await db.raw.exec('rollback'); throw e; }
   };
-  const days = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0,10);
+  // A data inclusiva do mandato é civil no fuso do condomínio. Perto da meia-noite UTC, ontem em UTC ainda pode ser hoje em São Paulo.
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const days = (n) => new Date(Date.parse(today + 'T00:00:00Z') + n * 86400000).toISOString().slice(0,10);
   const designate = (user, tenant = A, until = days(30), reason = 'Síndico eleito em assembleia') =>
     fresh(owner, 'platform_package_mandate_set', { p_tenant: tenant, p_user: user, p_until: until, p_reason: reason });
   const revoke = (user, reason = 'Fim do mandato em assembleia') =>
