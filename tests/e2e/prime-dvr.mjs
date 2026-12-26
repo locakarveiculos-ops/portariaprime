@@ -304,8 +304,10 @@ try {
     executablePath: process.env.CHROME_BIN,
     args: ['--autoplay-policy=no-user-gesture-required'],
   });
-  const cssFile = process.env.QA_DVR && readdirSync('dist/assets').find((x) => /^index-.*\.css$/.test(x));
-  const css = cssFile ? readFileSync(join('dist/assets', cssFile), 'utf8') : '';
+  // O CSS do build faz parte do ensaio: sem ele o vídeo ampliado cobre os controles do mosaico.
+  const cssFile = readdirSync('dist/assets').find((x) => /^index-.*\.css$/.test(x));
+  assert(cssFile, 'rode npm run build antes');
+  const css = readFileSync(join('dist/assets', cssFile), 'utf8');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.exposeFunction('labTicket', (id) => enqueue(() => ticket(id)));
