@@ -435,6 +435,8 @@
   .pp-prime .pr-tab { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 66px; padding: 4px 1px; color: var(--c-muted); font-family: var(--pr-display); font-size: 0.72rem; font-weight: 700; line-height: 1.15; text-align: center; letter-spacing: 0; }
   .pp-prime .pr-tab .pr-icon { width: 50px; height: 28px; border-radius: 14px; }
   .pp-prime .pr-tab .pr-label { max-width: 100%; }
+  /* Seis abas (morador com Interfone ligado): o rótulo mais longo precisa caber na coluna. */
+  .pp-prime .pr-tabs > .pr-tab:nth-child(1):nth-last-child(6), .pp-prime .pr-tabs > .pr-tab:nth-child(1):nth-last-child(6) ~ .pr-tab { padding-right: 0; padding-left: 0; font-size: clamp(0.53rem, 2.65vw, 0.66rem); letter-spacing: -0.02em; }
   .pp-prime .pr-tab[aria-current] { color: var(--pr-hi); }
   .pp-prime .pr-tab[aria-current] .pr-icon { background: var(--pr-soft); }
   .pp-prime .pr-tab .pr-badge { position: absolute; top: -4px; left: 28px; height: 18px; min-width: 18px; padding: 0 4px; }

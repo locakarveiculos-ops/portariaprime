@@ -276,7 +276,7 @@ try {
     for (let i = 0; i < 16; i++) { await p.keyboard.press('Tab'); assert.ok(await p.evaluate(() => !document.activeElement.closest('.pr-page')), 'foco fora da página atrás'); }
     await p.keyboard.press('Escape'); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu'); await opener.click(); await p.getByRole('button', { name: 'Fechar menu' }).click(); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu');
     await opener.click(); await drawer.getByRole('link', { name: 'Ajuda' }).click(); await drawer.waitFor({ state: 'detached' }); await p.waitForURL(/ajuda/); await p.goBack(); await p.waitForURL(/portaria/); await p.locator('.pr-tabs').getByRole('link', { name: 'Visitantes' }).click(); await p.waitForURL(/visitantes/); assert.equal(await p.locator('.pr-tabs [aria-current]').innerText(), 'Visitantes');
-    await m.go('inicio', 'morador'); assert.deepEqual((await p.locator('.pr-tabs a .pr-label').allInnerTexts()), ['Início', 'Histórico', 'Visitas', 'Notificações', 'Minha conta']); await m.done();
+    await m.go('inicio', 'morador'); assert.deepEqual((await p.locator('.pr-tabs a .pr-label').allInnerTexts()), ['Início', 'Histórico', 'Visitas', 'Interfone', 'Notificações', 'Minha conta']); await m.done();
   }
   if (run(9)) step('lateral, gaveta, barra inferior, conta, notificações, tutorial, voltar e foco');
 
