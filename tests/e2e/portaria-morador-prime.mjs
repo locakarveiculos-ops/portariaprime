@@ -15,6 +15,8 @@ const step = (s) => console.log(`ok ${s}`);
 const slugify = (s) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
 const pt = (theme) => (theme === 'dark' ? 'escuro' : 'claro');
 
+/** Áreas dos módulos opcionais (V4/V5): só na varredura de temas, pois não existem na versão de comparação. */
+const NEW_PAGES = { porteiro: ['cameras', 'controle-acesso', 'interfonia', 'central-remota'], morador: ['interfonia'] };
 const PAGES = {
   porteiro: ['portaria', 'central', 'visitantes', 'visitantes?aba=convites', 'visitantes?aba=ocorrencias', 'visitantes?aba=historico', 'visitantes?aba=acessos', 'suporte', 'ajuda', 'ajuda?artigo=receber-encomenda', 'avisos', 'aplicativo', 'totem-equipe'],
   morador: ['inicio', 'historico', 'visitantes', 'notificacoes', 'conta', 'ajuda', 'ajuda?artigo=morador-retirar', `encomenda?p=${id(101)}`, `encomenda?p=${id(111)}`],
@@ -255,7 +257,7 @@ try {
   // 8. Todas as telas internas dos dois perfis.
   if (run(8)) for (const theme of ['light', 'dark']) for (const w of [1440, 768, 390]) {
     const s = await demo(APP, { theme, width: w, height: w === 390 ? 844 : w === 768 ? 1024 : 900 }), bad = [];
-    for (const [perfil, paths] of Object.entries(PAGES)) for (const path of paths) { await s.go(path, perfil); await noSideScroll(s.page, `${path} ${w}`); bad.push(...(await s.page.evaluate(() => [...document.querySelectorAll('.pp-prime svg.absolute')].filter((e) => { const i = e.parentElement.querySelector('input'); if (!i) return false; const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 1; }).length ? ['ícone da busca fora do centro'] : [])).map((x) => `${path}: ${x}`), ...(await lowContrast(s.page)).map((x) => `${path}: ${x}`), ...(w < 1000 ? await smallTargets(s.page) : []).map((x) => `${path}: alvo < 44 px ${x}`)); await shot(s.page, `internas/${perfil}-${slugify(path)}-${pt(theme)}-${w}`, true); }
+    for (const [perfil, paths] of Object.entries(PAGES)) for (const path of [...paths, ...NEW_PAGES[perfil]]) { await s.go(path, perfil); await noSideScroll(s.page, `${path} ${w}`); bad.push(...(await s.page.evaluate(() => [...document.querySelectorAll('.pp-prime svg.absolute')].filter((e) => { const i = e.parentElement.querySelector('input'); if (!i) return false; const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 1; }).length ? ['ícone da busca fora do centro'] : [])).map((x) => `${path}: ${x}`), ...(await lowContrast(s.page)).map((x) => `${path}: ${x}`), ...(w < 1000 ? await smallTargets(s.page) : []).map((x) => `${path}: alvo < 44 px ${x}`)); await shot(s.page, `internas/${perfil}-${slugify(path)}-${pt(theme)}-${w}`, true); }
     assert.deepEqual([...new Set(bad)], [], `${theme} ${w}`); await s.done();
   }
   if (run(8)) step('todas as telas internas dos dois perfis nos dois temas, 1440, 768 e 390');

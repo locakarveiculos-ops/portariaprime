@@ -9,6 +9,7 @@ import { DEMO } from '../../../demo/mode';
 import { Cameras } from './Video';
 import { useBoardData } from './useBoardData';
 import { Intercom } from './Intercom';
+import { PageTitle } from '../atlantico/context';
 
 const pages = {
   cameras: ['cctv', 'Câmeras', 'Consulte o estado das fontes e selecione quais deseja acompanhar.'],
@@ -42,7 +43,7 @@ export default function Operations({ area }: { area: string }) {
     <section className="space-y-4">
       <header>
         <div className="text-sm text-muted">{t.tenant.name}</div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
+        <PageTitle>{title}</PageTitle>
         <p className="text-sm text-muted">{info}</p>
       </header>
       {!enabled ? (

@@ -14,6 +14,8 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const step = (s) => console.log(`ok ${s}`);
 const slugify = (s) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
 
+/** Áreas dos módulos opcionais (V4/V5): só na varredura de temas, pois não existem na versão de comparação. */
+const NEW_AREAS = ['cameras', 'controle-acesso', 'interfonia', 'central-remota', 'inteligencia'];
 const AREAS = ['painel', 'central', 'portaria', 'totem-equipe', 'visitantes', 'pessoas', 'pessoas?aba=moradores', 'pessoas?aba=solicitacoes', 'comunicados', 'conversas', 'relatorios', 'entregadores', 'auditoria-portaria', 'configuracoes', 'suporte', 'ajuda', 'avisos', 'aplicativo'];
 const MODULES = ['condominio', 'identidade', 'portal', 'operacao', 'equipe', 'visitantes', 'comunicacoes', 'integracoes', 'encomendas', 'comprovantes', 'totens', 'dispositivos', 'plano', 'privacidade', 'seguranca'].map((m) => `configuracoes?m=${m}`);
 
@@ -249,7 +251,7 @@ try {
   // 8. Todas as telas internas nos dois temas, computador e celular.
   if (run(8)) for (const theme of ['light', 'dark']) for (const w of [1440, 390]) {
     const s = await demo(APP, { theme, width: w, height: w === 390 ? 844 : 900 }), bad = [];
-    for (const path of [...AREAS, ...MODULES]) {
+    for (const path of [...AREAS, ...MODULES, ...NEW_AREAS]) {
       await s.go(path); const tag = `${theme === 'dark' ? 'escuro' : 'claro'}-${w}-${slugify(path)}`; await noSideScroll(s.page, tag); bad.push(...(await lowContrast(s.page)).map((x) => `${path}: ${x}`)); await shot(s.page, `telas/${tag}`);
       if (w === 390) bad.push(...(await root(s.page).evaluate((r) => [...r.querySelectorAll('main button, main select, main input:not([type=checkbox]):not([type=radio]):not([type=file]), header button')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => (e.textContent || e.getAttribute('aria-label') || e.type).slice(0, 40)))).map((x) => `${path}: alvo < 44 px ${x}`));
     }
