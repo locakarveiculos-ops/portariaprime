@@ -48,7 +48,7 @@ export function tools(tz: string): Tools {
 /** "2027-01-05T14:30" no fuso do condomínio -> instante ISO. */
 export function toInstant(local: string, tz: string) {
   const base = Date.parse(local + ':00Z');
-  if (Number.isNaN(base)) return '';
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(local) || Number.isNaN(base)) return '';
   const shown = (t: number) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(t).map((x) => [x.type, x.value])); return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}:00Z`); };
   let t = base - (shown(base) - base);
   t = base - (shown(t) - t);            // segunda passada acerta a virada de horário de verão

@@ -1,4 +1,5 @@
-// Bancada local sem equipamento. Quatro fontes RTSP de vídeo gerado. Nenhum dado de produção.
+// PP-19 e PP-22 · Bancada local sem equipamento. Quatro fontes RTSP de vídeo gerado (QA_SOURCES=9 ou 16 mede o mosaico maior). Nenhum dado de produção.
+// QA_LONG=<minutos> acrescenta o ensaio longo: várias renovações com sinal do gateway, perda de um canal, rede lenta, queda e retomada.
 import { strict as assert } from 'node:assert';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -25,6 +26,9 @@ const ip = '127.0.0.1',
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const save = (path, obj) => writeFileSync(path, JSON.stringify(obj), { mode: 0o600 });
 let browser, db;
+const COUNT = Number(process.env.QA_SOURCES || 4), LONG = Number(process.env.QA_LONG || 0);
+assert([4, 9, 16].includes(COUNT));
+const publishers = {};
 function run(file, args) {
   const child = spawn(file, args, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
   children.push(child);
@@ -61,7 +65,7 @@ try {
   const { A, B, porA, porB, sindA, owner, morA, setModule, asRecent } = env;
   const one = randomUUID(),
     two = randomUUID(),
-    ids = [one, two, randomUUID(), randomUUID()],
+    ids = [one, two, ...Array.from({ length: COUNT - 2 }, () => randomUUID())],
     secret = randomBytes(32).toString('hex');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   process.env.PRIME_MEDIA_PRIVATE_KEY = privateKey.export({ format: 'pem', type: 'pkcs8' });
@@ -98,7 +102,7 @@ try {
       assert.equal(req.url, '/api/totem/gateway-heartbeat');
       assert.equal(req.headers['x-gateway-secret'], secret);
       assert(!/password|username|127\.0\.0\.1|rtsp:|\/ch1/.test(raw));
-      assert.equal(body.devices.length, 4);
+      assert.equal(body.devices.length, COUNT);
       const [{ r }] = await db.service('select public.gateway_heartbeat($1, now(), $2::jsonb) r', [
         sha(secret),
         JSON.stringify(body.devices),
@@ -125,7 +129,7 @@ try {
     rtmp: false,
     moq: false,
     srt: false,
-    paths: { ch1: {}, ch2: {}, ch3: {}, ch4: {} },
+    paths: Object.fromEntries(ids.map((_, i) => ['ch' + (i + 1), {}])),
   });
   const server = run(mtx, [source]);
   await delay(850);
@@ -135,9 +139,10 @@ try {
     ['ch2', '480x270', 'smptebars'],
     ['ch3', '384x216', 'testsrc'],
     ['ch4', '640x360', 'smptehdbars'],
+    ...Array.from({ length: COUNT - 4 }, (_, i) => ['ch' + (i + 5), '320x180', i % 2 ? 'testsrc' : 'testsrc2']),
   ];
-  for (const [name, size, pattern] of inputs)
-    run('ffmpeg', [
+  const publish = (name, size, pattern) =>
+    (publishers[name] = run('ffmpeg', [
       '-loglevel',
       'error',
       '-nostdin',
@@ -164,7 +169,8 @@ try {
       '-rtsp_transport',
       'tcp',
       'rtsp://' + ip + ':' + rtsp + '/' + name,
-    ]);
+    ]));
+  for (const input of inputs) publish(...input);
   const config = join(dir, 'config.json'),
     out = join(dir, 'bridge.yml');
   const devices = ids.map((id, i) => ({
@@ -196,7 +202,7 @@ try {
   await cli('pair', '-cloud', cloud, '-state', join(dir, 'state'), '-code', g.pair_code);
   await cli('video', '-config', config, '-out', out, '-port', String(http));
   assert.equal(statSync(out).mode & 0o777, 0o600);
-  assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, 4);
+  assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, COUNT);
   const bridge = run(mtx, [out]);
   const entry = run(agent, ['serve', '-config', config, '-out', out, '-port', String(protectedPort)]);
 
@@ -207,7 +213,7 @@ try {
   const rpc = (user, device) =>
     db.rpc(user, 'prime_cameras', { p_tenant: A, ...(device ? { p_device: device } : {}) });
   const before = await rpc(porA);
-  assert.equal(before.length, 4);
+  assert.equal(before.length, COUNT);
   assert(before.every((d) => !d.ready && d.state === 'online'));
   await assert.rejects(rpc(porA, one));
   for (const id of ids)
@@ -268,12 +274,12 @@ try {
     const r = await get(url, token);
     assert([401, 403].includes(r.status), 'esperado bloqueio, HTTP ' + r.status);
   }
-  console.log('OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração');
+  console.log('PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração');
   const start = Date.now();
   const probe = await get(path, t.token);
   assert.equal(probe.status, 200);
   assert.match(await probe.text(), /#EXTM3U/);
-  console.log('OK · RTSP → HLS real. Primeiro manifesto em', Date.now() - start, 'ms');
+  console.log('PP-19 · OK · RTSP → HLS real. Primeiro manifesto em', Date.now() - start, 'ms');
   const { outputFiles } = await build({
     bundle: true,
     platform: 'browser',
@@ -293,7 +299,7 @@ try {
           es.onResolve({ filter: /\/(api|tenant|mode)$/ }, (a) => ({ path: a.path, namespace: 'lab' }));
           es.onLoad({ filter: /.*/, namespace: 'lab' }, () => ({
             contents: `
- export const useRefreshWhileVisible=()=>{}, useTenant=()=>({tenant:{id:'${A}'}}), DEMO=false, friendly=e=>e.message, rpc=()=>window.labList(),api=(path,b)=>window.labTicket(b.device);
+ export const useRefreshWhileVisible=()=>{}, useTenant=()=>({tenant:{id:'${A}'}}), DEMO=false, friendly=e=>e.message, rpc=(fn)=>fn==='ops_view'?window.labWall():window.labList(),api=(path,b)=>window.labTicket(b.device);
  `,
           }));
         },
@@ -312,6 +318,9 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.exposeFunction('labTicket', (id) => enqueue(() => ticket(id)));
   await page.exposeFunction('labList', () => rpc(porA));
+  // Limite do mosaico como o banco devolveria depois da medição desta mesma bancada.
+  await page.exposeFunction('labWall', () => ({ mosaic: { max_tiles: COUNT, budget_kbps: COUNT * 1200 }, devices: ids.map((id) => ({ id, bitrate_kbps: 1000, functions: {} })) }));
+  let slow = 0, down = false;
   await page.route('**/*', async (route) => {
     const req = route.request(),
       u = new URL(req.url());
@@ -336,6 +345,8 @@ try {
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const token = req.headers().authorization;
     if (!token?.startsWith('Bearer ')) return route.abort();
+    if (down) return route.abort();
+    if (slow) await delay(slow);
     try {
       const r = await get(u.pathname + u.search, token.slice(7));
       const b = Buffer.from(await r.arrayBuffer());
@@ -358,29 +369,30 @@ try {
   await search.fill('');
   const playStart = Date.now();
   const open = page.getByRole('button', { name: 'Visualizar', exact: true });
+  if (COUNT > 4) await page.getByLabel('Tamanho do mosaico').selectOption(String(COUNT));
   await page.getByRole('button', { name: 'Abrir mosaico' }).click();
   try {
     await page.waitForFunction(
-      () => {
+      (n) => {
         const v = [...document.querySelectorAll('video')];
         return (
-          v.length === 4 &&
+          v.length === n &&
           v.every((x) => x.currentTime > 0.1) &&
-          v
+          (n > 4 || v
             .map((x) => x.videoWidth)
             .sort()
-            .join(',') === '320,384,480,640'
+            .join(',') === '320,384,480,640')
         );
       },
-      null,
-      { timeout: 45000 },
+      COUNT,
+      { timeout: COUNT > 4 ? 120000 : 45000 },
     );
   } catch (e) {
     console.error((await page.locator('body').innerText()).slice(0, 600), errors);
     throw e;
   }
   console.log(
-    'OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em',
+    COUNT > 4 ? `PP-22 · OK · ${COUNT} canais simultâneos em Chromium. Do clique ao mosaico em` : 'PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em',
     Date.now() - playStart,
     'ms',
   );
@@ -404,9 +416,39 @@ try {
       );
     }
     const later = await page.locator('video').evaluateAll((v) => v.map((e) => e.currentTime));
-    assert(later.length === 4 && later.every((n, i) => n > initial[i] + 35));
+    assert(later.length === COUNT && later.every((n, i) => n > initial[i] + 35));
     assert(ids.every((id) => issued.get(id) > previous.get(id)));
-    console.log('OK · quatro vídeos avançando após 63 segundos, autorização renovada por canal');
+    console.log(`PP-19 · OK · ${COUNT} vídeos avançando após 63 segundos, autorização renovada por canal`);
+  }
+  if (LONG) {
+    // Sinal do gateway como em operação: sem ele, a emissão de tickets para em 2 minutos.
+    let beating = true, beats = 0;
+    const beat = (async () => { while (beating) { await cli('run', '-config', config, '-once').then(() => beats++, (e) => errors.push(e.message)); await delay(15000); } })();
+    const times = () => page.evaluate(() => [...document.querySelectorAll('strong')].map((s) => { const c = s.closest('[class*="space-y-2"]'), v = c?.querySelector('video'); return { nome: s.textContent, t: v ? v.currentTime : null, erro: /Reconectar/.test(c?.innerText || '') }; }).filter((x) => /Canal/.test(x.nome) && (x.t !== null || x.erro)));
+    const moved = async (label, seconds, except = []) => { const a = await times(); await delay(seconds * 1000); const b = await times(); for (const x of b) if (!except.includes(x.nome)) { const y = a.find((q) => q.nome === x.nome); assert(!x.erro && x.t > (y?.t ?? 0) + seconds * 0.4, `${label}: ${x.nome} parou (${JSON.stringify(x)})`); } console.log(`Longo · ${label}: ${b.map((x) => `${x.nome.split('· ')[1]} ${x.erro ? 'indisponível' : x.t.toFixed(0) + ' s'}`).join(', ')}; emissões ${[...issued.values()].join('/')}`); return b; };
+    const reconnect = async () => { for (let i = 0; i < 40; i++) { const b = page.getByRole('button', { name: 'Reconectar' }); if (!(await b.count())) { if ((await times()).every((x) => x.t > 0.1)) return; } else await b.first().click(); await delay(1500); } throw Error('retomada não concluída'); };
+    const begin = Date.now(), first = new Map(issued);
+    await moved('normal', 60);
+    publishers.ch3.kill('SIGKILL');
+    await delay(12000);
+    await moved('canal 3 sem sinal, demais seguem', 40, ['DVR · Canal 3']);
+    publish(...inputs[2]);
+    await delay(9000);
+    await reconnect();
+    await moved('canal 3 de volta', 30);
+    slow = 600;
+    await moved('rede lenta (+600 ms por requisição)', 45);
+    slow = 0;
+    down = true;
+    await delay(20000);
+    down = false;
+    await reconnect();
+    await moved('rede retomada', 30);
+    while (Date.now() - begin < LONG * 60000) await moved('regime', 50);
+    beating = false; await beat;
+    const renewals = ids.map((id) => issued.get(id) - first.get(id));
+    assert(renewals.every((n) => n >= Math.floor((LONG * 60) / 45) - 2), 'renovações ' + renewals);
+    console.log(`PP-19 · OK · ensaio longo de ${((Date.now() - begin) / 60000).toFixed(1)} min: ${renewals.join('/')} emissões por canal, ${beats} sinais do gateway, perda e retomada de um canal, rede lenta e queda sem derrubar os demais`);
   }
   await page.getByText('Zoom digital 1×', { exact: true }).first().click();
   await page.getByText('Zoom digital 2×', { exact: true }).waitFor();
@@ -423,7 +465,7 @@ try {
   await setModule(A, 'cctv', false);
   await assert.rejects(ticket(one));
   assert.deepEqual(errors, []);
-  console.log('OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada');
+  console.log('PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada');
 } finally {
   await browser?.close();
   for (const cp of children.reverse())
