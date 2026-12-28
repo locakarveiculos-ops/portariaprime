@@ -221,7 +221,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         onCorrected={(_, message) => { setTracking(null); toast.success(message); setHistoryVersion((v) => v + 1); void refresh(); }} />}
       {editing && <PackageTrackingModal key={`e-${editing.id}`} edit tenantId={t.tenant.id} item={editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void refresh(); }} onCorrected={(_, message) => { setEditing(null); toast.success(message); void refresh(); }} />}
-      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
+      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
       {reopen && <ReopenModal pkg={reopen} onClose={() => setReopen(null)} onDone={() => { setReopen(null); toast.success('Encomenda reaberta. Ela voltou para a lista de espera.'); setHistoryVersion((v) => v + 1); void refresh(); }} />}
     {actions && (
         <Modal title={`${unitName(actions.unit_block, actions.unit_label, t.unitLabels)} · ${actions.carrier}`} onClose={() => setActions(null)}>

@@ -18,8 +18,8 @@ try {
     await go('portaria', 'admin'); const late = page.getByRole('button', { name: /^Há mais de 72 h \(\d+\)$/ }); await late.click(); assert.equal(await late.getAttribute('aria-pressed'), 'true');
     const row = page.locator('li', { hasText: 'Aguardando há' }).first(); await row.waitFor(); await layout('lista'); await shot('lista-72h'); const n = await page.getByText(/^Aguardando há \d+ dias$/).count(); assert.equal(Number((await late.innerText()).match(/\d+(?=\)$)/)[0]), n);
     await row.getByRole('button', { name: /^Enviar aviso a / }).click(); await dlg('Enviar aviso ao morador').getByText(/WhatsApp, e-mail, notificação push e aplicativo/).waitFor(); await layout('aviso'); await shot('aviso');
-    await dlg('Enviar aviso ao morador').getByRole('button', { name: 'Enviar aviso' }).click(); await page.getByText(/^Aviso a caminho: .*WhatsApp, .*e-mail.*push.*aplicativo/).waitFor();
-    assert.ok(await row.getByRole('button', { name: /^Enviar aviso a / }).isDisabled(), 'um por dia'); await row.getByText('Avisado hoje').waitFor();
+    await dlg('Enviar aviso ao morador').getByRole('button', { name: 'Enviar aviso' }).click(); await page.getByText(/^Aviso na fila de envio: .*WhatsApp, .*e-mail.*push.*Já aparece no aplicativo/).waitFor();
+    assert.ok(await row.getByRole('button', { name: /^Enviar aviso a / }).isDisabled(), 'um por dia'); await row.getByText(/Último lembrete: \d\d\/\d\d às \d\d:\d\d\. Novo aviso manual a partir de \d\d\/\d\d às \d\d:\d\d\./).waitFor(); await layout('avisada'); await shot('avisada');
 
     // Transportadora errada, sem senha.
     await row.getByRole('button', { name: /^Mais ações/ }).click(); await page.getByRole('button', { name: 'Editar encomenda' }).click(); const edit = dlg('Corrigir registro'), select = edit.getByLabel('Transportadora', { exact: true }); await select.waitFor();
@@ -33,7 +33,7 @@ try {
     await dlg('Reabrir encomenda').getByLabel('Motivo').fill('A encomenda continua na portaria'); await layout('reabrir'); await dlg('Reabrir encomenda').getByRole('button', { name: 'Reabrir' }).click(); await page.getByText(/^Encomenda reaberta/).waitFor();
 
     // Relatório das paradas tem as mesmas ações; porteiro não tem nenhuma.
-    await go('relatorios?antigas=1', 'admin'); await page.locator('tr', { hasText: 'Transportadora Teste' }).getByRole('button', { name: 'Editar' }).click(); await dlg('Corrigir registro').waitFor(); await page.keyboard.press('Escape'); await page.locator('tr', { hasText: 'Aguardando há' }).first().getByText('Avisado hoje').waitFor(); await shot('relatorio');
+    await go('relatorios?antigas=1', 'admin'); await page.locator('tr', { hasText: 'Transportadora Teste' }).getByRole('button', { name: 'Editar' }).click(); await dlg('Corrigir registro').waitFor(); await page.keyboard.press('Escape'); await page.locator('tr', { hasText: 'Aguardando há' }).first().getByText(/Novo aviso manual a partir de/).waitFor(); assert.ok(await page.locator('tr', { hasText: 'Aguardando há' }).first().getByRole('button', { name: /^Enviar aviso a / }).isDisabled()); await shot('relatorio');
     await go('portaria', 'porteiro'); await page.getByRole('button', { name: /^Mais ações/ }).first().click(); await page.getByRole('button', { name: /^Registrar exceção/ }).waitFor(); assert.equal(await page.getByRole('button', { name: /Editar encomenda|Enviar aviso/ }).count(), 0); assert.equal(await page.getByText(/^Aguardando há/).count(), 0);
     assert.deepEqual(errors, []); await ctx.close(); console.log(`ok ${w}px`);
   }

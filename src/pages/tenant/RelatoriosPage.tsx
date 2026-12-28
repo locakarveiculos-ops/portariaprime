@@ -167,7 +167,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
     <div className="space-y-4">
       {editing && <PackageTrackingModal key={editing.id} edit={correcting} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }}
         onCorrected={(_, message) => { setEditing(null); toast.success(message); void load(); }} />}
-      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
+      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
       {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há mais de 72 h. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
       <Card className="space-y-2">
         <form onSubmit={runAsk} className="flex flex-wrap gap-2 items-end">

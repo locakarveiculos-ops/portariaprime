@@ -34,7 +34,23 @@ Os relatórios `OCR_COMPARACAO_OFFLINE.*` são históricos e o gerador original 
 
 - Qualquer administrador ativo do condomínio corrige unidade, destinatário, transportadora e rastreio. O mandato não é mais exigido e saiu do Super Admin; a tabela e o histórico ficam.
 - Senha recente só na troca de unidade. Motivo continua obrigatório e já vem preenchido com o que mudou.
-- **Enviar aviso**: encomenda aguardando há 72 horas ou mais, em Encomendas › "Há mais de 72 h" e em Relatórios. Usa o lembrete existente (WhatsApp, e-mail, push e central do app), com as preferências do morador. Um por encomenda a cada 24 horas. O WhatsApp consome a franquia e tem o custo normal da Meta.
+- **Enviar aviso**: encomenda aguardando há 72 horas ou mais, em Encomendas › "Há mais de 72 h" e em Relatórios. Usa o lembrete existente (WhatsApp, e-mail, push e central do app), com as preferências do morador. Espera 24 horas desde o último lembrete, manual ou automático. O WhatsApp consome a franquia e tem o custo normal da Meta.
 - O aviso manual não conta no limite de lembretes automáticos, mas adia o próximo automático pelo intervalo configurado.
 - **Reabrir**: devolvida, cancelada ou extraviada por engano volta a aguardar retirada, sem aviso. Encomenda retirada nunca é reaberta.
 - Voltar atrás: publicar a tela anterior e recriar `app.package_correction_allowed` com a exigência de mandato (texto em `20261220000200`). Nenhum dado é alterado pela migration.
+
+### Uma rodada por decisão (migration `20261229000200`)
+
+Antes, o automático podia sair e o síndico, ou o assistente de WhatsApp, repetir o lembrete segundos depois. Agora os três caminhos travam a mesma encomenda e usam a mesma regra (`app.package_reminder_next`):
+
+| Quem envia | Espera |
+|---|---|
+| Automático | intervalo, janela e limite do condomínio, contados do último lembrete de qualquer origem |
+| Painel do síndico | 24 horas desde o último lembrete de qualquer origem; primeira vez em 72 horas de portaria |
+| Assistente (individual ou lote) | 30 minutos desde qualquer lembrete e 24 horas depois de um automático. **As 24 horas são proposta a validar no piloto.** |
+
+- Sem contato nem aplicativo, nada é contado. O morador que chegar depois recebe na primeira passada.
+- Histórico: `last_auto_at` só é preenchido quando a fila comprova o automático. Registro sem prova fica com origem desconhecida e segue as esperas comuns.
+- Se a unidade mudar, a espera continua sendo da encomenda.
+- Disputa real entre duas conexões: `PG_BIN=<pasta> node tests/lab/avisos-concorrencia.mjs`.
+- Voltar atrás: publicar a tela anterior e recriar as cinco funções guardadas antes da aplicação. A coluna nova pode ficar; a versão anterior a ignora.

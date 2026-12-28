@@ -208,7 +208,7 @@ export const ARTICLES: Article[] = [
     before: ['Encomenda já registrada pela portaria.'],
     steps: ['Em Encomendas, toque no menu (⋮) e em “Editar encomenda”. Em Relatórios, toque em “Editar”.', 'Troque transportadora, destinatário, rastreio ou unidade, revise e confirme. Trocar a unidade pede sua senha e avisa os novos moradores.', 'Para avisar, toque em “Há mais de 72 h”, escolha a encomenda e toque em “Enviar aviso”.', 'Confira a mensagem e confirme. Ela vai por WhatsApp, e-mail, notificação push e aplicativo, conforme os contatos de cada morador.'],
     result: 'A correção fica no histórico com antes, depois e motivo. O aviso entra na fila de envio.', confirm: 'Em Relatórios › Mensagens enviadas aparece a situação de cada envio.',
-    problems: [['O botão mostra “Avisado hoje”', 'Cada encomenda aceita um aviso a cada 24 horas.'], ['Encomenda já retirada', 'O comprovante não muda. A correção entra como retificação no histórico.']],
+    problems: [['O botão “Enviar aviso” está desligado', 'O aviso manual espera 24 horas desde o último lembrete, manual ou automático. A tela mostra a partir de quando ele volta. Os lembretes automáticos seguem o intervalo do condomínio.'], ['Encomenda já retirada', 'O comprovante não muda. A correção entra como retificação no histórico.']],
     next: ['excecoes', 'relatorios'],
   },
   {

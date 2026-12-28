@@ -37,6 +37,8 @@ const versionOf = (p: { id: string; unit_id: string | null; carrier: string; tra
   JSON.stringify([p.unit_id, p.carrier, p.tracking_code, p.recipient_name, p.status, corrections.filter((c) => c.package_id === p.id).length]);
 const snap = (p: { unit_id: string | null; carrier: string; tracking_code: string | null; recipient_name: string | null }) =>
   ({ unit_id: p.unit_id, unit: unitText(p.unit_id), recipient_name: p.recipient_name, tracking_code: p.tracking_code, carrier: p.carrier });
+const dm = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ');
+const nextNotice = (p: { received_at: string; notice_at?: string }) => new Date(Math.max(new Date(p.received_at).getTime() + 72 * 3600_000, p.notice_at ? new Date(p.notice_at).getTime() + 24 * 3600_000 : 0)).toISOString();
 const blank = (v: unknown) => String(v ?? '').trim() || null;
 
 export const PORTARIA_HANDLERS: Record<string, Handler> = {
@@ -70,13 +72,14 @@ export const PORTARIA_HANDLERS: Record<string, Handler> = {
     store.changed('packages');
     return { kind, replayed: false, version: versionOf(p!) };
   },
-  package_notice_state: (a) => { tenant(a); admin(); return store.s.packages.filter((p) => p.notice_at && WAITING.includes(p.status)).map((p) => ({ id: p.id, manual_at: p.notice_at, last_at: p.notice_at })); },
+  package_notice_state: (a) => { tenant(a); admin(); return store.s.packages.filter((p) => WAITING.includes(p.status) && !p.rejected_at && Date.now() - new Date(p.received_at).getTime() >= 72 * 3600_000)
+    .map((p) => { const next = nextNotice(p); return { id: p.id, last_at: p.notice_at ?? null, next_at: next, can_send: next <= nowIso() }; }); },
   package_notice_send: (a) => {
     tenant(a); admin();
     const p = waiting(a.p_package), last = p.notice_at, people = store.s.memberships.filter((m) => m.role === 'morador' && m.status === 'active' && m.unit_id === p.unit_id).length;
     if (p.rejected_at) fail('O morador recusou esta encomenda. Resolva a recusa antes de avisar.');
     if (Date.now() - new Date(p.received_at).getTime() < 72 * 3600_000) fail('O aviso fica disponível quando a encomenda completa 72 horas na portaria.');
-    if (last && Date.now() - new Date(last).getTime() < 24 * 3600_000) fail('Esta encomenda já foi avisada nas últimas 24 horas.');
+    if (nextNotice(p) > nowIso()) fail(`Esta encomenda já foi avisada em ${dm(last!)}. Um novo aviso pode sair a partir de ${dm(nextNotice(p))}.`);
     if (!people) fail('Nenhum morador desta unidade tem contato ou aplicativo para receber o aviso.');
     p.notice_at = nowIso(); store.changed('packages'); store.notify(p.unit_id, 'package_reminder', 'Encomenda aguardando retirada', `Há uma encomenda (${p.carrier}) aguardando retirada na portaria.`, p.id); store.changed('notifications');
     return { whatsapp: people, email: people, push: people, app: people, at: nowIso() }; // simulado: nada sai do navegador

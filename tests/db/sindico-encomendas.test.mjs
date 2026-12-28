@@ -54,9 +54,9 @@ test('aviso das 72 horas: WhatsApp, e-mail, push e app; um por dia; não duplica
     await assert.rejects(s.send(p.id), /já foi avisada em/); assert.equal((await s.jobs(p.id)).length, list.length, 'clique repetido não duplica');
     // O automático espera o intervalo a partir do aviso manual e mantém o próprio limite.
     await s.db.service('select public.enqueue_package_reminders(200) r'); assert.equal((await s.jobs(p.id)).length, list.length);
-    const [st] = await s.db.rpc(s.sind, 'package_notice_state', { p_tenant: s.A }); assert.equal(st.id, p.id); assert.ok(st.manual_at && st.last_at);
+    const [st] = await s.db.rpc(s.sind, 'package_notice_state', { p_tenant: s.A }); assert.equal(st.id, p.id); assert.ok(st.last_at && st.next_at); assert.equal(st.can_send, false);
     await assert.rejects(s.db.rpc(s.por, 'package_notice_state', { p_tenant: s.A }), /permiss/i);
-    await s.db.sql(`update assistant_resends set last_at = now() - interval '25 hours'`); assert.equal((await s.send(p.id)).email, 1); assert.ok((await s.jobs(p.id)).some((j) => j.ref_id === `${p.id}:51`));
+    await s.db.sql(`update assistant_resends set last_at = now() - interval '25 hours'`); await s.db.sql(`update package_reminders set last_at = now() - interval '25 hours'`); assert.equal((await s.send(p.id)).email, 1); assert.ok((await s.jobs(p.id)).some((j) => j.ref_id === `${p.id}:51`));
     assert.equal((await s.db.sql(`select count(*)::int n from audit_logs where action='package.notice_sent' and target_id=$1 and actor_id=$2`, [p.id, s.sind]))[0].n, 2);
     // Saiu da portaria: o que ainda não foi enviado para.
     await s.db.rpc(s.por, 'resolve_package', { p_tenant: s.A, p_package: p.id, p_status: 'DEVOLVIDA', p_reason: 'Devolvida ao entregador' });
