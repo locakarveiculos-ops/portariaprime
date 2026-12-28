@@ -167,6 +167,10 @@ try {
     await page.getByRole('button', { name: /^Sem convite/ }).click(); d = page.getByRole('dialog', { name: 'Registrar entrada' }); await d.getByLabel('Nome', { exact: true }).fill('Pessoa Digitada'); await page.mouse.click(4, 4); await page.waitForTimeout(150); assert.equal(await d.getByLabel('Nome', { exact: true }).inputValue(), 'Pessoa Digitada', 'toque fora não perde o que foi digitado'); await page.keyboard.press('Escape'); await page.getByText('Há dados preenchidos. Pressione Esc de novo para descartar.').waitFor(); assert.equal(await d.getByLabel('Nome', { exact: true }).inputValue(), 'Pessoa Digitada', 'o primeiro Esc só avisa');
     const foot = await d.getByRole('button', { name: 'Registrar entrada' }).boundingBox(); assert.ok(foot.y + foot.height <= height + 1, 'ação final à vista'); assert.deepEqual(await small(page), [], `alvos ${width}`); await d.getByRole('button', { name: 'Fechar' }).click(); await d.waitFor({ state: 'detached' }); await s.done();
   }
+  if (run(5)) for (const role of ['morador', 'porteiro', 'admin']) { // o fundo do pop-up cobre a tela inteira: nada atrás recebe toque
+    const s = await mocked(APP, 'atendimento', role, { width: 1440, height: 900 }), { page } = s; await s.go('visitantes'); const b = page.getByRole('button', { name: 'Novo convite' }).first(); await b.click(); await page.getByRole('dialog', { name: 'Novo convite' }).waitFor();
+    assert.deepEqual(await b.evaluate((e) => { const r = e.getBoundingClientRect(), f = document.querySelector('.fixed.inset-0.z-50').getBoundingClientRect(); return [f.width, f.height, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('main button')]; }), [1440, 900, false], role); await s.done();
+  }
   if (run(5)) step('foco inicial, preso e devolvido; Escape; toque fora com formulário; câmera só no toque; ação final à vista');
 
   // 6. Todas as larguras do aceite, dois temas: ações e começo da fila sem rolar, alvos e nada cortado; zoom de 200%.

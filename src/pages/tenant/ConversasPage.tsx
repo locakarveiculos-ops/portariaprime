@@ -15,7 +15,7 @@ interface Msg { id: string; fromMe: boolean; at: number; text: string; media: st
 
 const isMeta = (c: Chat) => c.channel === 'meta' || c.jid.startsWith('meta:');
 /** Selo do número oficial (Meta) para não confundir com a conexão da Evolution. */
-const OfficialBadge = () => <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5"><BadgeCheck className="w-3 h-3" aria-hidden />Oficial</span>;
+const OfficialBadge = () => <span className="inline-flex items-center gap-0.5 rounded-full border border-primary/30 bg-surface text-primary text-[10px] font-semibold px-1.5 py-0.5"><BadgeCheck className="w-3 h-3" aria-hidden />Oficial</span>;
 /** Recibo da Meta: ✓ enviada, ✓✓ entregue, ✓✓ azul lida, alerta para falha. */
 function Tick({ status }: { status?: string | null }) {
   if (status === 'failed') return <TriangleAlert className="w-3.5 h-3.5 inline text-danger" aria-label="Não entregue" />;

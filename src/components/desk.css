@@ -263,7 +263,7 @@ a.dk-stat:hover { border-color: var(--dk-blue); }
 .dk-tabs button[aria-selected="true"]::after { content: ""; position: absolute; right: 0; bottom: 0; left: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--dk-sea); }
 .dk-count[data-loading] { opacity: 0; }
 /* Encomendas aguardando. */
-.dk-parcels .dk-cols, .dk-parcels .dk-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.25fr) minmax(94px, 0.6fr) minmax(0, 0.6fr) 210px; }
+.dk-parcels .dk-cols, .dk-parcels .dk-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.25fr) minmax(98px, 0.6fr) minmax(0, 0.6fr) 210px; }
 .dk-parcel { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .dk-parcel > span:first-child { flex: none; width: 42px; height: 42px; border-radius: 11px; }
 .dk-to { min-width: 0; }
@@ -276,7 +276,7 @@ a.dk-stat:hover { border-color: var(--dk-blue); }
 .dk-refused, .dk-late { grid-column: 1 / -1; }
 .dk-refused { color: var(--c-danger); font-size: 0.93rem; font-weight: 700; overflow-wrap: anywhere; }
 [data-totem] > .dk-actions .dk-action { min-height: 118px; }
-@media (max-width: 1239px) { .dk-parcels .dk-cols, .dk-parcels .dk-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(88px, 0.6fr) minmax(0, 0.55fr) 200px; gap: 6px 10px; padding-right: 18px; padding-left: 18px; } }
+@media (max-width: 1239px) { .dk-parcels .dk-cols, .dk-parcels .dk-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(98px, 0.6fr) minmax(0, 0.55fr) 200px; gap: 6px 10px; padding-right: 18px; padding-left: 18px; } }
 @media (max-width: 1023px) {
   .dk-parcels .dk-cols { display: none; }
   .dk-parcels .dk-row { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; padding: 14px 16px; }
