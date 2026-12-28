@@ -6,6 +6,7 @@ import { dateTime, unitName } from '../../lib/format';
 import { loadUnits } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../components/ui';
 import { PageTitle } from './atlantico/context';
+import { Related } from '../../ops/Related';
 import { QRCodeDisplay } from '../../components/VisualCodes';
 import { QrCodeScanner } from '../../components/QrCodeScanner';
 import { query } from '../../lib/router';
@@ -63,6 +64,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
           <Button variant={staff ? 'ghost' : 'primary'} onClick={() => setInvite(true)}><UserPlus className="w-4 h-4" aria-hidden /> Novo convite</Button>
         </div>
       </div>
+      <Related keys={['entradas', 'autorizar-visitas']} />
       {staff && (
         <div role="tablist" aria-label="Seções da portaria" className="flex gap-1 border-b border-line overflow-x-auto">
           {([['agora', 'Agora'], ['convites', 'Convites'], ...(t.hasModule('incident') ? [['ocorrencias', 'Ocorrências']] : []),

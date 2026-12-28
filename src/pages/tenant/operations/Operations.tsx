@@ -10,6 +10,9 @@ import { Cameras } from './Video';
 import { useBoardData } from './useBoardData';
 import { Intercom } from './Intercom';
 import { PageTitle } from '../atlantico/context';
+import { Related } from '../../../ops/Related';
+
+const related: Record<string, string[]> = { cameras: ['mapa'], 'controle-acesso': ['passagens'], interfonia: ['interfone-contingencia', 'teste-interfone'], 'central-remota': ['central-atendimento'], inteligencia: ['indicadores'] };
 
 const pages = {
   cameras: ['cctv', 'Câmeras', 'Consulte o estado das fontes e selecione quais deseja acompanhar.'],
@@ -46,6 +49,7 @@ export default function Operations({ area }: { area: string }) {
         <PageTitle>{title}</PageTitle>
         <p className="text-sm text-muted">{info}</p>
       </header>
+      <Related keys={related[area] || []} />
       {!enabled ? (
         <Alert tone="warning">Módulo desligado neste condomínio.</Alert>
       ) : key === 'analytics_ai' && t.link.role !== 'admin' ? (

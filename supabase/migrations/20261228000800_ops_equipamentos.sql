@@ -66,7 +66,7 @@ $$;
 create table public.sip_dials (id uuid primary key default gen_random_uuid(), tenant_id uuid not null references public.tenants(id) on delete cascade, gateway_id uuid not null references public.gateways(id) on delete cascade, call_id uuid, target text not null check (target ~ '^[0-9*#+]{2,20}$'), nonce text not null unique, state text not null default 'pendente' check (state in ('pendente', 'enviado', 'chamando', 'atendida', 'ocupada', 'sem_resposta', 'falhou', 'expirada')), simulated boolean not null default true, detail text check (length(detail) <= 160), expires_at timestamptz not null, created_by uuid references auth.users(id) on delete set null, created_at timestamptz not null default now());
 create index sip_dials_open_idx on public.sip_dials (gateway_id) where state in ('pendente', 'enviado', 'chamando');
 create function public.gateway_sync(p_secret_hash text, p_data jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare g public.gateways; e jsonb; d public.gateway_devices; pt public.map_points; n int := 0; r int; r2 jsonb; cam uuid; age int; v uuid; bad int := 0;
+declare g public.gateways; e jsonb; d public.gateway_devices; pt public.map_points; n int := 0; r int; r2 jsonb; cam uuid; age int; v uuid; bad int := 0; pl text;
 begin
   select * into g from public.gateways where secret_hash = p_secret_hash and status <> 'revoked' for update; if not found then raise exception 'Gateway não autorizado.' using errcode = '42501'; end if;
   if not app.module_enabled(g.tenant_id, 'concierge') then return '{"suspended":true,"events":0,"dials":[]}'; end if;
@@ -81,6 +81,10 @@ begin
   for e in select * from jsonb_array_elements(case when jsonb_typeof(p_data->'events') = 'array' then p_data->'events' else '[]'::jsonb end) limit 100 loop
     begin
       select * into d from public.gateway_devices where id = (e->>'device_id')::uuid and gateway_id = g.id; if not found then bad := bad + 1; continue; end if;
+      if e->>'kind' = 'placa' then      -- leitor local de placas: só registra a sugestão para conferência; nunca abre nem comanda
+        if app.module_enabled(g.tenant_id, 'garage') then pl := left(regexp_replace(upper(coalesce(e->>'plate', '')), '[^A-Z0-9?]', '', 'g'), 8); r2 := app.plate_suggest(g.tenant_id, pl, (e->>'confidence')::numeric, nullif(e->>'credential', ''));
+          insert into public.plate_reads (id, tenant_id, source, read_plate, confidence, condition, suggestion, vehicle_id, credential_id, detail, created_at) values (md5(g.id::text || (e->>'event_id'))::uuid, g.tenant_id, 'gateway', pl, (e->>'confidence')::numeric, nullif(e->>'condition', ''), r2->>'suggestion', (r2->>'vehicle_id')::uuid, (r2->>'credential_id')::uuid, r2->>'detail', least((e->>'at')::timestamptz, app.now())) on conflict (id) do nothing; get diagnostics r = row_count; n := n + r; end if; continue;
+      end if;
       insert into public.device_events (tenant_id, gateway_id, event_id, device_id, kind, position, result, detail, command_id, simulated, occurred_at) values (g.tenant_id, g.id, e->>'event_id', d.id, e->>'kind', e->>'position', e->>'result', left(e->>'detail', 160), (e->>'command_id')::uuid, d.driver = 'simulator', least((e->>'at')::timestamptz, app.now())) on conflict do nothing; get diagnostics r = row_count; if r = 0 then continue; end if; n := n + 1;
       if e->>'kind' = 'posicao' and e->>'position' is not null then     -- fora de ordem: a posição mais recente prevalece
         insert into public.device_positions as p values (d.id, g.tenant_id, e->>'position', 'sensor', least((e->>'at')::timestamptz, app.now())) on conflict (device_id) do update set position = excluded.position, source = excluded.source, at = excluded.at where p.at <= excluded.at; if e->>'position' = 'fechado' then perform app.ops_clear(g.tenant_id, 'porta:' || d.id, 'Sensor informou fechado'); end if;

@@ -6,6 +6,7 @@ import { navigate } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Badge, Button, Card, Spinner } from '../../components/ui';
 import { PageTitle } from './atlantico/context';
+import { Related } from '../../ops/Related';
 import { GatewayPanel } from './operations/GatewayPanel';
 import { LiveBoard } from './portaria/LiveBoard';
 
@@ -36,6 +37,7 @@ export function CentralPage() {
   return (
     <div className="space-y-4 max-w-5xl">
       <div><PageTitle>Central da portaria</PageTitle><p className="text-sm text-muted">Encomendas, visitantes e dispositivos do condomínio em um só lugar.</p></div>
+      <Related keys={['plantao', 'entradas', 'ocorrencias', 'alertas', 'contingencia', 'garagem']} />
       <LiveBoard />
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {!ov && !error ? <Spinner /> : ov && (

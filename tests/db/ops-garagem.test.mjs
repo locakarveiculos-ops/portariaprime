@@ -1,4 +1,4 @@
-import { world, item, denied, assert } from './ops-fixture.mjs';
+import { world, item, denied, assert, gateway, uuid } from './ops-fixture.mjs';
 
 item('PP-28', 'vaga não é cedida nem ocupada em duplicidade; rodízio por dia; saída por outro posto; TAG revogada recusada; sensor não vira ocupação informada', async () => {
   const w = await world(); const { db, A, uA, uA2, uA3, sindA, porA, porA2, morA, morA2, view, act } = w; const spot = (code, kind) => act(sindA, 'parking', 'spot_save', { code, kind }).then((r) => r.id); const end = new Date(Date.now() + 5 * 864e5).toISOString();
@@ -15,6 +15,12 @@ item('PP-28', 'vaga não é cedida nem ocupada em duplicidade; rodízio por dia;
   const mine = await view(morA2, 'parking'); assert.equal(mine.reads, null); assert(!JSON.stringify(mine).includes('TAG 01'));
 });
 
+item('PP-29', 'leitor local de placas entra pelo gateway: evento repetido não duplica, só sugere e nunca comanda; módulo desligado ignora', async () => {
+  const w = await world(); const { db, A, B, uA, sindA, porA, view, setModule, one } = w; await db.rpc(sindA, 'vehicle_save', { p_tenant: A, p_id: null, p_unit: uA, p_plate: 'ABC1D23' }); const g = await gateway(w), cam = uuid(); await g.hb([g.cam(cam)]); const ev = (event_id, plate, confidence, extra = {}) => ({ event_id, device_id: cam, kind: 'placa', plate, confidence, at: new Date().toISOString(), ...extra });
+  const r = await g.sync({ events: [ev('placa-0001', 'ABC1D23', 0.95, { condition: 'dia' }), ev('placa-0001', 'ABC1D23', 0.95), ev('placa-0002', 'ABC?D23', 0.4, { condition: 'suja' }), { ...ev('placa-0003', 'ABC1D23', 0.9), device_id: uuid() }, ev('placa-0004', 'ABC1D23', 7)] }); assert.deepEqual([r.events, r.rejected], [2, 2]); await g.sync({ events: [ev('placa-0001', 'ABC1D23', 0.95)] });
+  const reads = (await view(porA, 'parking')).reads; assert.deepEqual(reads.map((x) => [x.plate, x.suggestion, x.source]).sort(), [['ABC1D23', 'cadastrada', 'gateway'], ['ABC?D23', 'incerta', 'gateway']]); assert.equal(Number((await one('select count(*) n from access_commands where tenant_id=$1', [A])).n), 0, 'placa não comanda'); assert.equal(Number((await one('select count(*) n from plate_reads where tenant_id=$1', [B])).n), 0);
+  await setModule(A, 'garage', false); assert.equal((await g.sync({ events: [ev('placa-0009', 'ABC1D23', 0.9)] })).events, 0);
+});
 item('PP-29', 'placa lida só sugere; incerta e divergente vão para conferência; erros medidos por condição', async () => {
   const w = await world(); const { db, A, uA, sindA, porA, morA, view, act } = w; const v1 = await db.rpc(sindA, 'vehicle_save', { p_tenant: A, p_id: null, p_unit: uA, p_plate: 'ABC1D23' }); await db.rpc(sindA, 'vehicle_save', { p_tenant: A, p_id: null, p_unit: uA, p_plate: 'MOT0A11' });
   await act(sindA, 'parking', 'credential_add', { label: 'TAG A', code: 'TAG-AAA', vehicle_id: v1.id }); const read = (plate, confidence, condition, extra = {}) => act(porA, 'parking', 'plate_read', { plate, confidence, condition, source: 'simulador', ...extra });
