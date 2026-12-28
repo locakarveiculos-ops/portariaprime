@@ -39,7 +39,8 @@ try {
       if (u.hostname.endsWith('supabase.co')) return json([]);
       return r.abort();
     });
-    await page.goto(`${APP}/admin`);
+    await page.goto(`${APP}/admin`); await page.getByRole('heading').first().waitFor();
+    if (await page.getByRole('button', { name: 'Abrir menu' }).isVisible()) await page.getByRole('button', { name: 'Abrir menu' }).click(); // no celular o menu fica recolhido
     await page.getByRole('button', { name: 'Custos e viabilidade' }).first().click();
     const panel = page.locator('[data-tour="platform-meta-costs"]');
     await panel.getByText('Residencial Fictício das Palmeiras').waitFor();

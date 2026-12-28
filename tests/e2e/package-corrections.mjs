@@ -106,7 +106,8 @@ try {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     // 1) Plataforma: designação explícita com senha recente e revogação.
     let s = await open(w, h, { platform: true });
-    await s.page.goto(`${APP}/admin`);
+    await s.page.goto(`${APP}/admin`); await s.page.getByRole('heading').first().waitFor();
+    if (await s.page.getByRole('button', { name: 'Abrir menu' }).isVisible()) await s.page.getByRole('button', { name: 'Abrir menu' }).click(); // no celular o menu fica recolhido
     await s.page.getByRole('button', { name: 'Condomínios', exact: true }).click();
     await s.page.getByRole('button', { name: 'Ver detalhes' }).click();
     let dlg = s.page.getByRole('dialog');
@@ -146,7 +147,8 @@ try {
 
     // 1b) Sem administrador identificado: opção visível, nada escolhido.
     s = await open(w, h, { platform: true, admins: [] });
-    await s.page.goto(`${APP}/admin`);
+    await s.page.goto(`${APP}/admin`); await s.page.getByRole('heading').first().waitFor();
+    if (await s.page.getByRole('button', { name: 'Abrir menu' }).isVisible()) await s.page.getByRole('button', { name: 'Abrir menu' }).click(); // no celular o menu fica recolhido
     await s.page.getByRole('button', { name: 'Condomínios', exact: true }).click();
     await s.page.getByRole('button', { name: 'Ver detalhes' }).click();
     await s.page.getByText(/Nenhum administrador ativo identificado/).waitFor();

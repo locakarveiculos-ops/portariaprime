@@ -62,6 +62,12 @@ test('PP-27 · totem pareado chama uma pessoa: credencial do dispositivo, só o 
   });
 });
 
+test('PP-27 · o totem recebe o atendimento junto do contexto: desligado, com erro ou sem a função no banco, nada aparece e o recebimento segue', async () => {
+  const h = { 'x-device-secret': 'd'.repeat(64) }, base = { device_context: { device_name: 'Totem', units: [] } };
+  for (const [answer, shown] of [[{ enabled: true, phone: '11988887777' }, true], [{ enabled: false }, false], [{ code: 'PGRST202', message: 'função ausente' }, false]])
+    await withApi({ ...base, unattended_device: answer }, async ({ post }) => { const r = await post('context', {}, h); assert.equal(r.status, 200); const b = await r.json(); assert.equal(b.deviceName, 'Totem'); assert.equal('help' in b, shown); });
+});
+
 test('PP-22 · o detalhe tem caminho e ticket próprios: o do mosaico não abre o detalhe', async () => {
   await withApi({ prime_cameras: { id: D, ready: true } }, async ({ post, auth }) => { const get = async (b) => (await post('media-ticket', { tenant: T, device: D, ...b }, auth)).json(); const a = await get({}), b = await get({ detail: true }); assert.equal(a.url, `https://midia.invalid/prime/${T}/${D}/index.m3u8`); assert.equal(b.url, `https://midia.invalid/prime/${T}/${D}/hd/index.m3u8`); const path = async (t) => (await readToken(t.token, 'prime-video')).mediamtx_permissions[0].path; assert.equal(await path(a), `prime/${T}/${D}`); assert.equal(await path(b), `prime/${T}/${D}/hd`); assert.equal((await get({ detail: 'sim' })).url, a.url); });
 });

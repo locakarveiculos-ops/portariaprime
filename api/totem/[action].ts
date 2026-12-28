@@ -64,9 +64,12 @@ export const POST = handler(async (request) => {
   }
 
   if (action === 'context') {
-    const { data, error } = await svc.rpc('device_context', { p_secret_hash: await secretHash(request) });
+    const hash = await secretHash(request);
+    const { data, error } = await svc.rpc('device_context', { p_secret_hash: hash });
     if (error) rpcError(error);
-    return json({ deviceName: data.device_name, units: data.units,
+    // Entrada sem porteiro vai junto: totem sem o recurso não faz chamada extra, e falha aqui não atrapalha o recebimento.
+    const help = await svc.rpc('unattended_device', { p_secret_hash: hash, p_action: 'plan', p_data: {} }).then((r) => r.data, () => null);
+    return json({ deviceName: data.device_name, units: data.units, ...(help?.enabled ? { help } : {}),
       labels: { group: data.group_label || 'Bloco', number: data.number_label || 'Apartamento' } });
   }
 

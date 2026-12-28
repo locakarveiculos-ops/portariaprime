@@ -94,9 +94,10 @@ await step('portaria registra encomenda com etiqueta de exemplo (OCR 92)', async
   await page.getByRole('button', { name: 'Fechar' }).click();
 });
 
-await step('encomenda nova aparece no morador', async () => {
+// A encomenda só chega ao morador depois da espera de uma hora (regra publicada). O depois está em package-release-demo.
+await step('encomenda nova espera a hora de correção antes de aparecer no morador', async () => {
   const n = await waitingForResident();
-  check(n === res0 + 1, `esperado ${res0 + 1}, veio ${n}`);
+  check(n === res0, `esperado ${res0}, veio ${n}`);
 });
 
 await step('encomenda nova aparece nos indicadores do síndico', async () => {
@@ -298,7 +299,7 @@ await step('portaria marca “Morador não identificado” e síndico destina', 
 
 await step('morador recusa encomenda; portaria vê em destaque e QR deixa de valer', async () => {
   await page.goto(`${C}/encomenda?perfil=morador&p=00000000-0000-4000-8000-000000000101`);
-  await page.getByRole('button', { name: '🚫 Recusar encomenda' }).click();
+  await page.getByRole('button', { name: /Recusar encomenda$/ }).click();
   const modal = page.getByRole('dialog', { name: 'Recusar encomenda' });
   check(await modal.getByRole('button', { name: 'Confirmar recusa' }).isDisabled(), 'recusa sem motivo habilitada');
   await modal.getByRole('radio').last().check(); // "outro" exige descrição
@@ -309,7 +310,7 @@ await step('morador recusa encomenda; portaria vê em destaque e QR deixa de val
   check(await page.getByRole('button', { name: 'Mostrar QR de retirada' }).count() === 0, 'QR ainda oferecido após recusa');
   await page.goto(`${C}/portaria?perfil=porteiro&aba=buscar`);
   await page.getByText(/Recusada pelo morador: outro motivo — Não comprei isso/).waitFor({ timeout: 15000 });
-  await page.getByRole('button', { name: 'Devolver' }).first().waitFor();
+  await page.getByRole('button', { name: 'Resolver recusa' }).first().waitFor();
 });
 
 await step('palavra-chave: morador informa, portaria vê no recebimento e marca como utilizada', async () => {

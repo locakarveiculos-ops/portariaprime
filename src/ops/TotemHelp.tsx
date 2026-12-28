@@ -4,11 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Field, Input, Select } from '../components/ui';
 import type { Row } from './kit';
 
-export function TotemHelp({ call, units }: { call: (action: string, body?: Row) => Promise<any>; units: { id: string; name: string }[] }) {
-  const [plan, setPlan] = useState<Row | null>(null), [open, setOpen] = useState(false), [d, set] = useState<Row>({ situation: 'sem_celular' }), [c, setC] = useState<Row | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), ask = useRef(call); ask.current = call;
-  useEffect(() => { let on = true; ask.current('help', { step: 'plan' }).then((x) => { if (on && x?.enabled) setPlan(x); }).catch(() => {}); return () => { on = false; }; }, []);
+export function TotemHelp({ plan, call, units }: { plan: Row; call: (action: string, body?: Row) => Promise<any>; units: { id: string; name: string }[] }) {
+  const [open, setOpen] = useState(false), [d, set] = useState<Row>({ situation: 'sem_celular' }), [c, setC] = useState<Row | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), ask = useRef(call); ask.current = call;
   useEffect(() => { if (!c?.id || c.state !== 'chamando') return; const i = setInterval(() => void ask.current('help', { step: 'status', id: c.id }).then(setC).catch(() => setError('Sem conexão. Use o telefone de contingência.')), 5000); return () => clearInterval(i); }, [c?.id, c?.state]);
-  if (!plan) return null;
   const start = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setError(''); try { setC(await call('help', { step: 'start', visitor: d.visitor, unitId: d.unit || null, situation: d.situation })); } catch (x: any) { setError(x.message); } finally { setBusy(false); } };
   const phone = plan.phone && <p className="text-base">Telefone: <strong>{plan.phone}</strong></p>;
   return <section className="border-t border-line pt-4 space-y-3" aria-label="Atendimento">{!open ? <Button type="button" variant="secondary" className="w-full min-h-12" onClick={() => setOpen(true)}>Preciso de atendimento</Button> : c ? <div className="space-y-3"><p role="status" aria-live="polite" className="text-lg font-semibold">{c.message}</p>{phone}<Button type="button" variant="ghost" onClick={() => { setC(null); setOpen(false); set({ situation: 'sem_celular' }); }}>Encerrar</Button></div> : <form onSubmit={start} className="space-y-3"><h2 className="font-semibold text-lg">Chamar uma pessoa</h2>{plan.human_hours && <p>Atendimento humano: {plan.human_hours}</p>}{plan.accessible && <p>{plan.accessible}</p>}{phone}
