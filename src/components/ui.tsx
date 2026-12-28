@@ -126,7 +126,11 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
       // Pop-up aberto sobre outro (conferência da leitura dentro do passo a passo): só o de cima responde.
       const open = document.querySelectorAll('[role="dialog"]');
       if (open[open.length - 1] !== ref.current) return;
-      if (e.key === 'Escape') { e.preventDefault(); close.current(); }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        // Formulário preenchido não some em silêncio: o primeiro Esc avisa, o segundo descarta.
+        if (filled.current && ref.current?.querySelector('input,textarea,select')) { filled.current = false; toast.info('Há dados preenchidos. Pressione Esc de novo para descartar.'); } else close.current();
+      }
       if (e.key !== 'Tab') return;
       const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(selector) || []).filter(el => el.getClientRects().length);
       const first = items[0], last = items[items.length - 1];
