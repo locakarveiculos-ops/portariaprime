@@ -1,5 +1,6 @@
 import { nowIso, store } from './store';
 import { fail, myUnits, staff, tenant, unitText, WAITING, type Handler } from './rpc';
+import { OPS_CATALOG, OPS_HANDLERS } from './rpc-ops';
 
 /**
  * Módulos novos na /demonstracao (mesmos nomes de RPC das migrations 20261118000100/0200): Visitantes e Central
@@ -9,9 +10,9 @@ const CATALOG = [
   ['parcels', 'Encomendas', 'P0', false, true], ['visitors', 'Visitantes', 'P0', false, true], ['concierge', 'Portaria', 'P0', false, true],
   ['incident', 'Ocorrências', 'P1', false, true], ['cctv', 'Câmeras', 'P1', true, true], ['access_control', 'Controle de acesso', 'P2', false, true],
   ['intercom', 'Interfonia', 'P2', false, true], ['garage', 'Garagem', 'P1', false, true], ['remote_operations', 'Central remota', 'P3', false, true],
-  ['analytics_ai', 'Inteligência', 'P3', false, true],
+  ['analytics_ai', 'Inteligência', 'P3', false, true], ...OPS_CATALOG,
 ] as const;
-const ON = new Set(['parcels', 'visitors', 'concierge', 'incident', 'garage', 'access_control', 'cctv', 'intercom', 'analytics_ai', 'remote_operations']);
+const ON = new Set(['parcels', 'visitors', 'concierge', 'incident', 'garage', 'access_control', 'cctv', 'intercom', 'analytics_ai', 'remote_operations', ...OPS_CATALOG.map((c) => c[0])]);
 // V3: turnos, bloqueios e veículos fictícios em memória (mesmas RPCs da migration 20261217000100).
 type Shift = { id: string; opened_by: string; opened_at: string; closed_at: string | null; closed_by_name: string | null; note: string | null; received_at: string | null; summary: any };
 const shifts: Shift[] = [];
@@ -49,6 +50,7 @@ function exampleBoard(key: string) {
 }
 
 export const MODULE_HANDLERS: Record<string, Handler> = {
+  ...OPS_HANDLERS,
   prime_cameras: a => {tenant(a);staff();return [{id:'cam-hall',name:'Entrada social',vendor:'Exemplo',driver:'onvif',state:'online',homologation:'candidate',gateway:'Simulador',ready:false}]},
   prime_ringing: a => {tenant(a);return false},
   prime_call: a => {tenant(a);if(a.p_action!=='list')fail('Sem áudio na demonstração.');return []},

@@ -304,6 +304,7 @@ begin
 exception
   when unique_violation then raise exception 'Já existe um registro igual ou em conflito.' using errcode = 'P0001';
   when check_violation then raise exception 'Dados fora do permitido.' using errcode = '22023';
+  when not_null_violation then raise exception 'Preencha os campos obrigatórios.' using errcode = '22023';
   when foreign_key_violation then raise exception 'Registro relacionado não encontrado neste condomínio.' using errcode = 'P0002';
 end $$;
 

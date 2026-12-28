@@ -67,7 +67,9 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
   ] as [string, string, React.ElementType, number?][]).map(([id, l, icon, n]) => ({ id, href: `${base}/${id}`, label: l, icon, active: active === id, badge: n, name: label(l, n) }));
 
   return (
-    <PrimeShell profile="morador" area={area} name={name} logo={logo} branding={t.branding} groups={[{ title: 'Meu espaço', items }]} tabs={items}
+    <PrimeShell profile="morador" area={area} name={name} logo={logo} branding={t.branding} groups={[{ title: 'Meu espaço', items }]}
+      // Com Serviços ligado, o interfone sai da barra do celular (cabem seis) e fica no menu e em Serviços.
+      tabs={hasOps(t) ? items.filter((i) => i.id !== 'interfonia') : items}
       collapsed={collapsed} onToggle={toggle} person={{ name: profile?.full_name || profile?.email || session?.user.email || 'Morador', role: 'Morador' }}
       overlay={session?.user.id && <AnnouncementPopup key={`${t.tenant.id}:${session.user.id}`} userId={session.user.id} onRead={refreshUnread} />}
       context={<>
