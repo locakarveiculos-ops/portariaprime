@@ -42,7 +42,7 @@ async function login(page, who, next) {
   await page.getByLabel('Senha').fill(PASS);
   await page.getByRole('button', { name: 'Entrar' }).click();
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'msedge' });
 const errors = [];
 
 try {

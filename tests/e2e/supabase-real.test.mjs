@@ -55,6 +55,8 @@ if (process.env.PP_E2E_ALLOW !== '1' || !url || !anon || !secret) {
         p_timezone: 'America/Sao_Paulo', p_plan_code: 'profissional', p_cycle: 'monthly', p_contact_phone: null,
       });
       tenants[key] = r.tenant_id;
+      // A espera de 60 min do morador tem teste próprio (package-release-hold); aqui o aviso sai na hora.
+      const { error } = await svc.from('tenant_settings').update({ resident_release_minutes: 0 }).eq('tenant_id', r.tenant_id); assert.ifError(error);
     }
   });
 

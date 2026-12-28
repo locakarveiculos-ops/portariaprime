@@ -97,7 +97,7 @@ function bootstrapRoles(secret) {
 }
 
 async function up() {
-  for (const f of [BIN, join(S, 'auth', 'auth'), join(S, 'artifacts', 'postgrest-windows-x64', 'postgrest.exe'), join(S, 'storage', 'dist', 'start', 'server.js')]) {
+  for (const f of [BIN, existsSync(join(S, 'auth', 'auth.exe')) ? join(S, 'auth', 'auth.exe') : join(S, 'auth', 'auth'), join(S, 'artifacts', 'postgrest-windows-x64', 'postgrest.exe'), join(S, 'storage', 'dist', 'start', 'server.js')]) {
     if (!existsSync(f)) throw new Error(`Falta ${f}. Veja docs/STACK_LOCAL.md.`);
   }
   mkdirSync(S, { recursive: true });
@@ -118,19 +118,25 @@ async function up() {
     GOTRUE_DB_DRIVER: 'postgres', DATABASE_URL: dbUrl('supabase_auth_admin'), DB_NAMESPACE: 'auth',
     GOTRUE_JWT_SECRET: secret, GOTRUE_JWT_EXP: '3600', GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
     GOTRUE_JWT_ADMIN_ROLES: 'service_role', GOTRUE_SITE_URL: site, GOTRUE_URI_ALLOW_LIST: `${site}/**`,
-    GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: 'false', GOTRUE_DISABLE_SIGNUP: 'false',
+    GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_MAILER_AUTOCONFIRM: process.env.PP_STACK_AUTOCONFIRM || 'false', GOTRUE_DISABLE_SIGNUP: 'false',
     GOTRUE_PASSWORD_MIN_LENGTH: '10', GOTRUE_SMTP_HOST: '127.0.0.1', GOTRUE_SMTP_PORT: '54325', GOTRUE_SMTP_ADMIN_EMAIL: 'stack@local.invalid',
     GOTRUE_MAILER_URLPATHS_CONFIRMATION: '/auth/v1/verify', GOTRUE_RATE_LIMIT_EMAIL_SENT: '1000', GOTRUE_LOG_LEVEL: 'warn',
   };
   // Variáveis em arquivo: o wsl.exe não preserva aspas de argumentos com espaços.
   writeFileSync(join(S, 'auth', 'run.sh'), `#!/bin/sh\n${Object.entries(authEnv).map(([k, v]) => `export ${k}='${v}'`).join('\n')}\ncd "$(dirname "$0")"\n./auth migrate && exec ./auth serve\n`);
+  const native = join(S, 'auth', 'auth.exe');      // mesmo código oficial compilado para Windows (bancada sem WSL)
+  if (existsSync(native)) {
+    const m = spawnSync(native, ['migrate'], { env: { ...process.env, ...authEnv }, cwd: join(S, 'auth'), encoding: 'utf8' });
+    if (m.status !== 0) throw new Error(`auth migrate: ${String(m.stderr || m.stdout).slice(-800)}`);
+    pids.auth = startDetached('auth', native, ['serve'], authEnv, join(S, 'auth'));
+  }
   // wsl.exe não roda destacado ("Identificador inválido" sem console). Em outro terminal:
   //   wsl -d Debian -- sh <pp-stack>/auth/run.sh     (o script espera ele responder)
-  console.log(`Auth: se não estiver no ar, rode em outro terminal: wsl -d Debian -- sh '${wslAuth}/run.sh'`);
+  else console.log(`Auth: se não estiver no ar, rode em outro terminal: wsl -d Debian -- sh '${wslAuth}/run.sh'`);
   await waitHttp(`http://127.0.0.1:${PORTS.auth}/health`, (s) => s === 200, 180);
 
   mkdirSync(join(S, 'storage-data'), { recursive: true });
-  pids.storage = startDetached('storage', join(S, 'node-v24.11.1-win-x64', 'node.exe'), ['dist/start/server.js'], {
+  pids.storage = startDetached('storage', existsSync(join(S, 'node-v24.11.1-win-x64', 'node.exe')) ? join(S, 'node-v24.11.1-win-x64', 'node.exe') : process.execPath, ['dist/start/server.js'], {
     NODE_ENV: 'production', SERVER_HOST: '127.0.0.1', SERVER_PORT: String(PORTS.storage), SERVER_ADMIN_PORT: '54334',
     AUTH_JWT_SECRET: secret, AUTH_JWT_ALGORITHM: 'HS256', ANON_KEY: anon, SERVICE_KEY: service,
     DATABASE_URL: dbUrl('supabase_storage_admin'), DB_INSTALL_ROLES: 'false', DB_ANON_ROLE: 'anon', DB_SERVICE_ROLE: 'service_role',
@@ -154,7 +160,8 @@ async function up() {
   }
   // PostgREST só depois das migrations, e sempre uma instância nova: um processo antigo
   // na porta serviria o cache de schema velho (o NOTIFY não chega a ele de forma confiável).
-  spawnSync('powershell.exe', ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${PORTS.rest} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`]);
+  // Só encerra o processo que esta própria stack iniciou; porta ocupada por outro programa é erro, nunca encerramento.
+  if (state.pids?.rest) spawnSync('taskkill', ['/PID', String(state.pids.rest), '/T', '/F']);
   pids.rest = startDetached('postgrest', join(S, 'artifacts', 'postgrest-windows-x64', 'postgrest.exe'), [], {
     PGRST_DB_URI: dbUrl('authenticator'), PGRST_DB_SCHEMAS: 'public,storage,graphql_public', PGRST_DB_ANON_ROLE: 'anon',
     PGRST_JWT_SECRET: secret, PGRST_SERVER_PORT: String(PORTS.rest), PGRST_SERVER_HOST: '127.0.0.1', PGRST_DB_CHANNEL_ENABLED: 'true',
@@ -232,7 +239,7 @@ function down() {
     const { pids = {} } = JSON.parse(readFileSync(stateFile, 'utf8'));
     for (const pid of Object.values(pids)) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F']);
   }
-  spawnSync('wsl.exe', ['-d', 'Debian', '--', 'pkill', '-f', 'auth serve']);
+  if (!existsSync(join(S, 'auth', 'auth.exe'))) spawnSync('wsl.exe', ['-d', 'Debian', '--', 'pkill', '-f', 'auth serve']);
   if (pgRunning()) spawnSync(join(BIN, 'pg_ctl.exe'), ['-D', join(S, 'pgdata'), '-m', 'fast', 'stop'], { stdio: 'ignore' });
   console.log('Stack encerrada.');
 }

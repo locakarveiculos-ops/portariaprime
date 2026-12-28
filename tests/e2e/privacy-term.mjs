@@ -27,7 +27,7 @@ const sql = (q) => {
   if (r.status !== 0) throw new Error(r.stderr);
   return r.stdout.trim();
 };
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'msedge' });
 const PASS = 'SenhaForte123!';
 async function user(key, name) {
   const email = `${run}-${key}@e2e.portariaprime.invalid`;
@@ -88,7 +88,7 @@ try {
   await a.getByLabel('Celular / WhatsApp').fill('11988887777');
   assert.equal(await a.getByLabel('Celular / WhatsApp').inputValue(), '(11) 98888-7777', 'máscara do celular');
   await a.getByLabel('Bloco', { exact: true }).selectOption('A');
-  await a.getByLabel('Apartamento', { exact: true }).selectOption('101');
+  await a.getByLabel('Apartamento', { exact: true }).selectOption('101'); await a.getByLabel('Seu perfil na unidade').selectOption('proprietario');
   await a.getByRole('button', { name: 'Enviar meu cadastro' }).click();
   await a.getByText('Marque a ciência do termo de tratamento de dados.').waitFor();
   assert.equal(sql(`select count(*) from public.access_requests where user_id = '${ana.id}'`), '0', 'sem aceite nada é enviado');
@@ -167,7 +167,7 @@ try {
   await b.getByLabel('Nome completo').fill('Bia Moradora');
   await b.getByLabel('Celular / WhatsApp').fill('21987654321');
   await b.getByLabel('Bloco', { exact: true }).selectOption('A');
-  await b.getByLabel('Apartamento', { exact: true }).selectOption('101');
+  await b.getByLabel('Apartamento', { exact: true }).selectOption('101'); await b.getByLabel('Seu perfil na unidade').selectOption('proprietario');
   await b.getByRole('checkbox').check();
   await b.getByRole('button', { name: 'Enviar meu cadastro' }).click();
   await b.getByText('versão 2.0 aceita').waitFor();

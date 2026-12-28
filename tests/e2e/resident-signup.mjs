@@ -58,9 +58,10 @@ async function fill(p, { name, email, phone, block, unit, password = PASS }) {
   await p.getByLabel('Celular / WhatsApp').fill(phone);
   if (block) await p.getByLabel('Bloco', { exact: true }).selectOption(block);
   await p.getByLabel('Apartamento', { exact: true }).selectOption(unit);
+  await p.getByLabel('Seu perfil na unidade').selectOption('proprietario');
   if (email) { await p.getByLabel('Senha', { exact: true }).fill(password); await p.getByLabel('Confirme a senha').fill(password); }
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'msedge' });
 const errors = [];
 const watch = (p, who) => p.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
 
@@ -196,6 +197,7 @@ try {
   assert.equal(await r.getByLabel('Apartamento', { exact: true }).inputValue(), '101');
   assert.equal(await r.getByRole('checkbox').isChecked(), false);
   assert.equal(await r.getByLabel('E-mail').count(), 0, 'sem e-mail/senha para quem já tem conta');
+  await r.getByLabel('Seu perfil na unidade').selectOption('proprietario');
   await r.getByRole('checkbox').check();
   await r.getByRole('button', { name: 'Enviar meu cadastro' }).click();
   await r.getByRole('heading', { name: 'Cadastro recebido com sucesso!' }).waitFor();
@@ -207,6 +209,7 @@ try {
   await r.getByText(/não foi aprovada: Unidade não confere/).waitFor();
   assert.equal(await r.getByLabel('Nome completo').inputValue(), 'Duda Ramos');
   assert.equal(await r.getByLabel('Celular / WhatsApp').inputValue(), '(31) 99123-4567', 'celular do pedido anterior');
+  await r.getByLabel('Seu perfil na unidade').selectOption('proprietario');
   await r.getByRole('checkbox').check();
   await r.getByRole('button', { name: 'Enviar meu cadastro' }).click();
   await r.getByRole('heading', { name: 'Cadastro recebido com sucesso!' }).waitFor();

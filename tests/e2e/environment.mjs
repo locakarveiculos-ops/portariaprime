@@ -24,9 +24,10 @@ export async function onboard(page, { name, slug, document }) {
   await page.getByLabel(/Endereço no sistema/).fill(slug);
   await page.getByLabel(/CNPJ do condomínio/).fill(document);
   await page.getByRole('button', { name: 'Escolher o plano' }).click();
+  await page.locator('input[type="number"]').fill('40');
   await page.getByRole('button', { name: 'Revisar e ativar' }).click();
-  await page.getByText('Primeiro mês grátis; depois').waitFor();
-  await page.getByRole('checkbox').check(); // aceite explícito, nunca pré-marcado
+  await page.getByText('Mensalidade só depois do mês grátis').waitFor();
+  await page.getByRole('checkbox', { name: /Li e aceito os Termos de uso/ }).check(); // aceite explícito, nunca pré-marcado
   await page.getByRole('button', { name: 'Confirmar e ativar mês grátis' }).click();
   await page.getByRole('button', { name: 'Acessar meu painel' }).click();
 }
