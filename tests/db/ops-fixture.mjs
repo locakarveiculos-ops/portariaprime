@@ -51,3 +51,16 @@ export async function gateway(w, { T = w.A, by = w.sindA, kind = 'linux' } = {})
   const field = async (id, fn = 'video') => { for (const state of ['tested_lab', 'tested_field']) await asRecent(owner, fn === 'video' ? "select public.platform_prime_camera_review($1,$2,'Sintético','1.0',$3,'Ensaio local descartável')" : "select public.platform_device_function_review($1,$2,$4,$3,'laboratorio',1,'Ensaio local descartável')", fn === 'video' ? [T, id, state] : [T, id, state, fn]); };
   return { id: g.id, hash, secret, hb, sync, cam, field };
 }
+
+/** Encomenda real pelas RPCs de sempre (guarda, QR, assinatura e foto), com liberação imediata neste cenário. */
+export async function parcels(w) {
+  const { db, A, sindA, porA } = w;
+  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]);
+  const loc = (await db.sql('select id from concierge_locations where tenant_id=$1', [A]))[0].id;
+  const [{ id: shelf }] = await db.as(sindA, "insert into storage_locations (tenant_id, concierge_location_id, code, capacity) values ($1,$2,'A1',50) returning id", [A, loc]);
+  const receive = async (unit, by = porA) => (await db.rpc(by, 'receive_and_store', { p_tenant: A, p_idempotency_key: uuid(), p_unit: unit, p_tracking: null, p_carrier: 'Correios', p_recipient: null, p_notes: null, p_storage_location: shelf, p_courier: 'Entregador Teste' })).id;
+  const file = async (pkg, kind, ext, by) => { const path = `${A}/packages/${pkg}/${kind}-${uuid()}.${ext}`; await db.sql("insert into storage.objects (bucket_id,name,owner) values ('tenant-private',$1,$2)", [path, by]); return path; };
+  const deliver = async (pkg, { by = porA, qr = null, request = uuid(), reason = qr ? null : 'Morador sem celular, documento conferido' } = {}) =>
+    db.rpc(by, 'deliver_package', { p_tenant: A, p_package: pkg, p_request: request, p_qr: qr, p_picked_up_by: 'Maria Teste', p_recipient_kind: 'morador', p_signature_path: await file(pkg, 'signature', 'png', by), p_item_photo_path: await file(pkg, 'handover', 'jpg', by), p_manual_reason: reason });
+  return { receive, deliver, shelf };
+}

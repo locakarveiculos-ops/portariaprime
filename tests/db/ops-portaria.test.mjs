@@ -1,17 +1,4 @@
-import { world, item, denied, assert, uuid } from './ops-fixture.mjs';
-
-/** Encomenda real pelas RPCs de sempre (guarda, QR, assinatura e foto), com liberação imediata neste cenário. */
-export async function parcels(w) {
-  const { db, A, sindA, porA } = w;
-  await db.sql('update tenant_settings set resident_release_minutes=0 where tenant_id=$1', [A]);
-  const loc = (await db.sql('select id from concierge_locations where tenant_id=$1', [A]))[0].id;
-  const [{ id: shelf }] = await db.as(sindA, "insert into storage_locations (tenant_id, concierge_location_id, code, capacity) values ($1,$2,'A1',50) returning id", [A, loc]);
-  const receive = async (unit, by = porA) => (await db.rpc(by, 'receive_and_store', { p_tenant: A, p_idempotency_key: uuid(), p_unit: unit, p_tracking: null, p_carrier: 'Correios', p_recipient: null, p_notes: null, p_storage_location: shelf, p_courier: 'Entregador Teste' })).id;
-  const file = async (pkg, kind, ext, by) => { const path = `${A}/packages/${pkg}/${kind}-${uuid()}.${ext}`; await db.sql("insert into storage.objects (bucket_id,name,owner) values ('tenant-private',$1,$2)", [path, by]); return path; };
-  const deliver = async (pkg, { by = porA, qr = null, request = uuid(), reason = qr ? null : 'Morador sem celular, documento conferido' } = {}) =>
-    db.rpc(by, 'deliver_package', { p_tenant: A, p_package: pkg, p_request: request, p_qr: qr, p_picked_up_by: 'Maria Teste', p_recipient_kind: 'morador', p_signature_path: await file(pkg, 'signature', 'png', by), p_item_photo_path: await file(pkg, 'handover', 'jpg', by), p_manual_reason: reason });
-  return { receive, deliver, shelf };
-}
+import { world, item, denied, assert, uuid, parcels } from './ops-fixture.mjs';
 
 item(['PP-08', 'PP-07'], 'três volumes: dois retirados, um devolvido; avisos certos, saldo fecha e contestação vira pendência', async () => {
   const w = await world(); const { db, A, uA, morA, morA2, porA, porA2, view, act } = w; const p = await parcels(w);
