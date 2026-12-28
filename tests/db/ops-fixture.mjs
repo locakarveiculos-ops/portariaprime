@@ -1,5 +1,6 @@
 // Base da Entrega 51: dois condomínios com unidades de mesmo número, equipe com dois porteiros e módulos ligados só em A.
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { setup } from './operations-fixture.mjs';
 
@@ -39,3 +40,14 @@ export async function world({ modules = [...BASE, ...NEW] } = {}) {
 export const item = (ids, name, fn) => test(`${[].concat(ids).join(' ')} · ${name}`, { timeout: 120000 }, fn);
 export const denied = (p, re = /permiss|Sem|Somente|contratado|restrit|desconhecida|vínculo/i) => assert.rejects(p, re);
 export { assert };
+
+/** Gateway de laboratório pareado pelo fluxo real. `field` avança a homologação só nesta base descartável. */
+export async function gateway(w, { T = w.A, by = w.sindA, kind = 'linux' } = {}) {
+  const { db, asRecent, owner } = w; const secret = createHash('sha256').update(uuid()).digest('hex'), hash = createHash('sha256').update(secret).digest('hex');
+  const [{ r: g }] = await asRecent(by, 'select public.gateway_create($1,$2,$3) r', [T, `Gateway ${secret.slice(0, 4)}`, kind]); await db.service("select public.gateway_pair($1,$2,'pp-gateway/1.2.0')", [g.pair_code, hash]);
+  const hb = (devices) => db.service('select public.gateway_heartbeat($1, now(), $2::jsonb) r', [hash, JSON.stringify(devices)]).then((r) => r[0].r);
+  const sync = (data) => db.service('select public.gateway_sync($1, $2::jsonb) r', [hash, JSON.stringify(data)]).then((r) => r[0].r);
+  const cam = (id, extra = {}) => ({ id, name: `Câmera ${id.slice(0, 4)}`, device_type: 'camera', driver: 'rtsp', capabilities: ['stream'], state: 'online', vendor: 'Lab', model: 'Sintético', firmware: '1.0', ...extra });
+  const field = async (id, fn = 'video') => { for (const state of ['tested_lab', 'tested_field']) await asRecent(owner, fn === 'video' ? "select public.platform_prime_camera_review($1,$2,'Sintético','1.0',$3,'Ensaio local descartável')" : "select public.platform_device_function_review($1,$2,$4,$3,'laboratorio',1,'Ensaio local descartável')", fn === 'video' ? [T, id, state] : [T, id, state, fn]); };
+  return { id: g.id, hash, secret, hb, sync, cam, field };
+}
