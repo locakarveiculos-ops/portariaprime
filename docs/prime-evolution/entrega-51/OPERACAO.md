@@ -16,7 +16,7 @@ Abra `http://127.0.0.1:3051/c/demonstracao/areas?perfil=sindico` (ou `porteiro`,
 ### Sistema completo (Supabase real, só nesta máquina)
 
 1. Siga `docs/STACK_LOCAL.md`. Sem WSL, compile o Auth com Go e coloque `auth.exe` em `pp-stack/auth`; `scripts/local-stack.mjs` usa esse executável. No Windows, a única mudança na cópia de bancada é não pedir `SO_REUSEPORT`.
-2. Use uma pasta exclusiva: `LOCALAPPDATA=<pasta nova> node scripts/local-stack.mjs up`.
+2. Use uma pasta exclusiva: `LOCALAPPDATA=<pasta nova> PP_STACK_AUTOCONFIRM=true node scripts/local-stack.mjs up`. A segunda opção confirma o e-mail na hora, como em produção; sem ela o ensaio `cadastro` para na confirmação.
 3. No banco de bancada, com usuário `postgres`: `update plans set published = true;` e `insert into app.config (key, value) values ('test_legacy_plans','on') on conflict (key) do update set value = 'on';`. A segunda linha libera os planos antigos usados pelos ensaios anteriores a esta entrega. Nunca faça isso fora da bancada.
 4. `node scripts/dev-stack.mjs` abre o aplicativo em `http://127.0.0.1:3017` e a API em 3019.
 5. Rode com o banco recém-criado: os ensaios antigos (`jornada`, `totem`) recusam um banco que já tenha outros condomínios, por isso vêm primeiro. `npm run test:prime51:stack` cria condomínios e contas fictícias. As contas usam domínio `.invalid` e a senha única está em `tests/lab/stack-world.mjs`; servem só para este banco.
