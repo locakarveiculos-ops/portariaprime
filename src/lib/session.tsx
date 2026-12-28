@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, configError } from './supabase';
 import { friendly, rpc } from './api';
 import { applyTheme } from './theme';
+import { pendingNotes, wipeOffline } from '../ops/offline';
 import { captureKioskNonce, isKiosk, kioskShift } from './kiosk-shift';
 
 captureKioskNonce();
@@ -94,6 +95,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [load]);
 
   const signOut = useCallback(async () => {
+    // Anotação feita sem internet e ainda não enviada: sair apaga; a pessoa decide.
+    const waiting = await pendingNotes();
+    if (waiting && !confirm(`Há ${waiting} anotação(ões) de contingência sem enviar neste aparelho. Sair apaga essas anotações. Sair mesmo assim?`)) return;
     // Encerra canais realtime e limpa tema/dados do condomínio anterior.
     await kioskShift('shift.end');   // antes de encerrar a sessão (precisa do JWT do operador)
     await supabase.removeAllChannels();
@@ -101,6 +105,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
       if (sub) await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
     } catch { /* sem push neste navegador */ }
+    await wipeOffline();   // anotações e procedimentos guardados para a contingência
     // Sai só deste aparelho; o padrão (global) derrubava a sessão de todos os outros.
     await supabase.auth.signOut({ scope: 'local' });
     applyTheme(null);

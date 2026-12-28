@@ -248,6 +248,14 @@ export function OpsPage({ spec }: { spec: AreaSpec }) {
     {dlg.node}</div>;
 }
 
+export const CONTRACT: Record<string, [string, Tone]> = { contratado: ['Contratado', 'success'], nao_contratado: ['Não contratado', 'neutral'], vencido: ['Vencido', 'danger'], indisponivel: ['Em desenvolvimento', 'warning'] };
+export function saveFile(name: string, body: BlobPart, type: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+/** Métrica sem fonte é "Indisponível", nunca zero. */
+const M: Record<string, [string, Tone]> = { ok: ['Normal', 'success'], atencao: ['Atenção', 'warning'], critico: ['Crítico', 'danger'], indisponivel: ['Indisponível', 'neutral'] };
+export function Metrics({ list, x }: { list: Row[]; x: Tools }) {
+  return <ul className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">{list.map((m) => <li key={m.key}><Card className="h-full space-y-1"><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{m.label}</h3><Badge tone={M[m.state][1]}>{M[m.state][0]}</Badge></div>{m.value == null ? <p className="text-lg text-muted">Sem informação</p> : <p className="text-2xl font-semibold">{Number(m.value).toLocaleString('pt-BR')} <span className="text-sm font-normal text-muted">{m.unit}</span></p>}<p className="text-xs text-muted">{m.source}{m.at ? ` · ${x.when(m.at)}` : ''}</p></Card></li>)}</ul>;
+}
+
 /* Atalhos usados pelas áreas ----------------------------------------------------------------------------------------- */
 export const opt = (rows?: Row[], id = 'id', name = 'name'): Opt[] => (rows || []).map((r) => [r[id], r[name]]);
 export const units = (v: Row): Opt[] => opt(v.units);

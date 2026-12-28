@@ -1,7 +1,8 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Incoming } from './operations/Incoming';
-import { Video, Phone, KeyRound, Radio, Activity, Building2, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
+import { hasOps } from '../../ops/menu';
+import { Video, Phone, KeyRound, Radio, Activity, Building2, LayoutGrid, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
 import { AppearanceButton } from '../../components/Appearance';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
@@ -35,8 +36,9 @@ function usePendingAccess(tenantId: string, enabled: boolean) {
 }
 
 /** Áreas dos módulos opcionais: ficam na lateral e em “Mais”, sem tirar do porteiro os atalhos da barra do celular. */
-const MODULE_AREAS = ['cameras', 'controle-acesso', 'interfonia', 'central-remota', 'inteligencia'];
+const MODULE_AREAS = ['areas', 'cameras', 'controle-acesso', 'interfonia', 'central-remota', 'inteligencia'];
 const TITLES: Record<string, string> = {
+  areas: 'Todas as áreas',
   cameras: 'Câmeras', 'controle-acesso': 'Controle de acesso', interfonia: 'Interfonia', 'central-remota': 'Central remota', inteligencia: 'Inteligência',
   painel: 'Visão geral', portaria: 'Encomendas', 'totem-equipe': 'Totem da portaria', pessoas: 'Unidades e moradores', relatorios: 'Relatórios', entregadores: 'Entregadores', conversas: 'Conversas do WhatsApp', visitantes: 'Visitantes', central: 'Central da portaria',
   'auditoria-portaria': 'Auditoria da portaria',
@@ -130,6 +132,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
     { area: 'controle-acesso', label: 'Controle de acesso', icon: KeyRound, show: t.isStaff && t.hasModule('access_control'), group: 'Operação' },
     { area: 'interfonia', label: 'Interfonia', icon: Phone, show: t.isStaff && t.hasModule('intercom'), group: 'Operação' },
     { area: 'central-remota', label: 'Central remota', icon: Radio, show: t.isStaff && t.hasModule('remote_operations'), group: 'Operação' },
+    { area: 'areas', label: 'Todas as áreas', icon: LayoutGrid, show: t.isStaff && hasOps(t), group: 'Operação' },
     { area: 'inteligencia', label: 'Inteligência', icon: Activity, show: admin && t.hasModule('analytics_ai'), group: 'Gestão' },
     { area: 'pessoas', label: 'Unidades e moradores', icon: UsersRound, show: t.can('approve') || admin, badge: pending, group: 'Comunidade' },
     { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve'), group: 'Comunidade' },

@@ -1,3 +1,4 @@
+import { ModulesCard, OutsideAccessCard } from '../../ops/access';
 import React, { useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import { useTenant } from '../../lib/tenant';
@@ -57,6 +58,8 @@ export const MODULES: Mod[] = [
     allowed: (t) => settings(t) && !!t.overview?.entitlements?.feature_totem, render: () => <TotemCard /> },
   { id: 'dispositivos', title: 'Dispositivos e quiosque', desc: 'Tablets do condomínio em modo quiosque (Android gerenciado), políticas e manutenção.', keys: 'dispositivo quiosque kiosk tablet android mdm gerenciar politica manutencao wifi device owner',
     allowed: settings, render: () => <DevicesCard /> },
+  { id: 'recursos', title: 'Recursos e acessos', desc: 'O que está contratado, pausado ou restrito, e quem de fora tem acesso.', keys: 'modulo recurso pausar permissao administradora delegar suporte diagnostico',
+    allowed: settings, render: () => <><ModulesCard /><OutsideAccessCard /></> },
   { id: 'plano', title: 'Plano e assinatura', desc: 'Mês grátis, plano, limites e pagamentos.', keys: 'assinatura plano pagamento cobranca teste gratis fatura pix cartao',
     allowed: (t) => t.can('billing'), render: () => <AssinaturaPage embedded /> },
   { id: 'privacidade', title: 'Privacidade e LGPD', desc: 'Termo de ciência do morador: versões, publicação e registros de aceite.', keys: 'lgpd privacidade termo aceite dados pessoais consentimento ciencia',

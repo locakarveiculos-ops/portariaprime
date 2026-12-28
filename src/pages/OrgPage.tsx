@@ -6,6 +6,7 @@ import { navigate, onLink, usePath } from '../lib/router';
 import { dateTime } from '../lib/format';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../components/ui';
 import { PortariaPrimeLogo } from '../components/Brand';
+import { OrgOps } from '../ops/portfolio';
 
 const COMMERCIAL: Record<string, [string, 'success' | 'warning' | 'danger']> = { full: ['Em dia', 'success'], grace: ['Em carência', 'warning'], restricted: ['Restrito', 'danger'] };
 const LINK_STATUS: Record<string, string> = { pending: 'Aguardando aprovação do síndico', active: 'Ativo', rejected: 'Recusado', revoked: 'Encerrado' };
@@ -88,6 +89,7 @@ function OrgView({ id }: { id: string }) {
       )}
       <p className="text-xs text-muted">Atualizado agora. “Acima de 72 h”: encomendas aguardando retirada há mais de 72 horas. Ocupação considera só locais com capacidade cadastrada.</p>
     </section>
+    <OrgOps org={id} />
     <Links org={org} admin={admin} onChange={load} />
     <Members org={org} admin={admin} onChange={load} />
     {drill && <Drill org={id} tenant={drill} onClose={() => setDrill(null)} />}

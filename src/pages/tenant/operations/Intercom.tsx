@@ -63,7 +63,8 @@ function Phone({ units }: { units: Unit[] }) {
   const [live, show] = useState(''),
     [connected, online] = useState(false),
     [muted, mute] = useState(false),
-    [play, askPlay] = useState(false);
+    [play, askPlay] = useState(false),
+    [ring, setRing] = useState<{ accepted: number; alternative: string | null } | null>(null);
   const audio = useRef<HTMLAudioElement>(null),
     active = useRef<Active | null>(null),
     epoch = useRef(0);
@@ -138,6 +139,7 @@ function Phone({ units }: { units: Unit[] }) {
     const version = ++epoch.current;
     wait(true);
     fail('');
+    setRing(null);
     let stream: MediaStream | undefined;
     try {
       if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection)
@@ -192,6 +194,11 @@ function Phone({ units }: { units: Unit[] }) {
       }
       current.id = result.id;
       show(result.id);
+      // Aviso aos aparelhos fechados. Aceito pelo provedor não quer dizer que tocou: a alternativa fica na tela.
+      if (!incoming && t.isStaff)
+        void api<{ accepted: number; alternative: string | null }>('/api/totem/intercom-ring', { tenant, call: result.id })
+          .then((r) => { if (version === epoch.current) setRing(r); })
+          .catch(() => {});
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
       if (version === epoch.current) {
@@ -292,6 +299,12 @@ function Phone({ units }: { units: Unit[] }) {
             )}
           </Card>
         </>
+      )}
+      {ring && t.isStaff && (
+        <Alert>
+          {ring.accepted ? 'Aviso enviado aos aparelhos da unidade; não há confirmação de que tocaram.' : 'Nenhum aparelho desta unidade recebe aviso com o aplicativo fechado.'}
+          {ring.alternative ? ` Sem resposta, use o telefone alternativo: ${ring.alternative}.` : ' Defina um telefone alternativo na contingência do interfone.'}
+        </Alert>
       )}
       <h2 className="font-semibold">Chamadas recentes</h2>
       {!calls.length ? (

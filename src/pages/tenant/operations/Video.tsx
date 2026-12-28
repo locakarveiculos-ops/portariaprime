@@ -3,6 +3,7 @@ import { Badge, Button, Card, Empty, Alert, Input, Select } from '../../../compo
 import { api, friendly } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
 import { useBoardData } from './useBoardData';
+import { PtzPad, useWall, wallClass, WallSize } from '../../../ops/wall';
 
 type Source = {
   id: string;
@@ -27,7 +28,7 @@ const labels: Record<string, string> = {
   simulated: 'Simulador',
 };
 
-function Player({ device, close }: { device: Source; close: () => void }) {
+function Player({ device, close, ptz }: { device: Source; close: () => void; ptz?: boolean }) {
   const { tenant } = useTenant();
   const ref = useRef<HTMLVideoElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -185,6 +186,7 @@ function Player({ device, close }: { device: Source; close: () => void }) {
               Zoom digital {zoom}×
             </Button>
           </div>
+          {ptz && <PtzPad device={device.id} />}
         </>
       )}
     </Card>
@@ -197,6 +199,7 @@ export function Cameras() {
   const [group, filter] = useState('');
   const [onlyReady, restrict] = useState(false);
   const [selected, choose] = useState<string[]>([]);
+  const wall = useWall();
   useEffect(() => {
     const clear = () => {
       if (document.visibilityState !== 'visible') choose([]);
@@ -220,7 +223,7 @@ export function Cameras() {
       (!onlyReady || d.ready) &&
       match([d.name, d.gateway, d.vendor, d.model, d.driver].join(' ')).includes(match(query.trim())),
   );
-  const open = rows.filter((d) => d.ready).slice(0, 4);
+  const open = rows.filter((d) => d.ready).slice(0, wall.size).reduce<Source[]>((l, d) => (wall.fits([...l, d].map((x) => x.id)) ? [...l, d] : l), []);
   const close = (id: string) => choose((s) => s.filter((i) => i !== id));
   return (
     <>
@@ -229,7 +232,7 @@ export function Cameras() {
           <div>
             <h2 className="font-semibold">Monitoramento ao vivo</h2>
             <p className="text-sm text-muted" aria-live="polite">
-              {rows.length} de {data.length} canais · {selected.length} de 4 no mosaico
+              {rows.length} de {data.length} canais · {selected.length} de {wall.size} no mosaico
             </p>
           </div>
           <div className="flex gap-2 flex-wrap">
@@ -247,6 +250,7 @@ export function Cameras() {
             )}
           </div>
         </div>
+        <WallSize wall={wall} selected={selected} trim={(n) => choose((s) => s.slice(0, n))} />
         <div className="grid sm:grid-cols-2 gap-2 items-center">
           <Input
             type="search"
@@ -277,11 +281,11 @@ export function Cameras() {
         </div>
       </Card>
       {selected.length > 0 && (
-        <div className={selected.length > 1 ? 'grid md:grid-cols-2 gap-3' : ''}>
+        <div className={wallClass(selected.length, wall.size)}>
           {data
             .filter((d) => d.ready && selected.includes(d.id))
             .map((d) => (
-              <Player key={d.id} device={d} close={() => close(d.id)} />
+              <Player key={d.id} device={d} close={() => close(d.id)} ptz={wall.devices.find((x) => x.id === d.id)?.functions?.ptz === 'tested_field'} />
             ))}
         </div>
       )}
@@ -309,7 +313,7 @@ export function Cameras() {
               {d.ready ? (
                 <Button
                   variant="secondary"
-                  disabled={!selected.includes(d.id) && selected.length >= 4}
+                  disabled={!selected.includes(d.id) && !wall.fits([...selected, d.id])}
                   onClick={() => (selected.includes(d.id) ? close(d.id) : choose((s) => [...s, d.id]))}
                 >
                   {selected.includes(d.id) ? 'Fechar vídeo' : 'Visualizar'}

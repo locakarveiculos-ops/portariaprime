@@ -70,7 +70,7 @@ export async function primeMedia(action: string, req: Request) {
     if (!isUuid(body.call)) throw new HttpError(400, 'Chamada inválida.');
     const { data, error } = await serviceClient().rpc('call_ring_targets', { p_tenant: tenant, p_call: body.call, p_caller: user.id });
     if (error) rpcError(error);
-    const url = (process.env.APP_URL || '').replace(/\/$/, '') + '/c/' + encodeURIComponent(data.slug || '') + '/interfone';
+    const url = (process.env.APP_URL || '').replace(/\/$/, '') + '/c/' + encodeURIComponent(data.slug || '') + '/interfonia';
     const sent = await Promise.all((data.targets || []).map((s: any) => sendPush(s, { tag: 'interfone', title: 'Portaria Prime', body: 'Chamada em andamento. Toque para atender.', url }).catch(() => ({ status: 'failed' }))));
     // "Aceito pelo provedor" não é toque confirmado: a tela mantém a alternativa sempre visível.
     return json({ accepted: sent.filter((r: any) => r.status === 'accepted').length, alternative: data.alternative ?? null });

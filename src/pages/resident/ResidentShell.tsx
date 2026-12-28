@@ -1,7 +1,8 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Incoming } from '../tenant/operations/Incoming';
-import { Phone, Bell, CircleHelp, ClipboardList, DoorOpen, House, UserRound } from 'lucide-react';
+import { Phone, Bell, CircleHelp, ClipboardList, DoorOpen, House, LayoutGrid, UserRound } from 'lucide-react';
+import { hasOps } from '../../ops/menu';
 import { AppearanceButton } from '../../components/Appearance';
 import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
@@ -25,7 +26,7 @@ export const useResident = () => useContext(Ctx);
 
 /** Área do morador → item da navegação ativo. */
 // Detalhe da encomenda é aberto de vários lugares: nenhum destino fica marcado por engano.
-const ACTIVE: Record<string, string> = { interfonia: 'interfonia', inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
+const ACTIVE: Record<string, string> = { areas: 'areas', interfonia: 'interfonia', inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
 /** Artigo de ajuda contextual por área. */
 export const HELP_FOR: Record<string, string> = { inicio: 'morador-chegou', encomenda: 'morador-retirar', historico: 'morador-comprovante', notificacoes: 'morador-notificacoes', conta: 'morador-notificacoes', visitantes: 'morador-visitantes' };
 
@@ -61,6 +62,7 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
     ['inicio', 'Início', House], ['historico', 'Histórico', ClipboardList],
     ...(t.hasModule('visitors') ? [['visitantes', 'Visitas', DoorOpen]] : []),
     ...(t.hasModule('intercom') ? [['interfonia', 'Interfone', Phone]] : []),
+    ...(hasOps(t) ? [['areas', 'Serviços', LayoutGrid]] : []),
     ['notificacoes', 'Notificações', Bell, unread], ['conta', 'Minha conta', UserRound],
   ] as [string, string, React.ElementType, number?][]).map(([id, l, icon, n]) => ({ id, href: `${base}/${id}`, label: l, icon, active: active === id, badge: n, name: label(l, n) }));
 
