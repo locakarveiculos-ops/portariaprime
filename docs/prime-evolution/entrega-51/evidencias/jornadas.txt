@@ -1,0 +1,39 @@
+# 24 combinações de perfil e operação e uma jornada por perfil · navegador e Supabase local
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+  ✔ PP-06 · Residencial vertical · Portaria presencial (7396.5508ms)
+  ✔ PP-06 · Residencial vertical · Híbrida (7048.2117ms)
+  ✔ PP-06 · Residencial vertical · Remota (7083.8074ms)
+  ✔ PP-06 · Residencial vertical · Sem porteiro fixo (7011.3929ms)
+  ✔ PP-06 · Casas e loteamentos · Portaria presencial (7104.8742ms)
+  ✔ PP-06 · Casas e loteamentos · Híbrida (7020.7619ms)
+  ✔ PP-06 · Casas e loteamentos · Remota (7420.4322ms)
+  ✔ PP-06 · Casas e loteamentos · Sem porteiro fixo (6726.6964ms)
+  ✔ PP-06 · Comercial · Portaria presencial (7086.652ms)
+  ✔ PP-06 · Comercial · Híbrida (7114.4611ms)
+  ✔ PP-06 · Comercial · Remota (6876.2154ms)
+  ✔ PP-06 · Comercial · Sem porteiro fixo (6856.2197ms)
+  ✔ PP-06 · Uso misto · Portaria presencial (7431.3973ms)
+  ✔ PP-06 · Uso misto · Híbrida (7586.9916ms)
+  ✔ PP-06 · Uso misto · Remota (7182.7698ms)
+  ✔ PP-06 · Uso misto · Sem porteiro fixo (7346.0095ms)
+  ✔ PP-06 · Temporada · Portaria presencial (7270.8787ms)
+  ✔ PP-06 · Temporada · Híbrida (7376.8819ms)
+  ✔ PP-06 · Temporada · Remota (7300.9577ms)
+  ✔ PP-06 · Temporada · Sem porteiro fixo (7279.5994ms)
+  ✔ PP-06 · Industrial e logístico · Portaria presencial (7279.2201ms)
+  ✔ PP-06 · Industrial e logístico · Híbrida (7966.3364ms)
+  ✔ PP-06 · Industrial e logístico · Remota (7380.2328ms)
+  ✔ PP-06 · Industrial e logístico · Sem porteiro fixo (7622.2327ms)
+✔ PP-01 PP-06 · 24 combinações: o perfil só sugere; menu e servidor seguem o que foi contratado (188144.0374ms)
+✔ PP-12 PP-14 PP-15 PP-37 PP-06 · jornada residencial vertical, portaria presencial (36383.4565ms)
+✔ PP-03 PP-31 PP-13 · jornada casas e loteamentos, híbrida: duas guaritas e obra restrita à quadra (31713.0437ms)
+✔ PP-32 PP-26 · jornada comercial, remota: recepção vê só a própria empresa e o crachá vence (23694.3115ms)
+✔ PP-33 PP-28 PP-30 · jornada uso misto, híbrida: loja não dá acesso à torre; vaga e mudança sem conflito (25880.2748ms)
+✔ PP-34 PP-27 · jornada temporada, sem porteiro: estadia muda, convite antigo cai e o visitante chega a uma pessoa (27126.4689ms)
+✔ PP-35 PP-17 PP-38 · jornada industrial e logística, remota: doca sem sobreposição, ronda e ordem de serviço única (26545.767ms)
+✔ PP-01 PP-05 · desligar com a tela aberta: some do menu, chamada direta negada, histórico volta ao religar e nada é homologado (18955.1905ms)
+ℹ tests 32
+ℹ pass 32
+ℹ fail 0
+ℹ skipped 0

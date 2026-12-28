@@ -4,12 +4,14 @@ import { PortariaPrimeLogo } from '../components/Brand';
 import { CARRIERS, DEFAULT_UNIT_LABELS, unitName, type UnitLabels } from '../lib/format';
 import { CameraCapture } from '../components/CameraCapture';
 import { blobToDataUrl, reencode } from '../lib/files';
+import { TotemHelp } from '../ops/TotemHelp';
 
 // Credencial restrita ao dispositivo; nunca uma sessão Auth de funcionário.
 export default function TotemPage({ slug }: { slug: string }) {
   const [secret, setSecret] = useState(() => { try { return localStorage.getItem(`pp_device:${slug}`) || ''; } catch { return ''; } });
   const [code, setCode] = useState('');
   const [units, setUnits] = useState<{ id: string; block: string; label: string }[]>([]);
+  const [help, setHelp] = useState<Record<string, any> | null>(null);
   const [unit, setUnit] = useState('');
   const [labels, setLabels] = useState<UnitLabels>(DEFAULT_UNIT_LABELS);
   const [tracking, setTracking] = useState('');
@@ -49,7 +51,7 @@ export default function TotemPage({ slug }: { slug: string }) {
   }
   useEffect(() => {
     let active = true;
-    if (secret) call('context').then(d => { if (active) { setUnits(d.units); if (d.labels) setLabels(d.labels); } }).catch(e => { if (active) setError(e.message); });
+    if (secret) call('context').then(d => { if (active) { setUnits(d.units); setHelp(d.help || null); if (d.labels) setLabels(d.labels); } }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [secret]);
   async function submit(event: React.FormEvent) {
@@ -95,6 +97,7 @@ export default function TotemPage({ slug }: { slug: string }) {
         <Button type="submit" className="w-full min-h-12 text-base" loading={busy} disabled={ocrBusy}>{secret ? 'Registrar encomenda e avisar moradores' : 'Parear dispositivo'}</Button>
       </div>
     </form>}
+    {secret && help && <TotemHelp plan={help} call={call} units={units.map(u => ({ id: u.id, name: unitName(u.block, u.label, labels) }))} />}
     <p className="text-xs text-muted">Sem acesso a moradores, telefones ou histórico. Operações administrativas exigem autenticação na área do condomínio.</p>
     <p className="text-xs text-muted">O leitor de etiqueta funciona neste dispositivo pareado, sem conta de porteiro ou administrador.</p>
   </Card></main>;

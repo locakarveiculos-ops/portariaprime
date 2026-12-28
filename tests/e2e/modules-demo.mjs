@@ -42,7 +42,8 @@ for (const [label, viewport] of VIEWS) {
     await p.goto(`${APP}/c/demonstracao/central?perfil=porteiro`);
     await p.getByRole('heading', { name: 'Central da portaria' }).waitFor();
     await p.getByText('Simulado').first().waitFor();
-    await p.getByText('Sem hardware homologado').waitFor();
+    await p.getByText('Somente simulador', { exact: true }).waitFor();
+    await p.getByText('Nenhum portão acionado pelo app', { exact: true }).waitFor();
     await noOverflow(p, `${label}/central`);
     await p.goto(`${APP}/c/demonstracao/visitantes?perfil=porteiro`);
     await p.getByRole('heading', { name: 'Visitantes' }).waitFor();

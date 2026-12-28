@@ -2,14 +2,16 @@
  * Gateway local do condomínio (agente de borda). Conexão sempre de SAÍDA, do gateway para a nuvem; nada é aberto
  * na rede do condomínio. P0: só o simulador (gateway/simulator.mjs) — a nuvem não emite comando físico.
  *
- *   POST /api/totem/gateway-pair       { code, agentVersion }               -> { gatewaySecret, gatewayId }
+ *   POST /api/totem/gateway-pair       { code, agentVersion }               -> { gatewaySecret, gatewayId, tenantId, commandPublicKey }
  *   POST /api/totem/gateway-heartbeat  header X-Gateway-Secret { clock, devices[] } -> { commands[] }
  *   POST /api/totem/gateway-result     header X-Gateway-Secret { commandId, seq, nonce, result, detail } -> { status }
+ *   POST /api/totem/gateway-sync       header X-Gateway-Secret { telemetry[], events[], dials[] } -> { dials[] }
  *
  * O segredo do gateway só existe no gateway; o banco guarda o hash. Revogar no painel invalida na próxima chamada.
  */
 import { HttpError, json, randomToken, readJson, sha256Hex } from '../_lib/http.js';
 import { rpcError, serviceClient } from '../_lib/supabase.js';
+import { commandPublicKey, signCommands, signDials } from '../_lib/command-sign.js';
 
 const RESULTS = ['acknowledged', 'physically_confirmed', 'failed', 'unknown'];
 
@@ -28,7 +30,8 @@ export async function gateway(action: string, request: Request, limit: (key: str
     const secret = randomToken(32);
     const { data, error } = await svc.rpc('gateway_pair', { p_code: code, p_secret_hash: await sha256Hex(secret), p_agent_version: String(agentVersion || '').slice(0, 40) });
     if (error) rpcError(error);
-    return json({ gatewaySecret: secret, gatewayId: data.gateway_id });
+    // Chave pública dos comandos: o agente fixa no pareamento e recusa comando sem assinatura válida.
+    return json({ gatewaySecret: secret, gatewayId: data.gateway_id, tenantId: data.tenant_id, commandPublicKey: commandPublicKey() });
   }
   if (action === 'gateway-heartbeat') {
     const hash = await secretHash(request);
@@ -39,7 +42,25 @@ export async function gateway(action: string, request: Request, limit: (key: str
       ? b.clock : new Date().toISOString();
     const { data, error } = await svc.rpc('gateway_heartbeat', { p_secret_hash: hash, p_clock: clock, p_devices: Array.isArray(b.devices) ? b.devices.slice(0, 50) : [] });
     if (error) rpcError(error);
-    return json({ gatewayId: data.gateway_id, commands: data.commands });
+    return json({ gatewayId: data.gateway_id, suspended: !!data.suspended, commands: signCommands(data.gateway_id, data.commands || []) });
+  }
+  if (action === 'gateway-rotate') {
+    const hash = await secretHash(request);
+    limit(`gwrot:${hash}`, 5);
+    const { newHash } = await readJson(request, 512);
+    if (!/^[0-9a-f]{64}$/.test(String(newHash))) throw new HttpError(400, 'Nova credencial inválida.');
+    const { data, error } = await svc.rpc('gateway_rotate', { p_secret_hash: hash, p_new_hash: newHash });
+    if (error) rpcError(error);
+    return json({ gatewayId: data.gateway_id });
+  }
+  if (action === 'gateway-sync') {
+    const hash = await secretHash(request);
+    limit(`gwsync:${hash}`, 60);
+    const b = await readJson(request, 256 * 1024);
+    const list = (v: unknown, n: number) => (Array.isArray(v) ? v.slice(0, n) : []);
+    const { data, error } = await svc.rpc('gateway_sync', { p_secret_hash: hash, p_data: { telemetry: list(b.telemetry, 50), events: list(b.events, 100), dials: list(b.dials, 20) } });
+    if (error) rpcError(error);
+    return json({ suspended: !!data.suspended, events: data.events ?? 0, rejected: data.rejected ?? 0, dials: signDials(data.gateway_id, data.dials || []) });
   }
   if (action === 'gateway-result') {
     const hash = await secretHash(request);

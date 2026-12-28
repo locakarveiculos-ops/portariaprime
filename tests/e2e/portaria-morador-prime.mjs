@@ -15,6 +15,8 @@ const step = (s) => console.log(`ok ${s}`);
 const slugify = (s) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
 const pt = (theme) => (theme === 'dark' ? 'escuro' : 'claro');
 
+/** Áreas dos módulos opcionais (V4/V5): só na varredura de temas, pois não existem na versão de comparação. */
+const NEW_PAGES = { porteiro: ['cameras', 'controle-acesso', 'interfonia', 'central-remota'], morador: ['interfonia'] };
 const PAGES = {
   porteiro: ['portaria', 'central', 'visitantes', 'visitantes?aba=convites', 'visitantes?aba=ocorrencias', 'visitantes?aba=historico', 'visitantes?aba=acessos', 'suporte', 'ajuda', 'ajuda?artigo=receber-encomenda', 'avisos', 'aplicativo', 'totem-equipe'],
   morador: ['inicio', 'historico', 'visitantes', 'notificacoes', 'conta', 'ajuda', 'ajuda?artigo=morador-retirar', `encomenda?p=${id(101)}`, `encomenda?p=${id(111)}`],
@@ -255,7 +257,7 @@ try {
   // 8. Todas as telas internas dos dois perfis.
   if (run(8)) for (const theme of ['light', 'dark']) for (const w of [1440, 768, 390]) {
     const s = await demo(APP, { theme, width: w, height: w === 390 ? 844 : w === 768 ? 1024 : 900 }), bad = [];
-    for (const [perfil, paths] of Object.entries(PAGES)) for (const path of paths) { await s.go(path, perfil); await noSideScroll(s.page, `${path} ${w}`); bad.push(...(await s.page.evaluate(() => [...document.querySelectorAll('.pp-prime svg.absolute')].filter((e) => { const i = e.parentElement.querySelector('input'); if (!i) return false; const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 1; }).length ? ['ícone da busca fora do centro'] : [])).map((x) => `${path}: ${x}`), ...(await lowContrast(s.page)).map((x) => `${path}: ${x}`), ...(w < 1000 ? await smallTargets(s.page) : []).map((x) => `${path}: alvo < 44 px ${x}`)); await shot(s.page, `internas/${perfil}-${slugify(path)}-${pt(theme)}-${w}`, true); }
+    for (const [perfil, paths] of Object.entries(PAGES)) for (const path of [...paths, ...NEW_PAGES[perfil]]) { await s.go(path, perfil); await noSideScroll(s.page, `${path} ${w}`); bad.push(...(await s.page.evaluate(() => [...document.querySelectorAll('.pp-prime svg.absolute')].filter((e) => { const i = e.parentElement.querySelector('input'); if (!i) return false; const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 1; }).length ? ['ícone da busca fora do centro'] : [])).map((x) => `${path}: ${x}`), ...(await lowContrast(s.page)).map((x) => `${path}: ${x}`), ...(w < 1000 ? await smallTargets(s.page) : []).map((x) => `${path}: alvo < 44 px ${x}`)); await shot(s.page, `internas/${perfil}-${slugify(path)}-${pt(theme)}-${w}`, true); }
     assert.deepEqual([...new Set(bad)], [], `${theme} ${w}`); await s.done();
   }
   if (run(8)) step('todas as telas internas dos dois perfis nos dois temas, 1440, 768 e 390');
@@ -273,10 +275,11 @@ try {
 
     const m = await demo(APP, { theme, width: 390, height: 844 }), p = m.page; await m.go('portaria', 'porteiro'); const opener = p.getByRole('button', { name: 'Abrir menu' }), drawer = p.getByRole('dialog', { name: 'Menu', exact: true }), focused = async () => { await p.waitForTimeout(80); return p.evaluate(() => document.activeElement.getAttribute('aria-label')); };
     assert.deepEqual(await p.locator('.pr-tabs > *').allInnerTexts(), ['Central da portaria', 'Encomendas', 'Visitantes', 'Suporte', 'Mais']); await opener.click(); await drawer.waitFor(); await p.waitForTimeout(240); assert.equal(await focused(), 'Fechar menu'); assert.deepEqual(await lowContrast(p), []); assert.deepEqual(await smallTargets(p), []); await shot(p, `navegacao/porteiro-${pt(theme)}-390-menu`);
-    for (let i = 0; i < 16; i++) { await p.keyboard.press('Tab'); assert.ok(await p.evaluate(() => !document.activeElement.closest('.pr-page')), 'foco fora da página atrás'); }
+    for (let i = 0; i < 40; i++) { await p.keyboard.press('Tab'); assert.ok(await p.evaluate(() => !document.activeElement.closest('.pr-page')), 'foco fora da página atrás'); if (i >= 15 && await focused() === 'Fechar menu') break; } assert.equal(await focused(), 'Fechar menu', 'o Tab dá a volta e retorna à gaveta');
     await p.keyboard.press('Escape'); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu'); await opener.click(); await p.getByRole('button', { name: 'Fechar menu' }).click(); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu');
     await opener.click(); await drawer.getByRole('link', { name: 'Ajuda' }).click(); await drawer.waitFor({ state: 'detached' }); await p.waitForURL(/ajuda/); await p.goBack(); await p.waitForURL(/portaria/); await p.locator('.pr-tabs').getByRole('link', { name: 'Visitantes' }).click(); await p.waitForURL(/visitantes/); assert.equal(await p.locator('.pr-tabs [aria-current]').innerText(), 'Visitantes');
-    await m.go('inicio', 'morador'); assert.deepEqual((await p.locator('.pr-tabs a .pr-label').allInnerTexts()), ['Início', 'Histórico', 'Visitas', 'Notificações', 'Minha conta']); await m.done();
+    await m.go('inicio', 'morador'); assert.deepEqual((await p.locator('.pr-tabs a .pr-label').allInnerTexts()), ['Início', 'Histórico', 'Visitas', 'Serviços', 'Notificações', 'Minha conta']); // Com Serviços ligado, o interfone fica dentro dele: a barra comporta seis.
+    await m.go('areas', 'morador'); await p.getByRole('link', { name: /Interfone/ }).first().click(); await p.waitForURL(/interfonia/); await m.done();
   }
   if (run(9)) step('lateral, gaveta, barra inferior, conta, notificações, tutorial, voltar e foco');
 

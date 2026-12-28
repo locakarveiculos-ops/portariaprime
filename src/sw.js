@@ -1,8 +1,13 @@
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 
 // Somente arquivos estáticos versionados. Sem cache de API, Storage, QR ou dados pessoais.
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
+// Abrir a portaria sem internet mostra o aplicativo já instalado (a mesa de contingência), nunca dados. Com rede, nada muda.
+self.addEventListener('fetch', event => {
+  if (event.request.mode !== 'navigate' || !/^\/(app|entrar|c\/[a-z0-9-]+(\/[a-z-]+)?)\/?$/.test(new URL(event.request.url).pathname)) return;
+  event.respondWith(fetch(event.request).catch(async error => (await matchPrecache('index.html')) || Promise.reject(error)));
+});
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });

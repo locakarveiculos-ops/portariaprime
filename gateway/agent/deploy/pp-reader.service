@@ -1,0 +1,28 @@
+[Unit]
+Description=Portaria Prime - leitor de vídeo por condomínio e canal
+After=pp-video.service
+BindsTo=pp-video.service
+PartOf=pp-video.service
+
+[Service]
+Type=simple
+User=pp-gateway
+Group=pp-gateway
+UMask=0077
+ExecStart=/usr/local/bin/pp-gateway serve -config /etc/pp-gateway/config.json -out /run/pp-video/mediamtx.yml -port 18889
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=256M
+LimitCORE=0
+
+[Install]
+WantedBy=pp-video.service

@@ -14,6 +14,8 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const step = (s) => console.log(`ok ${s}`);
 const slugify = (s) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
 
+/** Áreas dos módulos opcionais (V4/V5): só na varredura de temas, pois não existem na versão de comparação. */
+const NEW_AREAS = ['cameras', 'controle-acesso', 'interfonia', 'central-remota', 'inteligencia'];
 const AREAS = ['painel', 'central', 'portaria', 'totem-equipe', 'visitantes', 'pessoas', 'pessoas?aba=moradores', 'pessoas?aba=solicitacoes', 'comunicados', 'conversas', 'relatorios', 'entregadores', 'auditoria-portaria', 'configuracoes', 'suporte', 'ajuda', 'avisos', 'aplicativo'];
 const MODULES = ['condominio', 'identidade', 'portal', 'operacao', 'equipe', 'visitantes', 'comunicacoes', 'integracoes', 'encomendas', 'comprovantes', 'totens', 'dispositivos', 'plano', 'privacidade', 'seguranca'].map((m) => `configuracoes?m=${m}`);
 
@@ -249,7 +251,7 @@ try {
   // 8. Todas as telas internas nos dois temas, computador e celular.
   if (run(8)) for (const theme of ['light', 'dark']) for (const w of [1440, 390]) {
     const s = await demo(APP, { theme, width: w, height: w === 390 ? 844 : 900 }), bad = [];
-    for (const path of [...AREAS, ...MODULES]) {
+    for (const path of [...AREAS, ...MODULES, ...NEW_AREAS]) {
       await s.go(path); const tag = `${theme === 'dark' ? 'escuro' : 'claro'}-${w}-${slugify(path)}`; await noSideScroll(s.page, tag); bad.push(...(await lowContrast(s.page)).map((x) => `${path}: ${x}`)); await shot(s.page, `telas/${tag}`);
       if (w === 390) bad.push(...(await root(s.page).evaluate((r) => [...r.querySelectorAll('main button, main select, main input:not([type=checkbox]):not([type=radio]):not([type=file]), header button')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => (e.textContent || e.getAttribute('aria-label') || e.type).slice(0, 40)))).map((x) => `${path}: alvo < 44 px ${x}`));
     }
@@ -272,6 +274,8 @@ try {
     const m = await demo(APP, { theme, width: 390, height: 844 }), p = m.page; await m.go('painel'); const opener = p.getByRole('button', { name: 'Abrir menu' }), drawer = p.getByRole('dialog', { name: 'Menu' });
     await opener.click(); await drawer.waitFor(); await p.waitForTimeout(220); const b = await drawer.locator('aside').boundingBox(); assert.ok(b.width <= 314 && b.x === 0); assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Fechar menu'); assert.deepEqual(await lowContrast(p), []); await shot(p, `${tag}-390-menu-aberto`);
     for (let i = 0; i < 26; i++) { await p.keyboard.press('Tab'); assert.ok(await p.evaluate(() => !document.activeElement.closest('.at-page')), 'foco fora da página atrás'); }
+    // A quantidade de itens varia com os módulos: volta à gaveta para não terminar na barra da demonstração.
+    await drawer.getByRole('button', { name: 'Fechar menu' }).focus();
     const focused = async () => { await p.waitForTimeout(80); return p.evaluate(() => document.activeElement.getAttribute('aria-label')); }; await p.keyboard.press('Escape'); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu');
     await opener.click(); await p.getByRole('button', { name: 'Fechar menu' }).click(); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu'); await opener.click(); await p.waitForTimeout(220); await p.touchscreen.tap(375, 500); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu');
     await opener.click(); await drawer.getByRole('link', { name: 'Relatórios' }).click(); await drawer.waitFor({ state: 'detached' }); await p.waitForURL(/relatorios/); await p.goBack(); await p.waitForURL(/painel/); await settle(p);

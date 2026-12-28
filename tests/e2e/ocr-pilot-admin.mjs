@@ -42,7 +42,8 @@ try {
       if (u.hostname.endsWith('supabase.co')) return json([]);
       return r.abort();
     });
-    await page.goto(`${APP}/admin`);
+    await page.goto(`${APP}/admin`); await page.getByRole('heading').first().waitFor();
+    if (await page.getByRole('button', { name: 'Abrir menu' }).isVisible()) await page.getByRole('button', { name: 'Abrir menu' }).click(); // no celular o menu fica recolhido
     await page.getByRole('button', { name: 'Configurações' }).first().click();
     const card = page.locator('[data-tour="platform-ocr-pilot"]');
     await card.getByText('OCR local (piloto)').waitFor();

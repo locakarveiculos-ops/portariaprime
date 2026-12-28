@@ -24,6 +24,7 @@ import { labelReader, newPathsOn } from '../ocr/analyze-label.js';
 import { runShadow } from '../_lib/ocr/shadow-worker.js';
 import { ocrProbe } from '../_lib/ocr/probe.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
+import { purgeOpsFiles } from '../_lib/ops-purge.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
 const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
@@ -162,6 +163,18 @@ async function run(request: Request) {
   } else report.porter_retention = { removed: 0 };
 
   // Gateways sem contato há 2 min: offline (evento gateway.status_changed.v1). Eventos de domínio: retenção de 90 dias.
+  // As tarefas legadas não dependem da disponibilidade do expurgo V4.
+  try {
+    const { error } = await svc.rpc('prime_cleanup');
+    if (error) report.prime_cleanup = { error: error.code };
+  } catch { report.prime_cleanup = { error: 'unavailable' }; }
+  // Áreas da entrega 51 (prazos, escalonamento, retenção). Isolada: uma falha aqui não atrasa encomendas nem avisos.
+  try {
+    const { data, error } = await svc.rpc('ops_tick');
+    report.ops = error ? { error: error.code } : data;
+    const purged = await purgeOpsFiles(svc);
+    if (purged) report.ops_purge = purged;
+  } catch { report.ops = { error: 'unavailable' }; }
   const { data: swept, error: gse } = await svc.rpc('gateway_sweep');
   const { data: evRet, error: ere } = await svc.rpc('event_retention', { p_limit: 5000 });
   report.gateways = { offline: gse ? { error: gse.message } : swept, events_deleted: ere ? { error: ere.message } : evRet };

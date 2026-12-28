@@ -1,0 +1,23 @@
+# PP-49 · carga reproduzível no Supabase local
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+PP-49 · 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz, 8 threads, 32 GB; 12 pessoas em 4 portarias
+Base (módulos novos desligados):
+  painel_ao_vivo     p50    50.7 ms  p95    94.6 ms  n 300  falhas 0
+  busca_unificada    p50    43.5 ms  p95    73.1 ms  n 300  falhas 0
+  visitas            p50      96 ms  p95   150.7 ms  n 300  falhas 0
+Mesmas consultas com módulos ligados:
+  painel_ao_vivo     p50    54.6 ms  p95      93 ms  n 300  falhas 0
+  busca_unificada    p50    43.6 ms  p95    74.8 ms  n 300  falhas 0
+  visitas            p50   113.8 ms  p95   181.1 ms  n 300  falhas 0
+Áreas novas:
+  plantao            p50    43.6 ms  p95    84.3 ms  n 300  falhas 0
+  entradas           p50    47.5 ms  p95    99.2 ms  n 300  falhas 0
+  agenda             p50    44.7 ms  p95   103.6 ms  n 300  falhas 0
+  saude              p50    36.7 ms  p95    88.9 ms  n 300  falhas 0
+  alertas            p50    29.2 ms  p95    48.1 ms  n 300  falhas 0
+  abrir_ocorrencia   p50    36.4 ms  p95      62 ms  n 300  falhas 0
+  indicadores        p50    46.6 ms  p95   101.2 ms  n 300  falhas 0
+Rotina do servidor: 286 ms
+Amostra manual: {"registros":1367,"tela":{"p50":34.9,"p95":68},"recalculado":{"p50":34.86517232083333,"p95":67.9729099998611},"confere":true}
+

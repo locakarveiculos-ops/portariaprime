@@ -56,6 +56,12 @@ export function render(event: string, ctx: MessageCtx, payload: any, appUrl: str
       return { subject: 'Atualização de privacidade', intro: 'Há uma atualização de privacidade no seu aplicativo.', lines: [], cta: ['Abrir no app', url],
         push: { tag: payload?.notice_id ? `privacy:${payload.notice_id}` : undefined, title: 'Portaria Prime', body: 'Há uma atualização de privacidade no seu aplicativo.', url } };
     }
+    case 'ops_notice': {
+      // Só push, sempre genérico: assunto, nome, unidade e foto ficam no aplicativo, com login.
+      const url = `${appUrl}/c/${encodeURIComponent(ctx.tenant_slug)}/inicio`;
+      return { subject: 'Novidade no aplicativo', intro: 'Há uma novidade no seu aplicativo.', lines: [], cta: ['Abrir no app', url],
+        push: { title: 'Portaria Prime', body: 'Há uma novidade no seu aplicativo. Toque para ver.', url } };
+    }
     case 'announcement': {
       // Só push (o texto completo e a imagem ficam no app). Nunca vai por WhatsApp ou e-mail.
       const a = ctx.announcement || {};

@@ -1,6 +1,8 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Bell, CircleHelp, ClipboardList, DoorOpen, House, UserRound } from 'lucide-react';
+import { Incoming } from '../tenant/operations/Incoming';
+import { Phone, Bell, CircleHelp, ClipboardList, DoorOpen, House, LayoutGrid, UserRound } from 'lucide-react';
+import { hasOps } from '../../ops/menu';
 import { AppearanceButton } from '../../components/Appearance';
 import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
@@ -24,7 +26,7 @@ export const useResident = () => useContext(Ctx);
 
 /** Área do morador → item da navegação ativo. */
 // Detalhe da encomenda é aberto de vários lugares: nenhum destino fica marcado por engano.
-const ACTIVE: Record<string, string> = { inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
+const ACTIVE: Record<string, string> = { areas: 'areas', interfonia: 'interfonia', inicio: 'inicio', historico: 'historico', comprovante: 'historico', notificacoes: 'notificacoes', conta: 'conta', ajuda: 'conta', visitantes: 'visitantes' };
 /** Artigo de ajuda contextual por área. */
 export const HELP_FOR: Record<string, string> = { inicio: 'morador-chegou', encomenda: 'morador-retirar', historico: 'morador-comprovante', notificacoes: 'morador-notificacoes', conta: 'morador-notificacoes', visitantes: 'morador-visitantes' };
 
@@ -59,11 +61,15 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
   const items: PrimeItem[] = ([
     ['inicio', 'Início', House], ['historico', 'Histórico', ClipboardList],
     ...(t.hasModule('visitors') ? [['visitantes', 'Visitas', DoorOpen]] : []),
+    ...(t.hasModule('intercom') ? [['interfonia', 'Interfone', Phone]] : []),
+    ...(hasOps(t) ? [['areas', 'Serviços', LayoutGrid]] : []),
     ['notificacoes', 'Notificações', Bell, unread], ['conta', 'Minha conta', UserRound],
   ] as [string, string, React.ElementType, number?][]).map(([id, l, icon, n]) => ({ id, href: `${base}/${id}`, label: l, icon, active: active === id, badge: n, name: label(l, n) }));
 
   return (
-    <PrimeShell profile="morador" area={area} name={name} logo={logo} branding={t.branding} groups={[{ title: 'Meu espaço', items }]} tabs={items}
+    <PrimeShell profile="morador" area={area} name={name} logo={logo} branding={t.branding} groups={[{ title: 'Meu espaço', items }]}
+      // Com Serviços ligado, o interfone sai da barra do celular (cabem seis) e fica no menu e em Serviços.
+      tabs={hasOps(t) ? items.filter((i) => i.id !== 'interfonia') : items}
       collapsed={collapsed} onToggle={toggle} person={{ name: profile?.full_name || profile?.email || session?.user.email || 'Morador', role: 'Morador' }}
       overlay={session?.user.id && <AnnouncementPopup key={`${t.tenant.id}:${session.user.id}`} userId={session.user.id} onRead={refreshUnread} />}
       context={<>
@@ -80,6 +86,7 @@ export function ResidentShell({ area, children }: { area: string; children: Reac
         <AppearanceButton />
         <a href={`${base}/notificacoes`} onClick={onLink} aria-label={label('Notificações', unread)} className="pr-action"><Bell aria-hidden />{unread > 0 && <span aria-hidden className="pr-badge">{unread > 99 ? '99+' : unread}</span>}</a>
       </>}>
+      {t.hasModule('intercom') && <Incoming area={area} />}
       {area === 'inicio' && <PushPermissionNotice />}
       {error ? <div className="space-y-3"><Alert tone="danger">Não foi possível carregar seus dados agora. {error}</Alert><Button onClick={reloadProfile}>Tentar novamente</Button></div>
         : !profile ? <Spinner />

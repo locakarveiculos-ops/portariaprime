@@ -25,3 +25,9 @@ media/
 ocr-service/.venv/
 ocr-service/__pycache__/
 .ocr-bench/
+
+# Provisionamento local, contém credenciais
+gateway/agent/config.json
+gateway/agent/state.json
+gateway/agent/mediamtx*.yml
+gateway/agent/pp-gateway

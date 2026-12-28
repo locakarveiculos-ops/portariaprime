@@ -1,0 +1,35 @@
+# Apenas para validação local. Instale MediaMTX 1.23.0 e configure o agente primeiro.
+[Unit]
+Description=Portaria Prime - vídeo privado sob demanda
+After=network-online.target pp-gateway.service
+BindsTo=pp-gateway.service
+PartOf=pp-gateway.service
+
+[Service]
+Type=simple
+User=pp-gateway
+Group=pp-gateway
+UMask=0077
+RuntimeDirectory=pp-video
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/local/bin/pp-gateway video -config /etc/pp-gateway/config.json -out /run/pp-video/mediamtx.yml
+ExecStart=/usr/local/bin/mediamtx /run/pp-video/mediamtx.yml
+Restart=on-failure
+RestartSec=45
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=512M
+# Não persistir diagnósticos do programa de mídia, que podem incluir URLs de origem.
+StandardOutput=null
+StandardError=null
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

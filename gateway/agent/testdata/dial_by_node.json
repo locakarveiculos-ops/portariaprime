@@ -1,0 +1,12 @@
+{
+ "gateway_id": "3f1c2b6e-0000-4000-8000-000000000001",
+ "public_key": "XPtlji7UJ3JwPnOss3NEqP7adO81Y4PYriKmVMgytn0=",
+ "dial": {
+  "id": "9a0e5d1c-0000-4000-8000-000000000003",
+  "target": "101",
+  "nonce": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "expires_at": "2099-01-01T00:00:00.000Z",
+  "simulated": true,
+  "signature": "nKWbNd1+skH7FrNYvf0+IZrl85TZ3suWGBXqdYTC+BndnmQYL+tQ+RIoGHbt0/L+1AIbv+5enDJLHCqX9OvhDQ=="
+ }
+}

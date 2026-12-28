@@ -1,0 +1,30 @@
+família;marca/modelo;firmware;função;protocolo;canal;origem do teste;resultado;data;evidência;limitação
+Fonte sintética;FFmpeg testsrc2 320×240;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;1;bancada local;aprovado em laboratório;2026-12-28;evidencias/video.txt;não é câmera
+Fonte sintética;FFmpeg smptebars 480×270;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;2;bancada local;aprovado em laboratório;2026-12-28;evidencias/video.txt;não é câmera
+Fonte sintética;FFmpeg testsrc 384×216;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;3;bancada local;aprovado em laboratório, com perda e retomada;2026-12-28;evidencias/video.txt;não é câmera
+Fonte sintética;FFmpeg smptehdbars 640×360;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;4;bancada local;aprovado em laboratório;2026-12-28;evidencias/video.txt;não é câmera
+Fonte sintética;9 fontes FFmpeg 320×180 a 640×360;não se aplica;mosaico;RTSP/TCP H.264 para HLS;9;Windows nativo;aprovado em laboratório, 2 repetições;2026-12-28;evidencias/video.txt;no Linux emulado não abriu em 120 s
+Fonte sintética;16 fontes FFmpeg 320×180 a 640×360;não se aplica;mosaico;RTSP/TCP H.264 para HLS;16;Windows nativo;aprovado em laboratório, 3 repetições;2026-12-28;evidencias/video.txt;medir no computador da portaria antes de liberar
+Fonte sintética;32 fontes;não se aplica;mosaico;RTSP/TCP H.264 para HLS;32;não executado;não medido;;;opção bloqueada
+Fonte sintética;arquivos MP4 gerados;não se aplica;gravação;arquivo local no gateway;1;teste do agente Go;aprovado em laboratório;2026-12-28;evidencias/gateway-go.txt;não lê o disco do DVR
+Fonte sintética;motor simulado;não se aplica;movimento;ticket próprio e parada automática;1;teste do agente Go e tela;aprovado em laboratório;2026-12-28;evidencias/gateway-go.txt;sem motor físico
+Simulador;controladora simulada;não se aplica;comando e sensor;contrato assinado;1;banco e agente;aprovado em laboratório;2026-12-28;evidencias/banco.txt;nenhum relé ou fechadura
+Simulador;leitor simulado;não se aplica;TAG, cartão e QR;evento local assinado;1;banco;aprovado em laboratório;2026-12-28;evidencias/banco.txt;nenhum leitor físico
+Simulador;central telefônica simulada;não se aplica;ramal;ARI HTTP;1;teste do agente Go;aprovado em laboratório;2026-12-28;evidencias/gateway-go.txt;nenhuma central real
+Navegador;Chromium no Windows;versão do Playwright;interfonia;WebRTC;1;microfone virtual;aprovado em laboratório;2026-12-28;evidencias/interfonia.txt;sem rede móvel nem TURN
+Leitor de placas;entrada por arquivo do gateway;não se aplica;placa;evento JSON;1;banco;aprovado em laboratório;2026-12-28;evidencias/banco.txt;reconhecimento de imagem não embutido
+DVR/NVR;Intelbras, qualquer modelo;não informado;vídeo ao vivo;RTSP cam/realmonitor;não avaliado;só montagem da rota;não avaliado;;;depende de modelo e firmware
+DVR/NVR;Intelbras, qualquer modelo;não informado;gravação;interface oficial ou Profile G;não avaliado;não executado;não avaliado;;;adaptador do fabricante não implementado
+Câmera IP;ONVIF Media1 e Media2;não informado;vídeo ao vivo;ONVIF e RTSP;não avaliado;respostas simuladas;não avaliado;;;WS-Discovery não testado em rede real
+Câmera IP;ONVIF PTZ;não informado;movimento;ONVIF PTZ;não avaliado;respostas simuladas;não avaliado;;;limites mecânicos não medidos
+Câmera IP;H.265;não informado;vídeo ao vivo;HLS;não avaliado;não executado;não suportado nesta versão;;;não há transcodificação
+Analógica;HDCVI, TVI, AHD, CVBS;não informado;vídeo ao vivo;via DVR ou encoder;não avaliado;não executado;não avaliado;;;exige gravador compatível
+Câmera Wi-Fi;aplicativo exclusivo ou P2P;não informado;vídeo ao vivo;proprietário;não avaliado;não executado;incompatível até haver interface oficial;;;sem engenharia reversa
+Controladora;Linear HCS e outras;não informado;leitor, cancela e eclusa;não informado;não avaliado;não executado;não avaliado;;;depende de documentação do fabricante
+Interfone;central SIP com ARI (Asterisk);não informado;ramal;ARI HTTP;não avaliado;não executado;não avaliado;;;contrato pronto, central real pendente
+Celular;Android com aplicativo instalado;não informado;toque em segundo plano;Web Push;não avaliado;não executado;não avaliado;;;confirmar em aparelho físico
+Celular;iPhone com aplicativo instalado;não informado;toque em segundo plano;Web Push;não avaliado;não executado;não avaliado;;;fora do aplicativo instalado não há aviso
+Sensor;sensor de vaga;não informado;ocupação observada;evento vaga pelo gateway;não avaliado;eventos simulados;não avaliado;;;nenhum sensor físico
+Totem;tela pareada no navegador;não informado;chamar uma pessoa;API do dispositivo;não avaliado;navegador de bancada;aprovado em laboratório;2026-12-28;evidencias/inclusao.txt;não testado em aparelho de quiosque
+Armário;armário inteligente;não informado;abertura e fechamento;evento locker.signal;não avaliado;retornos simulados;não avaliado;;;nenhum armário físico
+Impressora;térmica ou comum;não informado;etiqueta interna;impressão do navegador 60 × 40 mm;não avaliado;layout conferido;não avaliado;;;conferir corte e escala

@@ -1,0 +1,11 @@
+# Teclado, 200%, comprovante no papel, totem e rede lenta
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+✔ PP-07 · balcão só com teclado a 200%: conferência equivalente, retirada e o mesmo comprovante sem celular (12823.8719ms)
+✔ PP-07 PP-12 · visita atendida pelo interfone por quem não usa celular, com identidade e motivo registrados (2971.7823ms)
+✔ PP-27 PP-07 · visitante sozinho, sem celular, chama uma pessoa pelo totem; a resposta aparece e nada é liberado (8425.8312ms)
+✔ PP-05 PP-46 · rede lenta e queda no meio: a tela avisa, não mostra dado velho como atual e se recupera (3951.9691ms)
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+ℹ skipped 0

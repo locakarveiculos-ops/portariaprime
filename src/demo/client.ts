@@ -219,7 +219,7 @@ export function createDemoClient() {
       await Promise.resolve();
       const h = HANDLERS[fn];
       if (!h) return { data: null, error: DENY };
-      try { return { data: h(args), error: null }; } catch (e: any) { return { data: null, error: err(e?.message || DENY.message) }; }
+      try { return { data: await h(args), error: null }; } catch (e: any) { return { data: null, error: err(e?.message || DENY.message) }; }
     },
     channel,
     async removeChannel(ch: Channel) { chans.delete(ch); return ch.unsubscribe(); },

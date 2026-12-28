@@ -10,6 +10,7 @@ import { TourProvider } from './components/TourGuide';
 import { isKioskApp, kioskLogin } from './lib/kiosk-shift';
 import { DEMO, profile, profilePath } from './demo/mode';
 import { DemoBar } from './demo/DemoBar';
+import { useOfflineDesk } from './ops/offline';
 
 // Telas de login/app carregam sob demanda: a landing pública não paga por elas.
 const auth = () => import('./pages/auth/AuthPages');
@@ -39,6 +40,9 @@ const Entregadores = lazy(() => import('./pages/tenant/EntregadoresPage').then(m
 const Conversas = lazy(() => import('./pages/tenant/ConversasPage').then(m => ({ default: m.ConversasPage })));
 const Comunicados = lazy(() => import('./pages/tenant/ComunicadosPage').then(m => ({ default: m.ComunicadosPage })));
 const Visitantes = lazy(() => import('./pages/tenant/VisitantesPage').then(m => ({ default: m.VisitantesPage })));
+const Operations = lazy(() => import('./pages/tenant/operations/Operations'));
+const Ops = lazy(() => import('./ops'));
+const OfflineDesk = lazy(() => import('./ops/OfflineDesk'));
 const Central = lazy(() => import('./pages/tenant/CentralPage').then(m => ({ default: m.CentralPage })));
 const Pessoas = lazy(() => import('./pages/tenant/PessoasPage').then(m => ({ default: m.PessoasPage })));
 const Config = lazy(() => import('./pages/tenant/ConfigPage').then(m => ({ default: m.ConfigPage })));
@@ -68,7 +72,7 @@ const ResidentQr = lazy(() => residentBotPages().then(m => ({ default: m.Residen
 const ResidentTerm = lazy(() => residentBotPages().then(m => ({ default: m.ResidentTermPage })));
 const ResidentPassword = lazy(() => residentBotPages().then(m => ({ default: m.ResidentPasswordPage })));
 
-const RESIDENT_AREAS = new Set(['inicio', 'historico', 'notificacoes', 'conta', 'encomenda', 'comprovante', 'morador', 'avisos', 'visitantes']);
+const RESIDENT_AREAS = new Set(['inicio', 'historico', 'notificacoes', 'conta', 'encomenda', 'comprovante', 'morador', 'avisos', 'visitantes', 'interfonia', 'areas']);
 
 function Redirect({ to }: { to: string }) {
   useEffect(() => { navigate(to, true); }, [to]);
@@ -90,6 +94,8 @@ function Routes() {
   const { ctx, session, loading, error, refresh, signOut } = useSession();
   const route = matchTenant(path);
   const kiosk = isKioskApp();
+  // Só para quem já abriu a contingência neste aparelho: sem rede e sem sessão carregada, mostra a mesa local.
+  const desk = useOfflineDesk(!DEMO && !ctx && !loading);
   if (DEMO && path === '/demonstracao') return <Redirect to={profilePath(profile())} />;
   if (DEMO && path === '/entrar') return <Redirect to="/demonstracao" />;
   if (path === '/contrato') return <Contrato />;
@@ -116,6 +122,7 @@ function Routes() {
   // Landing pública: não espera a sessão; com sessão mostra "Acessar meu condomínio".
   if (path === '/') return <Landing />;
   if (loading) return path === '/admin' ? <AdminSplash /> : <Spinner />;
+  if (desk && !ctx && (!navigator.onLine || (session && error)) && (route || path === '/app' || path === '/entrar')) return <OfflineDesk desk={desk} />;
   if (path === '/entrar') return <LoginPage />;
   if (path === '/cadastro') return <SignupPage />;
   if (path === '/recuperar-senha') return <RecoverPage />;
@@ -163,7 +170,7 @@ function Routes() {
       if (old[route.area]) return <Redirect to={`/c/${route.slug}/${old[route.area]}`} />;
       const pages: Record<string, React.ReactNode> = {
         inicio: <RInicio />, historico: <RHistorico />, notificacoes: <RNotificacoes />, conta: <RConta />,
-        encomenda: <REncomenda />, comprovante: <RComprovante />, ajuda: <Ajuda />, visitantes: <Visitantes />,
+        encomenda: <REncomenda />, comprovante: <RComprovante />, ajuda: <Ajuda />, visitantes: <Visitantes />, interfonia: <Operations area="interfonia" />, areas: <Ops />,
       };
       const rpage = pages[route.area] || <Alert tone="warning">Esta área não faz parte do app do morador. <a className="underline" href={`/c/${route.slug}/inicio`} onClick={onLink}>Ir para o início</a></Alert>;
       return <TenantProvider key={link.tenant_id} link={link}><TourProvider><Suspense fallback={<Spinner />}><ResidentShell area={route.area}><Suspense fallback={<Spinner />}>{rpage}</Suspense></ResidentShell></Suspense></TourProvider></TenantProvider>;
@@ -184,6 +191,9 @@ function Routes() {
     // Módulos novos: a tela confere o contrato e o banco confere de novo em cada operação.
     if (route.area === 'visitantes' && staff) page = <Visitantes />;
     if (route.area === 'central' && staff) page = <Central />;
+    if (route.area === 'areas' && staff) page = <Ops />;
+    if (staff && ['cameras','controle-acesso','interfonia','central-remota','inteligencia'].includes(route.area))
+      page = <Operations area={route.area} />;
     if (route.area === 'pessoas' && admin) page = <Pessoas tab={query('aba')} />;
     // Cada módulo valida a própria permissão (settings/team/billing).
     if (route.area === 'configuracoes' && (perm('settings') || perm('team') || perm('billing'))) page = <Config section={query('m')} />;

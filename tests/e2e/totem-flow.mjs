@@ -59,6 +59,8 @@ try {
     p_request_id: crypto.randomUUID(), p_name: 'E2E Totem', p_slug: slug, p_document: String(Date.now()).padStart(14, '1').slice(-14),
     p_timezone: 'America/Sao_Paulo', p_plan_code: 'prime', p_cycle: 'monthly', p_contact_phone: null,
   });
+  // A espera de 60 min do morador tem teste próprio (package-release-hold); aqui o aviso sai na hora.
+  { const { error } = await svc.from('tenant_settings').update({ resident_release_minutes: 0 }).eq('tenant_id', T); if (error) throw error; }
   const ins = async (table, row) => { const { data, error } = await sindico.client.from(table).insert(row).select('id').single(); if (error) throw error; return data.id; };
   const u12b = await ins('units', { tenant_id: T, block: 'A', label: '12B' });
   const u34 = await ins('units', { tenant_id: T, block: 'B', label: '34' });

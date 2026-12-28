@@ -1,0 +1,14 @@
+{
+  "PP-19": {
+    "resultado": "Quatro vídeos avançaram por 63 s e por 8,6 min, com renovação por canal, perda e volta de um canal e rede lenta. Abertura em 2,7 a 3,3 s na máquina da bancada."
+  },
+  "PP-22": {
+    "resultado": "Um operador move por vez, comando vencido é descartado e o motor simulado para sozinho. Nove canais abriram em 3,3 a 3,4 s e dezesseis em 3,7 s, todos avançando após 63 s."
+  },
+  "PP-44": {
+    "resultado": "Destino com 317 tabelas, 28.697 linhas, 65 arquivos e 4.102 permissões iguais; login, comprovante e isolamento conferidos; RTO 78 s e RPO 57 s."
+  },
+  "PP-49": {
+    "resultado": "Painel p95 93 ms, busca 74,8 ms e visitas 181,1 ms com quatro portarias, 0 falhas; indicadores iguais ao recálculo de 1367 registros."
+  }
+}

@@ -5,6 +5,7 @@ import { planLabel } from '../../lib/tiers';
 import { Alert, Badge, Button, Modal, Spinner } from '../../components/ui';
 import { PlatformContext, Row, rowActions } from './platform-model';
 import { TenantModules } from './TenantModules';
+import { TenantOps51 } from '../../ops/platform';
 import { TenantMetaChannel } from './TenantMetaChannel';
 import { ComodatoList } from './ComodatoPanel';
 
@@ -48,6 +49,7 @@ export default function TenantDetailModal({ tenantId, context, onClose, onAction
           {data.courtesies?.length ? <ul className="divide-y divide-line text-sm">{data.courtesies.map(item => <li key={item.id} className="py-2 flex flex-wrap justify-between items-center gap-2"><div><p>{dateTime(item.starts_at)} até {dateTime(item.ends_at)}</p>{item.revoked_at ? <Badge tone="neutral">Revogada em {dateTime(item.revoked_at)}</Badge> : <Badge tone="success">Vigente</Badge>}</div>{!item.revoked_at && context.capabilities.includes('courtesy_revoke') && <Button variant="ghost" onClick={() => onAction('courtesy_revoke', { id: item.id, name: `Cortesia do condomínio ${data.tenant.name}` })}>Revogar</Button>}</li>)}</ul> : <p className="text-xs text-muted">Nenhuma cortesia registrada para este condomínio.</p>}
         </div>
         <TenantModules tenantId={data.tenant.id} canManage={context.capabilities.includes('modules_manage')} />
+        <TenantOps51 tenantId={data.tenant.id} capabilities={context.capabilities} />
         <TenantMetaChannel tenantId={data.tenant.id} canManage={context.capabilities.includes('modules_manage')} />
         {context.capabilities.includes('comodato') && <div className="rounded-xl border border-line p-3 space-y-2"><h3 className="font-semibold text-sm">📱 Aparelhos em comodato</h3><ComodatoList context={context} tenantId={data.tenant.id} tenantName={data.tenant.name} /></div>}
         <div className="flex flex-wrap gap-2 border-t border-line pt-3">

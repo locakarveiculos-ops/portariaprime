@@ -1,0 +1,270 @@
+# Todos os formulários das áreas enviados pela tela contra o Supabase local
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+ok     morador/autorizar-visitas: Aprovar
+ok     morador/autorizar-visitas: Autorizar prestador
+ok     morador/autorizar-visitas: Revogar
+ok     morador/meus-pedidos: Novo pedido
+ok     morador/meus-pedidos: Complementar
+ok     morador/contestacoes: Contestar encomenda
+ok     morador/agenda: Reservar
+ok     morador/agenda: Convidar
+regra  morador/agenda: Enviar documentos → Anexe o documento ou registre a conferência.
+ok     morador/agenda: Cancelar
+ok     morador/garagem: Ceder vaga
+ok     morador/garagem: Marcar extraviada
+regra  morador/temporada: Registrar estadia → A unidade já tem estadia neste período.
+ok     morador/temporada: Gerar convites
+ok     morador/temporada: Alterar datas
+ok     morador/temporada: Remover hóspede
+ok     morador/temporada: Encerrar
+ok     morador/ocupantes: Delegar
+ok     morador/ocupantes: Revogar
+ok     morador/documentos: Marcar como lido
+ok     morador/financeiro: Contestar
+ok     morador/financeiro: Contestar
+ok     morador/assembleias: Votar
+ok     morador/convivencia: Anunciar
+ok     morador/convivencia: Encerrar
+ok     morador/convivencia: Fazer relato
+ok     morador/convivencia: Cadastrar
+ok     morador/convivencia: Remover
+ok     morador/privacidade: Fazer pedido
+ok     porteiro/entradas: Pedir aprovação
+regra  porteiro/entradas: Ler convite → Convite não reconhecido neste condomínio.
+ok     porteiro/entradas: Resposta por interfone
+ok     porteiro/entradas: Registrar entrada
+ok     porteiro/entradas: Cancelar pedido
+ok     porteiro/entradas: Registrar saída
+ok     porteiro/entradas: Autorizar prestador
+ok     porteiro/entradas: Revogar
+ok     porteiro/plantao: Nova tarefa
+ok     porteiro/plantao: Definir responsável
+ok     porteiro/plantao: Concluir tarefa
+ok     porteiro/ocorrencias: Nova ocorrência
+ok     porteiro/ocorrencias: Responder morador
+ok     porteiro/ocorrencias: Nota interna
+ok     porteiro/ocorrencias: Transferir
+ok     porteiro/ocorrencias: Assumir
+ok     porteiro/ocorrencias: Encerrar
+ok     porteiro/ocorrencias: Reabrir
+ok     porteiro/contestacoes: Responder
+ok     porteiro/balcao: Registrar conferência
+ok     porteiro/inventario: Iniciar contagem
+ok     porteiro/inventario: Ler volume
+ok     porteiro/inventario: Encerrar contagem
+ok     porteiro/inventario: Guardar em armário
+ok     porteiro/inventario: Reimprimir etiqueta
+ok     porteiro/inventario: Simular abertura
+ok     porteiro/inventario: Simular fechamento
+regra  porteiro/chaves: Cadastrar item → Código: informe de 1 a 30 caracteres.
+ok     porteiro/chaves: Receber de volta
+ok     porteiro/chaves: Entregar ao dono
+ok     porteiro/chaves: Emprestar
+ok     porteiro/chaves: Registrar perda
+ok     porteiro/chaves: Dar baixa
+ok     porteiro/rondas: Acionar equipe
+regra  porteiro/rondas: Verificar ponto → Este QR não pertence a esta ronda.
+ok     porteiro/rondas: Concluir ronda
+ok     porteiro/sem-porteiro: Novo chamado
+ok     porteiro/sem-porteiro: Registrar atendimento
+ok     porteiro/sem-porteiro: Não respondeu, próxima etapa
+ok     porteiro/agenda: Reservar
+ok     porteiro/agenda: Enviar documentos
+regra  porteiro/agenda: Mudar local ou horário → Doca 1: Horário já reservado.
+ok     porteiro/agenda: Encerrar
+ok     porteiro/agenda: Convidar
+ok     porteiro/agenda: Cancelar
+ok     porteiro/agenda: Vistoria
+regra  porteiro/garagem: Ocupar → Este veículo já consta em outra vaga. Registre a saída antes.
+ok     porteiro/garagem: Liberar
+ok     porteiro/garagem: Conferir placa
+ok     porteiro/garagem: Registrar conferência
+ok     porteiro/empresas: Agendar visitante
+ok     porteiro/empresas: Cancelar
+ok     porteiro/empresas: Emitir crachá
+ok     porteiro/empresas: Devolvido
+ok     porteiro/empresas: Perdido
+regra  porteiro/central-atendimento: Transferir → Escolha outro operador autorizado neste condomínio.
+ok     porteiro/documentos: Marcar como lido
+ok     porteiro/manutencao: Nova ordem
+ok     porteiro/manutencao: Incluir cotação
+ok     porteiro/manutencao: Agendar prestador
+ok     porteiro/manutencao: Concluir
+ok     porteiro/manutencao: Cancelar
+ok     porteiro/convivencia: Anunciar
+ok     porteiro/convivencia: Encerrar
+ok     porteiro/convivencia: Fazer relato
+ok     porteiro/alertas: Abrir ocorrência
+ok     porteiro/alertas: Assumir
+ok     porteiro/alertas: Encerrar
+ok     porteiro/contingencia: Conferir
+regra  porteiro/contingencia: Registrar queda → A queda não pode começar no futuro.
+ok     porteiro/contingencia: Registrar ensaio
+ok     porteiro/privacidade: Fazer pedido
+ok     admin/entradas: Pedir aprovação
+regra  admin/entradas: Ler convite → Convite não reconhecido neste condomínio.
+ok     admin/entradas: Resposta por interfone
+regra  admin/entradas: Registrar entrada → Esta pessoa já está no condomínio (entrada às 28/12 10:26, unidade Bloco A · 101). Registre a saída antes de uma nova entrada.
+ok     admin/entradas: Cancelar pedido
+ok     admin/entradas: Registrar saída
+ok     admin/entradas: Autorizar prestador
+ok     admin/entradas: Revogar
+ok     admin/entradas: Incluir feriado
+ok     admin/entradas: Remover
+ok     admin/plantao: Nova tarefa
+ok     admin/plantao: Definir responsável
+ok     admin/plantao: Concluir tarefa
+ok     admin/ocorrencias: Nova ocorrência
+ok     admin/ocorrencias: Assumir
+ok     admin/ocorrencias: Responder morador
+ok     admin/ocorrencias: Nota interna
+ok     admin/ocorrencias: Transferir
+ok     admin/ocorrencias: Encerrar
+ok     admin/ocorrencias: Reabrir
+ok     admin/contestacoes: Responder
+ok     admin/balcao: Registrar conferência
+ok     admin/inventario: Iniciar contagem
+ok     admin/inventario: Ler volume
+ok     admin/inventario: Encerrar contagem
+ok     admin/inventario: Abrir compartimento
+ok     admin/inventario: Reimprimir etiqueta
+ok     admin/inventario: Guardar em armário
+ok     admin/inventario: Cadastrar armário
+ok     admin/inventario: Simular abertura
+ok     admin/inventario: Simular fechamento
+regra  admin/chaves: Cadastrar item → Código: informe de 1 a 30 caracteres.
+ok     admin/chaves: Emprestar
+ok     admin/chaves: Receber de volta
+ok     admin/chaves: Dar baixa
+ok     admin/rondas: Acionar equipe
+ok     admin/rondas: Nova rota
+ok     admin/rondas: Arquivar
+ok     admin/rondas: Iniciar ronda
+regra  admin/rondas: Verificar ponto → Este QR não pertence a esta ronda.
+ok     admin/rondas: Concluir ronda
+ok     admin/rondas: Novo procedimento
+ok     admin/rondas: Editar
+ok     admin/rondas: Arquivar
+ok     admin/sem-porteiro: Editar plano
+ok     admin/sem-porteiro: Novo chamado
+ok     admin/sem-porteiro: Registrar atendimento
+ok     admin/sem-porteiro: Não respondeu, próxima etapa
+regra  admin/agenda: Reservar → Doca 1: Horário já reservado.
+ok     admin/agenda: Convidar
+ok     admin/agenda: Enviar documentos
+ok     admin/agenda: Mudar local ou horário
+ok     admin/agenda: Encerrar
+ok     admin/agenda: Vistoria
+ok     admin/agenda: Tratar taxa
+ok     admin/agenda: Cancelar
+ok     admin/agenda: Remover bloqueio
+ok     admin/agenda: Novo recurso
+ok     admin/agenda: Editar
+ok     admin/agenda: Bloquear período
+regra  admin/garagem: Nova vaga → Vaga: informe de 1 a 20 caracteres.
+ok     admin/garagem: Ocupar
+ok     admin/garagem: Liberar
+regra  admin/garagem: Definir uso → A vaga já está atribuída neste período.
+ok     admin/garagem: Cadastrar credencial
+ok     admin/garagem: Marcar extraviada
+ok     admin/garagem: Revogar
+ok     admin/garagem: Conferir placa
+ok     admin/garagem: Registrar conferência
+ok     admin/empresas: Agendar visitante
+ok     admin/empresas: Cancelar
+ok     admin/empresas: Emitir crachá
+ok     admin/empresas: Devolvido
+ok     admin/empresas: Nova empresa
+ok     admin/empresas: Vincular sala
+regra  admin/empresas: Incluir pessoa → Já existe um registro igual ou em conflito.
+ok     admin/empresas: Confirmar vínculo
+ok     admin/empresas: Encerrar vínculo
+ok     admin/empresas: Encerrar ocupação
+ok     admin/temporada: Editar regras
+ok     admin/temporada: Registrar estadia
+ok     admin/temporada: Gerar convites
+ok     admin/temporada: Alterar datas
+ok     admin/temporada: Encerrar
+ok     admin/ocupantes: Definir papel
+ok     admin/ocupantes: Encerrar vínculo
+ok     admin/mapa: Novo ponto
+ok     admin/mapa: Editar ponto
+ok     admin/mapa: Alterar
+ok     admin/interfone-contingencia: Editar alternativas
+ok     admin/interfone-contingencia: Editar alternativas
+ok     admin/interfone-contingencia: Cadastrar ramal
+ok     admin/central-atendimento: Prazos e supervisor
+regra  admin/central-atendimento: Transferir → Escolha outro operador autorizado neste condomínio.
+ok     admin/central-atendimento: Devolver à fila
+ok     admin/documentos: Publicar documento
+ok     admin/documentos: Aceitar
+ok     admin/documentos: Nova versão
+ok     admin/documentos: Não aceitar
+ok     admin/documentos: Arquivar
+ok     admin/manutencao: Nova ordem
+ok     admin/manutencao: Incluir cotação
+ok     admin/manutencao: Aprovar cotação
+ok     admin/manutencao: Agendar prestador
+ok     admin/manutencao: Concluir
+ok     admin/manutencao: Novo equipamento
+ok     admin/manutencao: Novo fornecedor
+ok     admin/manutencao: Alçada
+ok     admin/manutencao: Novo plano
+ok     admin/manutencao: Parar
+ok     admin/financeiro: Nova fonte
+ok     admin/financeiro: Importar cobranças
+ok     admin/financeiro: Responder
+ok     admin/financeiro: Importar demonstrativo
+ok     admin/financeiro: Orçamento
+ok     admin/financeiro: Conselho
+ok     admin/assembleias: Nova votação
+ok     admin/assembleias: Validar regras
+ok     admin/assembleias: Convocar
+ok     admin/assembleias: Cancelar
+ok     admin/convivencia: Anunciar
+ok     admin/convivencia: Avaliar
+ok     admin/convivencia: Encerrar
+ok     admin/convivencia: Fazer relato
+ok     admin/convivencia: Assumir análise
+ok     admin/convivencia: Responder
+ok     admin/convivencia: Propor advertência
+ok     admin/convivencia: Propor comunicado
+ok     admin/convivencia: Cadastrar
+ok     admin/convivencia: Remover
+ok     admin/alertas: Abrir ocorrência
+ok     admin/alertas: Assumir
+ok     admin/alertas: Encerrar
+ok     admin/alertas: Adicionar ao plantão
+ok     admin/alertas: Remover
+ok     admin/contingencia: Conferir
+regra  admin/contingencia: Registrar queda → A queda não pode começar no futuro.
+ok     admin/contingencia: Registrar ensaio
+ok     admin/privacidade: Fazer pedido
+ok     admin/privacidade: Responder
+ok     admin/privacidade: Definir prazo
+ok     admin/privacidade: Reter por exceção
+ok     admin/privacidade: Encerrar retenção
+ok     admin/integracoes: Nova integração
+ok     admin/integracoes: Pausar
+ok     admin/integracoes: Retomar
+ok     admin/integracoes: Trocar chave
+ok     admin/biometria: Finalidade e salvaguardas
+ok     admin/biometria: Autorizar programa
+ok     admin/implantacao: Trocar perfil
+ok     admin/implantacao: Editar lista
+ok     admin/implantacao: Registrar
+regra  admin/implantacao: Assinar aceite interno → Conclua a jornada de teste: Atender uma pessoa sem celular; Abrir, responder e encerrar uma ocorrência; Simular falta de internet e conciliar; Passar o plantão
+ok     admin/implantacao: Voltar a esta versão
+ok     admin/setores: Novo setor
+ok     admin/setores: Editar
+ok     admin/setores: Ligar unidades
+ok     admin/setores: Ligar posto
+ok     admin/setores: Desligar posto
+ok     admin/setores: Remover
+ok     admin/setores: Novo posto
+ok     admin/setores: Editar
+ok     admin/setores: Remover
+ok     admin/setores: Nova exceção
+ok     admin/setores: Remover
+ok 246, recusa por regra 20, suspeitos 0, erros 0

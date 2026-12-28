@@ -1,0 +1,18 @@
+# Disputa entre conexões reais · Supabase local (Auth, PostgREST, Storage, PostgreSQL 17)
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+✔ PP-08 · retirada disputada em dois postos: uma entrega, um comprovante, saldo certo (9117.0036ms)
+✔ PP-12 · convite de uso único lido por duas guaritas ao mesmo tempo: só uma entrada (299.7291ms)
+✔ PP-37 · duas unidades no mesmo horário: uma reserva confirmada (159.4794ms)
+✔ PP-28 · dois postos ocupam a mesma vaga: só um registro (202.8149ms)
+✔ PP-16 · dois porteiros emprestam a mesma chave: um empréstimo (66.3342ms)
+✔ PP-26 · dois operadores assumem o mesmo chamado: um vence (198.5178ms)
+✔ PP-41 · voto simultâneo da mesma unidade: conta uma vez (123.9576ms)
+✔ PP-39 PP-48 · retorno do provedor repetido em paralelo: uma baixa, um evento (261.8324ms)
+✔ PP-43 · mesma anotação enviada quatro vezes em paralelo, com reinício no meio: entra uma vez (31.7789ms)
+✔ PP-05 PP-15 · a mesma requisição reenviada em paralelo grava uma ocorrência só (37.8157ms)
+✔ PP-10 · dois trabalhadores ao mesmo tempo não pegam o mesmo aviso (149.7437ms)
+ℹ tests 11
+ℹ pass 11
+ℹ fail 0
+ℹ skipped 0

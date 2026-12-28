@@ -1,0 +1,31 @@
+{
+  "cloud": "https://portariaprime.com.br",
+  "state_dir": "/var/lib/pp-gateway",
+  "heartbeat_seconds": 30,
+  "clock_skew_seconds": 5,
+  "command_public_key": "",
+  "discovery": { "allowed_cidrs": ["192.168.10.0/24"] },
+  "devices": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "name": "Portão social (simulado)",
+      "device_type": "access_point",
+      "driver": "simulator",
+      "capabilities": ["pulse_open", "read_state"],
+      "has_physical_sensor": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c1",
+      "name": "Câmera da entrada",
+      "device_type": "camera",
+      "driver": "rtsp",
+      "capabilities": ["stream"],
+      "address": "192.168.10.20:554",
+      "vendor": "Preencher",
+      "model": "Preencher",
+      "firmware": "Preencher",
+      "username": "",
+      "password": ""
+    }
+  ]
+}

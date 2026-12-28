@@ -1,0 +1,96 @@
+{
+  "cloud": "https://app-homologacao.invalid",
+  "state_dir": "/var/lib/pp-gateway",
+  "heartbeat_seconds": 30,
+  "clock_skew_seconds": 5,
+  "command_public_key": "",
+  "discovery": {
+    "allowed_cidrs": [
+      "192.168.10.20/32",
+      "192.168.10.21/32",
+      "192.168.10.22/32"
+    ]
+  },
+  "devices": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000c1",
+      "name": "DVR 01 · Canal 1 · Entrada",
+      "device_type": "nvr",
+      "driver": "rtsp",
+      "capabilities": [
+        "stream"
+      ],
+      "address": "192.168.10.20:554",
+      "vendor": "Intelbras",
+      "model": "Preencher",
+      "firmware": "Preencher",
+      "username": "",
+      "password": "",
+      "video": {
+        "mode": "intelbras",
+        "channel": 1,
+        "subtype": 1
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c2",
+      "name": "DVR 01 · Canal 2 · Garagem",
+      "device_type": "nvr",
+      "driver": "rtsp",
+      "capabilities": [
+        "stream"
+      ],
+      "address": "192.168.10.20:554",
+      "vendor": "Intelbras",
+      "model": "Preencher",
+      "firmware": "Preencher",
+      "username": "",
+      "password": "",
+      "video": {
+        "mode": "intelbras",
+        "channel": 2,
+        "subtype": 1
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c3",
+      "name": "NVR 02 · Canal 3 · Jardim",
+      "device_type": "nvr",
+      "driver": "rtsp",
+      "capabilities": [
+        "stream"
+      ],
+      "address": "192.168.10.21:554",
+      "vendor": "Preencher",
+      "model": "Preencher",
+      "firmware": "Preencher",
+      "username": "",
+      "password": "",
+      "video": {
+        "mode": "rtsp",
+        "path": "/substream/canal3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c4",
+      "name": "IP · Recepção",
+      "device_type": "camera",
+      "driver": "onvif",
+      "capabilities": [
+        "stream"
+      ],
+      "address": "192.168.10.22:554",
+      "vendor": "Preencher",
+      "model": "Preencher",
+      "firmware": "Preencher",
+      "username": "",
+      "password": "",
+      "video": {
+        "mode": "onvif",
+        "service": "https://192.168.10.22/onvif/device_service",
+        "profile": "SUBSTITUIR_APOS_INSPECT",
+        "allow_ptz": false
+      }
+    }
+  ]
+}

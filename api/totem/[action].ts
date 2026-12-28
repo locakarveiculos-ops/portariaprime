@@ -6,8 +6,11 @@
  *   POST /api/totem/context      header X-Device-Secret  -> unidades (bloco/unidade apenas)
  *   POST /api/totem/receive      header X-Device-Secret  -> recebimento direto + local + avisos
  *   POST /api/totem/preregister  header X-Device-Secret  -> legado, somente clientes antigos
+ *   POST /api/totem/help         header X-Device-Secret  -> chama uma pessoa (Entrada sem porteiro)
  *   POST /api/totem/kiosk-*      agente Android gerenciado (ver _kiosk.ts)
  *   POST /api/totem/gateway-*    gateway local do condomínio (ver _gateway.ts)
+ *   POST /api/totem/events-*     consumidores de eventos com credencial própria (ver _events.ts)
+ *   POST /api/totem/integration  evento de fornecedor com chave própria (ver _integration.ts)
  *
  * O dispositivo guarda só a própria credencial (hash no banco, revogável pelo síndico).
  * Nenhum token de usuário, lista de moradores, telefone ou histórico é exposto.
@@ -19,6 +22,9 @@ import { env } from '../_lib/env.js';
 import { normalizeLabel, readLabel } from '../ocr/analyze-label.js';
 import { kiosk } from './_kiosk.js';
 import { gateway } from './_gateway.js';
+import { primeMedia, publicKeys } from './_media.js';
+import { events } from './_events.js';
+import { integration } from './_integration.js';
 
 const attempts = new Map<string, { n: number; at: number }>();
 function limit(key: string, max: number) {
@@ -39,6 +45,12 @@ export const POST = handler(async (request) => {
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   if (action?.startsWith('kiosk-')) return kiosk(action, request, ip);
   if (action?.startsWith('gateway-')) return gateway(action, request, limit, ip);
+  if (action?.startsWith('events-')) return events(action, request, limit);
+  if (action === 'integration') return integration(request, limit);
+  if (action==='media-ticket'||action==='intercom-ice'||action==='intercom-ring'||action==='archive-ticket'||action==='ptz-ticket') {
+    limit('media:'+ip,120);
+    return primeMedia(action,request);
+  }
   const svc = serviceClient();
 
   if (action === 'pair') {
@@ -52,9 +64,12 @@ export const POST = handler(async (request) => {
   }
 
   if (action === 'context') {
-    const { data, error } = await svc.rpc('device_context', { p_secret_hash: await secretHash(request) });
+    const hash = await secretHash(request);
+    const { data, error } = await svc.rpc('device_context', { p_secret_hash: hash });
     if (error) rpcError(error);
-    return json({ deviceName: data.device_name, units: data.units,
+    // Entrada sem porteiro vai junto: totem sem o recurso não faz chamada extra, e falha aqui não atrapalha o recebimento.
+    const help = await svc.rpc('unattended_device', { p_secret_hash: hash, p_action: 'plan', p_data: {} }).then((r) => r.data, () => null);
+    return json({ deviceName: data.device_name, units: data.units, ...(help?.enabled ? { help } : {}),
       labels: { group: data.group_label || 'Bloco', number: data.number_label || 'Apartamento' } });
   }
 
@@ -79,6 +94,19 @@ export const POST = handler(async (request) => {
       unit: label.unit, confidence: label.confidence });
   }
 
+  // Visitante sozinho no guichê: chama uma pessoa. Nenhuma resposta libera passagem.
+  if (action === 'help') {
+    const hash = await secretHash(request);
+    limit(`help:${hash}`, 30);
+    const b = await readJson(request, 1024);
+    const step = ['plan', 'start', 'status'].includes(b.step) ? b.step : 'plan';
+    const { data, error } = await svc.rpc('unattended_device', { p_secret_hash: hash, p_action: step, p_data: {
+      visitor: typeof b.visitor === 'string' ? b.visitor.slice(0, 120) : null, unit_id: isUuid(b.unitId) ? b.unitId : null,
+      situation: typeof b.situation === 'string' ? b.situation.slice(0, 20) : null, id: isUuid(b.id) ? b.id : null } });
+    if (error) rpcError(error);
+    return json(data);
+  }
+
   if (action === 'preregister' || action === 'receive') {
     const hash = await secretHash(request);
     limit(`pre:${hash}`, 30);
@@ -98,4 +126,9 @@ export const POST = handler(async (request) => {
   }
 
   throw new HttpError(404, 'Ação desconhecida.');
+});
+
+export const GET = handler(async (request) => {
+  if (!new URL(request.url).pathname.endsWith('/media-jwks')) throw new HttpError(404, 'Rota desconhecida.');
+  return publicKeys();
 });

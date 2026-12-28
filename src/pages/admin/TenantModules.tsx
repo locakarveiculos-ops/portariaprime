@@ -5,6 +5,14 @@ import { Alert, Badge, Button, Field, Input, Spinner } from '../../components/ui
 
 interface Mod { key: string; name: string; phase: string; available: boolean; requires_hardware: boolean; enabled: boolean; explicit: boolean; version: number | null; reason: string | null; updated_at: string | null }
 
+const scope: Record<string,string> = {
+  cctv:'A imagem exige Portaria, gateway, servidor de mídia e câmera homologada.',
+  access_control:'Passagem manual com aprovação. Acionamento apenas no simulador.',
+  intercom:'Voz entre portaria e morador pelo app aberto. Sem ramal SIP.',
+  remote_operations:'Fila por condomínio. O gestor da equipe autoriza os operadores.',
+  analytics_ai:'Indicadores e alertas estatísticos. Sem identificação de pessoas.',
+};
+
 /**
  * Módulos contratados do condomínio (superadmin). Ligar/desligar exige justificativa e fica na trilha imutável.
  * Desligar não apaga dados e não afeta encomendas; módulo sem implementação ("em desenvolvimento") não liga.
@@ -35,6 +43,7 @@ export function TenantModules({ tenantId, canManage }: { tenantId: string; canMa
             <li key={m.key} className="py-2 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-medium">{m.name} <span className="text-xs text-muted font-mono">{m.key}</span></p>
+                {m.available && scope[m.key] && <p className="text-xs text-muted max-w-sm">{scope[m.key]}</p>}
                 <p className="text-xs text-muted">{m.phase}{m.requires_hardware ? ' · depende de hardware' : ''}{m.reason ? ` · ${m.reason}` : ''}{m.updated_at ? ` · ${dateTime(m.updated_at)}` : ''}</p>
               </div>
               <div className="flex items-center gap-2">
@@ -50,6 +59,7 @@ export function TenantModules({ tenantId, canManage }: { tenantId: string; canMa
       {edit && (
         <form onSubmit={save} className="rounded-xl bg-surface-2 p-3 space-y-2">
           <p className="text-sm font-medium">{edit.enabled ? 'Ligar' : 'Desligar'} {edit.name}</p>
+          {edit.enabled && scope[edit.key] && <Alert>{scope[edit.key]} A ativação vale apenas para este condomínio.</Alert>}
           {!edit.enabled && <p className="text-xs text-muted">Os dados do módulo ficam guardados; nada é apagado. Encomendas não são afetadas.</p>}
           <Field label="Justificativa (fica na auditoria)"><Input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} required placeholder="Ex.: contrato piloto assinado em 18/11" /></Field>
           <div className="flex gap-2"><Button type="submit" loading={busy}>Confirmar</Button><Button type="button" variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button></div>

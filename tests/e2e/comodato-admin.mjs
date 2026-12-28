@@ -39,11 +39,12 @@ try {
       if (u.hostname.endsWith('supabase.co')) return json([]);
       return r.abort();
     });
-    await page.goto(`${APP}/admin`);
+    await page.goto(`${APP}/admin`); await page.getByRole('heading').first().waitFor();
+    if (await page.getByRole('button', { name: 'Abrir menu' }).isVisible()) await page.getByRole('button', { name: 'Abrir menu' }).click(); // no celular o menu fica recolhido
     await page.getByRole('button', { name: 'Aparelhos em comodato' }).click();
     await page.getByText('Samsung Galaxy A15 · Residencial Teste').waitFor();
     assert.ok(await page.locator('li').getByText('Entregue e ativo').isVisible());
-    await page.getByRole('button', { name: 'Abrir' }).click();
+    await page.getByRole('button', { name: 'Abrir', exact: true }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByLabel('Situação').selectOption('em_manutencao');
     await dlg.getByLabel('Motivo da alteração (auditoria)').fill('Tela com defeito de fábrica');

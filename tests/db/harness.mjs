@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** skip: deixa de fora as migrations que casam com a expressão (simula ambiente que recebeu outras, mais novas, antes delas). */
 /** before: aplica só as migrations anteriores a esse nome (simula dados criados antes dela; use applyMigration depois). */
-export async function createDb({ seed = false, before = null, legacyPlans = true } = {}) {
+export async function createDb({ seed = false, before = null, skip = null, legacyPlans = true } = {}) {
   const db = new PGlite();
   await db.exec(readFileSync(join(root, 'tests/db/supabase-shim.sql'), 'utf8').replace(/\r\n/g, '\n'));
   const dir = join(root, 'supabase/migrations');
-  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (!before || f < before)).sort()) {
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (!before || f < before) && !skip?.test(f)).sort()) {
     try {
       await db.exec(readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n'));
     } catch (e) {

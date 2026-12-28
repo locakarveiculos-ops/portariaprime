@@ -1,0 +1,30 @@
+# Serviço do agente local Portaria Prime (Linux). Instalação: docs/prime-evolution/14_GATEWAY_LOCAL.md
+[Unit]
+Description=Portaria Prime - gateway local
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pp-gateway
+Group=pp-gateway
+ExecStart=/usr/local/bin/pp-gateway run -config /etc/pp-gateway/config.json
+Restart=on-failure
+RestartSec=10
+# Código 3 = credencial revogada pela administração: não reiniciar em loop.
+RestartPreventExitStatus=3
+StateDirectory=pp-gateway
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/pp-gateway
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
