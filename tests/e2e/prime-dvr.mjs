@@ -4,9 +4,9 @@
 import { strict as assert } from 'node:assert';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
@@ -20,7 +20,8 @@ const children = [],
   seen = new Set(),
   errors = [];
 const mtx = process.env.MEDIAMTX_BIN || 'mediamtx',
-  agent = join(dir, 'pp-gateway');
+  WIN = process.platform === 'win32',
+  agent = join(dir, WIN ? 'pp-gateway.exe' : 'pp-gateway');
 const ip = '127.0.0.1',
   app = 'https://prime.invalid',
   origin = 'https://media.invalid';
@@ -57,7 +58,19 @@ async function until(fn, n = 60) {
   throw Error('Tempo da bancada esgotado');
 }
 try {
-  execFileSync('go', ['build', '-o', agent, '.'], {
+  // O agente é de Linux e recusa arquivo e pasta sem modo 0600/0700, que o Windows não representa. QA_WIN_LAB=1 mede capacidade nativa
+  // com uma cópia temporária que dispensa só essas duas conferências; as permissões continuam provadas no Linux (TestDVRPrivatePaths).
+  const overlay = [];
+  if (WIN) {
+    assert.equal(process.env.QA_WIN_LAB, '1', 'No Windows, só para medir capacidade: use QA_WIN_LAB=1');
+    const real = resolve('gateway/agent/video.go'), copy = join(dir, 'video.go.txt'), checks = [' && f.Mode().Perm()&0077 == 0', ' || parent.Mode().Perm()&0077 != 0'];
+    let text = readFileSync(real, 'utf8');
+    for (const c of checks) { assert.equal(text.split(c).length, 2); text = text.replace(c, ''); }
+    writeFileSync(copy, text);
+    writeFileSync(join(dir, 'overlay.json'), JSON.stringify({ Replace: { [real]: copy } }));
+    overlay.push('-overlay', join(dir, 'overlay.json'));
+  }
+  execFileSync('go', ['build', ...overlay, '-o', agent, '.'], {
     cwd: 'gateway/agent',
     env: { ...process.env, GOPROXY: 'off' },
   });
@@ -149,35 +162,14 @@ try {
     ['ch4', '640x360', 'smptehdbars'],
     ...Array.from({ length: COUNT - 4 }, (_, i) => ['ch' + (i + 5), '320x180', i % 2 ? 'testsrc' : 'testsrc2']),
   ];
-  const publish = (name, size, pattern) =>
-    (publishers[name] = run('ffmpeg', [
-      '-loglevel',
-      'error',
-      '-nostdin',
-      '-re',
-      '-f',
-      'lavfi',
-      '-i',
-      pattern + '=size=' + size + ':rate=12',
-      '-an',
-      '-c:v',
-      'libx264',
-      '-threads',
-      '1',
-      '-pix_fmt',
-      'yuv420p',
-      '-preset',
-      'ultrafast',
-      '-tune',
-      'zerolatency',
-      '-g',
-      '12',
-      '-f',
-      'rtsp',
-      '-rtsp_transport',
-      'tcp',
-      'rtsp://' + ip + ':' + rtsp + '/' + name,
-    ]));
+  // Com 9 ou 16 canais o vídeo é codificado antes e só retransmitido: num DVR real quem codifica é o equipamento, não o computador do gateway.
+  const encode = ['-an', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '12'];
+  const target = (name) => ['-f', 'rtsp', '-rtsp_transport', 'tcp', 'rtsp://' + ip + ':' + rtsp + '/' + name];
+  const publish = (name, size, pattern) => {
+    const live = ['-f', 'lavfi', '-i', pattern + '=size=' + size + ':rate=12'], file = join(dir, name + '.mkv');
+    if (COUNT > 4 && !existsSync(file)) execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-t', '30', ...live, ...encode, file]);
+    publishers[name] = run('ffmpeg', ['-loglevel', 'error', '-nostdin', '-re', ...(COUNT > 4 ? ['-stream_loop', '-1', '-i', file, '-c', 'copy'] : [...live, ...encode]), ...target(name)]);
+  };
   for (const input of inputs) publish(...input);
   publish('ch1hd', '1280x720', 'testsrc2');
   const config = join(dir, 'config.json'),
@@ -220,7 +212,7 @@ try {
   }
   await cli('pair', '-cloud', cloud, '-state', join(dir, 'state'), '-code', g.pair_code);
   await cli('video', '-config', config, '-out', out, '-port', String(http));
-  assert.equal(statSync(out).mode & 0o777, 0o600);
+  if (!WIN) assert.equal(statSync(out).mode & 0o777, 0o600);
   assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, COUNT + 1, 'cada canal e o detalhe do canal 1');
   const bridge = run(mtx, [out]);
   const entry = run(agent, ['serve', '-config', config, '-out', out, '-port', String(protectedPort)]);
