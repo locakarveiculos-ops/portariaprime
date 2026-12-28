@@ -30,7 +30,7 @@ function Plan({ v, pick, on }: { v: Row; pick: (id: string) => void; on: string 
 /** Gravação: cada arquivo é pedido com ticket próprio; nada fica em cache do navegador. */
 function Archive({ device, clip, when, onClose }: { device: Row; clip?: Row; when?: string; onClose: () => void }) {
   const t = useTenant(), tz = t.tenant.timezone, x = tools(tz), now = useMemo(() => Date.now(), []), at = when ? Date.parse(when) : 0;
-  const [from, setFrom] = useState(clip ? toLocal(clip.from, tz) : toLocal(at ? at - 10 * 60e3 : now - 30 * 60e3, tz)), [until, setUntil] = useState(clip ? toLocal(clip.until, tz) : toLocal(at ? Math.min(now, at + 10 * 60e3) : now, tz)), [list, setList] = useState<Row[] | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [src, setSrc] = useState(''), [i, setI] = useState(0);
+  const [from, setFrom] = useState(clip ? toLocal(clip.from, tz) : toLocal(at ? at - 10 * 60e3 : now - 30 * 60e3, tz)), [until, setUntil] = useState(clip ? toLocal(clip.until, tz) : toLocal(at ? Math.min(now, at + 10 * 60e3) + 59e3 : now, tz)), [list, setList] = useState<Row[] | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [src, setSrc] = useState(''), [i, setI] = useState(0);
   const url = useRef(''), alive = useRef(true), range = useRef<Row>({});
   const line = useOps('devices', { device_id: device.id, from: new Date((at ? Math.min(now, at + 43200e3) : now) - 86400e3).toISOString(), until: new Date(at ? Math.min(now, at + 43200e3) : now).toISOString() }, 600000);
   const drop = () => { if (url.current) URL.revokeObjectURL(url.current); url.current = ''; };

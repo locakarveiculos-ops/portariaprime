@@ -1,9 +1,10 @@
 // PP-19 e PP-22 · Bancada local sem equipamento. Quatro fontes RTSP de vídeo gerado (QA_SOURCES=9 ou 16 mede o mosaico maior). Nenhum dado de produção.
+// Também cobre PP-20 (gravação sintética pelo leitor real, com reprodução no navegador) e PP-22 (fluxo de detalhe).
 // QA_LONG=<minutos> acrescenta o ensaio longo: várias renovações com sinal do gateway, perda de um canal, rede lenta, queda e retomada.
 import { strict as assert } from 'node:assert';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -99,6 +100,13 @@ try {
           }),
         );
       }
+      if (req.url === '/api/totem/gateway-sync') {
+        assert.equal(req.headers['x-gateway-secret'], secret);
+        assert(!/password|username|127\.0\.0\.1|rtsp:|\/ch1/.test(raw), 'relato lateral com endereço ou credencial');
+        const [{ r }] = await db.service('select public.gateway_sync($1,$2::jsonb) r', [sha(secret), raw]);
+        assert.equal(r.rejected ?? 0, 0);
+        return res.end(JSON.stringify({ suspended: !!r.suspended, events: r.events, rejected: r.rejected, dials: [] }));
+      }
       assert.equal(req.url, '/api/totem/gateway-heartbeat');
       assert.equal(req.headers['x-gateway-secret'], secret);
       assert(!/password|username|127\.0\.0\.1|rtsp:|\/ch1/.test(raw));
@@ -129,7 +137,7 @@ try {
     rtmp: false,
     moq: false,
     srt: false,
-    paths: Object.fromEntries(ids.map((_, i) => ['ch' + (i + 1), {}])),
+    paths: { ...Object.fromEntries(ids.map((_, i) => ['ch' + (i + 1), {}])), ch1hd: {} },
   });
   const server = run(mtx, [source]);
   await delay(850);
@@ -171,6 +179,7 @@ try {
       'rtsp://' + ip + ':' + rtsp + '/' + name,
     ]));
   for (const input of inputs) publish(...input);
+  publish('ch1hd', '1280x720', 'testsrc2');
   const config = join(dir, 'config.json'),
     out = join(dir, 'bridge.yml');
   const devices = ids.map((id, i) => ({
@@ -183,11 +192,21 @@ try {
     vendor: 'Laboratório',
     model: 'DVR virtual',
     firmware: '1',
-    video: { mode: 'rtsp', path: '/ch' + (i + 1) },
+    // O canal 1 tem também o fluxo principal, usado só quando ele está sozinho na tela.
+    video: { mode: 'rtsp', path: '/ch' + (i + 1), ...(i === 0 ? { detail: { mode: 'rtsp', path: '/ch1hd' } } : {}) },
   }));
+  // PP-20: dois arquivos vizinhos, uma lacuna e um terceiro depois dela.
+  const filmed = Math.floor(Date.now() / 1000) * 1000 - 3600e3,
+    folder = join(dir, 'gravacoes', one),
+    stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const clips = [0, 10, 60].map((s) => stamp(filmed + s * 1000) + '_10.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=10:duration=10', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '10', '-movflags', '+faststart', join(folder, clips[0])]);
+  for (const c of clips.slice(1)) writeFileSync(join(folder, c), readFileSync(join(folder, clips[0])));
   save(config, {
     cloud,
     state_dir: join(dir, 'state'),
+    archive_dir: join(dir, 'gravacoes'),
     devices,
     discovery: { allowed_cidrs: ['127.0.0.1/32'] },
   });
@@ -202,7 +221,7 @@ try {
   await cli('pair', '-cloud', cloud, '-state', join(dir, 'state'), '-code', g.pair_code);
   await cli('video', '-config', config, '-out', out, '-port', String(http));
   assert.equal(statSync(out).mode & 0o777, 0o600);
-  assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, COUNT);
+  assert.equal(Object.keys(JSON.parse(readFileSync(out)).paths).length, COUNT + 1, 'cada canal e o detalhe do canal 1');
   const bridge = run(mtx, [out]);
   const entry = run(agent, ['serve', '-config', config, '-out', out, '-port', String(protectedPort)]);
 
@@ -237,10 +256,10 @@ try {
     pending = task.catch(() => {});
     return task;
   }
-  async function ticket(id) {
+  async function ticket(id, detail = false) {
     issued.set(id, (issued.get(id) || 0) + 1);
     assert((await rpc(porA, id)).ready);
-    return (await mediaTicket(A, id, porA)).json();
+    return (await mediaTicket(A, id, porA, detail)).json();
   }
   const t = await ticket(one),
     path = new URL(t.url).pathname,
@@ -269,6 +288,7 @@ try {
     [path, expired],
     [path, foreign],
     [path.replace(one, two), t.token],
+    [path.replace('/index', '/hd/index'), t.token],
     [path, 'invalid'],
   ]) {
     const r = await get(url, token);
@@ -299,7 +319,7 @@ try {
           es.onResolve({ filter: /\/(api|tenant|mode)$/ }, (a) => ({ path: a.path, namespace: 'lab' }));
           es.onLoad({ filter: /.*/, namespace: 'lab' }, () => ({
             contents: `
- export const useRefreshWhileVisible=()=>{}, useTenant=()=>({tenant:{id:'${A}'}}), DEMO=false, friendly=e=>e.message, rpc=(fn)=>fn==='ops_view'?window.labWall():window.labList(),api=(path,b)=>window.labTicket(b.device);
+ export const useRefreshWhileVisible=()=>{}, useTenant=()=>({tenant:{id:'${A}'}}), DEMO=false, friendly=e=>e.message, rpc=(fn)=>fn==='ops_view'?window.labWall():window.labList(),api=(path,b)=>window.labTicket(b.device,b.detail);
  `,
           }));
         },
@@ -316,10 +336,10 @@ try {
   const css = readFileSync(join('dist/assets', cssFile), 'utf8');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.exposeFunction('labTicket', (id) => enqueue(() => ticket(id)));
+  await page.exposeFunction('labTicket', (id, detail) => enqueue(() => ticket(id, detail === true)));
   await page.exposeFunction('labList', () => rpc(porA));
   // Limite do mosaico como o banco devolveria depois da medição desta mesma bancada.
-  await page.exposeFunction('labWall', () => ({ mosaic: { max_tiles: COUNT, budget_kbps: COUNT * 1200 }, devices: ids.map((id) => ({ id, bitrate_kbps: 1000, functions: {} })) }));
+  await page.exposeFunction('labWall', () => ({ mosaic: { max_tiles: COUNT, budget_kbps: COUNT * 1200 }, devices: ids.map((id, i) => ({ id, bitrate_kbps: 1000, functions: {}, detail: i === 0 })) }));
   let slow = 0, down = false;
   await page.route('**/*', async (route) => {
     const req = route.request(),
@@ -336,7 +356,7 @@ try {
                 '</style></head><body class="max-w-6xl mx-auto space-y-4 p-6"><script type="module" src="/app.js"></script></body></html>',
             },
       );
-    if (u.origin !== origin || !u.pathname.startsWith('/prime/' + A + '/')) return route.abort();
+    if (u.origin !== origin || !['/prime/', '/archive/'].some((k) => u.pathname.startsWith(k + A + '/'))) return route.abort();
     const headers = {
       'access-control-allow-origin': app,
       'access-control-allow-headers': 'authorization,range',
@@ -402,6 +422,31 @@ try {
   assert([401, 403].includes((await get(seg)).status), 'segmento sem permissão');
   assert.equal((await get(seg, foreign)).status, 401);
   assert.equal((await get(seg, (await enqueue(() => ticket(two))).token)).status, 401);
+  {
+    // PP-20: índice, lacuna, permissão por trecho e reprodução com avanço, pelo mesmo leitor protegido que o túnel usa.
+    await cli('run', '-config', config, '-once');
+    for (const st of ['tested_lab', 'tested_field'])
+      await db.rpc(owner, 'platform_device_function_review', { p_tenant: A, p_device: one, p_fn: 'arquivo', p_state: st, p_protocol: 'Arquivo local', p_channel: 1, p_evidence: 'LAB-SINTETICO' });
+    const at = (s) => new Date(filmed + s * 1000).toISOString(),
+      ask = { p_tenant: A, p_device: one, p_from: at(0), p_until: at(40) };
+    await assert.rejects(db.rpc(porA, 'archive_open', ask), /permiss/, 'ao vivo não dá arquivo');
+    await db.sql("insert into cctv_rights (membership_id, tenant_id, archive) select id, $1, true from tenant_memberships where tenant_id=$1 and user_id=$2", [A, porA]);
+    const opened = await db.rpc(porA, 'archive_open', ask);
+    assert.deepEqual(opened.gaps.map((x) => [Date.parse(x.from), Date.parse(x.until)]), [[filmed + 20000, filmed + 40000]], 'lacuna visível');
+    const pass = (from, until, aud = 'prime-archive', device = one) =>
+      new SignJWT({ pp: { path: A + '/' + device, from, until, mode: 'archive' } }).setProtectedHeader({ alg: 'RS256', kid: 'prime-media-v1', typ: 'JWT' }).setIssuer('portaria-prime').setAudience(aud).setSubject(porA).setIssuedAt().setJti(randomUUID()).setExpirationTime('60s').sign(privateKey);
+    const good = await pass(at(0), at(40)), root = '/archive/' + A + '/' + one + '/', index = await (await get(root + 'index.json', good)).json();
+    assert.deepEqual(index.segments.map((x) => x.name), clips.slice(0, 2));
+    for (const [file, token] of [[clips[2], good], [clips[0], (await ticket(one)).token], [clips[0], await pass(at(0), at(40), 'prime-ptz')], [clips[0], await pass(at(0), at(40), 'prime-archive', two)], ['..%2f..%2fconfig.json', good]]) assert([401, 403].includes((await get(root + file, token)).status), file);
+    const seen20 = await page.evaluate(async ([url, token]) => {
+      const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(await res.blob()); document.body.append(v); await v.play();
+      const wait = (ok) => new Promise((done, fail) => { const t = setInterval(() => { if (ok()) { clearInterval(t); done(); } }, 50); setTimeout(() => { clearInterval(t); fail(Error('gravação parada em ' + v.currentTime)); }, 20000); });
+      await wait(() => v.currentTime > 0.4); v.pause(); v.currentTime = 7; await wait(() => !v.seeking && Math.abs(v.currentTime - 7) < 0.3); const out = [v.videoWidth, Math.round(v.duration)]; v.remove(); return out;
+    }, [origin + root + clips[0], good]);
+    assert.deepEqual(seen20, [320, 10]);
+    console.log('PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público');
+  }
   if (process.env.QA_DVR) await page.screenshot({ path: process.env.QA_DVR, fullPage: true });
   if (process.env.QA_RENEW === '1') {
     const previous = new Map(issued);
@@ -456,6 +501,13 @@ try {
   await page.locator('video').waitFor({ state: 'detached' });
   await open.first().click();
   await page.locator('video').waitFor();
+  const wide = (w) => page.waitForFunction((n) => { const v = document.querySelector('video'); return v && v.videoWidth === n && v.currentTime > 0.1; }, w, { timeout: 60000 });
+  await wide(320);
+  await page.getByRole('button', { name: 'Ver em detalhe' }).click();
+  await wide(1280);
+  await page.getByRole('button', { name: 'Voltar à qualidade do mosaico' }).click();
+  await wide(320);
+  console.log('PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta');
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
