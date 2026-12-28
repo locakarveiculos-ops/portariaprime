@@ -35,3 +35,14 @@ export function signCommands<T extends SignableCommand>(gatewayId: string, cmds:
     return { ...c, expires_at: expires, signature: k ? sign(null, Buffer.from(canonical(gatewayId, { ...c, expires_at: expires })), k).toString('base64') : null };
   });
 }
+
+/** Chamada para ramal interno (central SIP local): mesma chave, texto próprio. Um pedido nunca serve como comando de acesso. */
+export interface SignableDial { id: string; target: string; nonce: string; expires_at: string }
+export const canonicalDial = (gatewayId: string, d: SignableDial) => ['pp-dial-v1', gatewayId, d.id, d.target, d.nonce, new Date(d.expires_at).toISOString()].join('\n');
+export function signDials<T extends SignableDial>(gatewayId: string, dials: T[]): (T & { signature: string | null; expires_at: string })[] {
+  const k = privateKey();
+  return dials.map((d) => {
+    const expires = new Date(d.expires_at).toISOString();
+    return { ...d, expires_at: expires, signature: k ? sign(null, Buffer.from(canonicalDial(gatewayId, { ...d, expires_at: expires })), k).toString('base64') : null };
+  });
+}

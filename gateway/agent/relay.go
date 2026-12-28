@@ -102,6 +102,8 @@ type relay struct {
 	paths            map[string]json.RawMessage
 	keys             *publicCache
 	upstream, secret string
+	archive          string
+	motors           *ptzGuard
 	client           *http.Client
 }
 
@@ -115,13 +117,21 @@ func (p *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Access-Control-Allow-Origin", p.cloud)
 	if r.Method == "OPTIONS" {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Range")
 		w.WriteHeader(204)
 		return
 	}
+	if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/ptz/") {
+		p.servePTZ(w, r)
+		return
+	}
 	if r.Method != "GET" || r.URL.RawQuery != "" || r.URL.RawPath != "" || len(r.Header.Values("Authorization")) != 1 {
 		w.WriteHeader(401)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/archive/") {
+		p.serveArchive(w, r)
 		return
 	}
 	path, file, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
@@ -208,7 +218,8 @@ func serveMedia(c Config, st State, config string, port int) error {
 	if len(allowed) == 0 || len(allowed) != len(v.Paths) {
 		return errors.New("canais divergentes")
 	}
-	p := &relay{cloud: st.Cloud, paths: allowed, keys: &publicCache{endpoint: v.AuthJWTJWKS}, upstream: dest.String(), secret: v.HLSCDNSecret, client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 12}}}
+	p := &relay{archive: c.ArchiveDir, motors: newPTZGuard(c, st),
+		cloud: st.Cloud, paths: allowed, keys: &publicCache{endpoint: v.AuthJWTJWKS}, upstream: dest.String(), secret: v.HLSCDNSecret, client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 12}}}
 	server := &http.Server{Addr: addr, Handler: p, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	log.Info("leitor HLS protegido iniciado", "porta", port)
 	return server.ListenAndServe()

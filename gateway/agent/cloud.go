@@ -93,6 +93,41 @@ func (c *Cloud) Heartbeat(devices []DeviceReport) (HeartbeatResp, error) {
 	return r, err
 }
 
+type DeviceTelemetry struct {
+	ID          string         `json:"id"`
+	Source      string         `json:"source,omitempty"`
+	RTSP        *bool          `json:"rtsp_ok,omitempty"`
+	DecodedAt   string         `json:"decoded_at,omitempty"`
+	FrozenSince string         `json:"frozen_since,omitempty"`
+	LatencyMS   *int           `json:"latency_ms,omitempty"`
+	Power       string         `json:"power,omitempty"`
+	Battery     *int           `json:"battery_pct,omitempty"`
+	Storage     *int           `json:"storage_pct,omitempty"`
+	Archive     []ArchiveRange `json:"archive,omitempty"`
+}
+type ArchiveRange struct {
+	From  string `json:"from"`
+	Until string `json:"until"`
+}
+type SyncReq struct {
+	Telemetry []DeviceTelemetry `json:"telemetry"`
+	Events    []json.RawMessage `json:"events"`
+	Dials     []DialResult      `json:"dials"`
+}
+type SyncResp struct {
+	Suspended bool   `json:"suspended"`
+	Dials     []Dial `json:"dials"`
+}
+
+func (c *Cloud) Sync(r SyncReq) (SyncResp, error) {
+	var out SyncResp
+	err := c.post("gateway-sync", r, &out)
+	return out, err
+}
+func (c *Cloud) Rotate(newHash string) error {
+	return c.post("gateway-rotate", map[string]string{"newHash": newHash}, nil)
+}
+
 // SendResult: status da nuvem 'rejected_*' (comando desconhecido, nonce, replay) é definitivo para o item, NÃO revogação.
 func (c *Cloud) SendResult(r Result) error {
 	var out struct {

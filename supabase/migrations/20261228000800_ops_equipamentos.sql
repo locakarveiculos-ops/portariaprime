@@ -99,6 +99,13 @@ begin
   with s as (update public.sip_dials set state = 'enviado' where gateway_id = g.id and state = 'pendente' and app.module_enabled(g.tenant_id, 'intercom') returning *) select coalesce(jsonb_agg(jsonb_build_object('id', id, 'target', target, 'nonce', nonce, 'expires_at', expires_at, 'simulated', simulated)), '[]'::jsonb) into r2 from s;
   return jsonb_build_object('gateway_id', g.id, 'suspended', false, 'events', n, 'rejected', bad, 'dials', r2);
 end $$;
+-- Rotação da credencial do gateway: o agente gera o novo segredo e envia só o hash, autenticado pelo atual.
+create function public.gateway_rotate(p_secret_hash text, p_new_hash text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare g public.gateways;
+begin
+  if coalesce(p_new_hash, '') !~ '^[0-9a-f]{64}$' or p_new_hash = p_secret_hash then raise exception 'Nova credencial inválida.' using errcode = '22023'; end if; select * into g from public.gateways where secret_hash = p_secret_hash and status <> 'revoked' for update; if not found then raise exception 'Gateway não autorizado.' using errcode = '42501'; end if;
+  update public.gateways set secret_hash = p_new_hash where id = g.id; perform app.audit(g.tenant_id, 'gateway.rotated', 'gateway', g.id::text, '{}'::jsonb); return jsonb_build_object('gateway_id', g.id);
+end $$;
 -- Sem retorno do sensor depois de um comando: posição desconhecida e verificação por pessoa. Nada é reenviado.
 create function app.command_unknown() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -153,7 +160,7 @@ declare l public.ptz_leases; pr int := case when app.is_admin(p_tenant) then 2 e
 begin
   perform app.prime_staff(p_tenant, 'cctv'); perform app.require_module(p_tenant, 'concierge'); perform app.require(app.cctv_right(p_tenant, 'live'), 'Seu acesso às câmeras foi restringido.'); perform 1 from public.gateway_devices where id = p_device and tenant_id = p_tenant for update; if not found then raise exception 'Câmera não encontrada.' using errcode = 'P0002'; end if;
   select * into l from public.ptz_leases where device_id = p_device for update;
-  if p_action = 'release' then delete from public.ptz_leases where device_id = p_device and holder = auth.uid() and lease = p_lease; return '{"state":"livre"}'; end if; if not app.fn_ready(p_device, 'ptz') then raise exception 'Movimento não homologado ou câmera indisponível.' using errcode = 'P0001'; end if;
+  if p_action = 'release' then update public.ptz_leases set expires_at = app.now() where device_id = p_device and holder = auth.uid() and lease = p_lease; return '{"state":"livre"}'; end if; if not app.fn_ready(p_device, 'ptz') then raise exception 'Movimento não homologado ou câmera indisponível.' using errcode = 'P0001'; end if;
   if p_action = 'acquire' then
     if l.device_id is not null and l.expires_at > app.now() and l.holder <> auth.uid() and l.priority >= pr then raise exception 'Câmera em uso por %. Aguarde a liberação.', coalesce(app.who(l.holder), 'outro operador') using errcode = 'P0001'; end if;
     insert into public.ptz_leases as x values (p_device, p_tenant, gen_random_uuid(), auth.uid(), pr, 0, app.now() + interval '15 seconds') on conflict (device_id) do update set lease = excluded.lease, holder = excluded.holder, priority = excluded.priority, seq = x.seq, expires_at = excluded.expires_at returning * into l; perform app.audit(p_tenant, 'media.ptz_acquire', 'gateway_device', p_device::text);
@@ -229,6 +236,6 @@ insert into app.ops_ticks values ('tick_devices', 12);
 
 select app.ops_seal('device_functions', 'device_telemetry', 'device_archive_ranges', 'device_maintenance', 'map_points', 'map_point_devices', 'device_events', 'device_positions', 'sip_dials', 'cctv_rights', 'media_clips', 'ptz_leases', 'mosaic_limits');
 revoke all on function app.fn_ready(uuid, text), app.device_changed(), app.source_changed(), app.device_view(public.gateway_devices), app.command_unknown(), app.cctv_right(uuid, text), app.archive_gaps(uuid, timestamptz, timestamptz) from public, anon, authenticated;
-revoke all on function public.platform_device_function_review(uuid, uuid, text, text, text, int, text), public.gateway_sync(text, jsonb), public.archive_open(uuid, uuid, timestamptz, timestamptz, uuid), public.ptz_control(uuid, uuid, text, uuid, text), public.platform_mosaic_limit(uuid, int, int, int, text) from public, anon, authenticated;
+revoke all on function public.platform_device_function_review(uuid, uuid, text, text, text, int, text), public.gateway_sync(text, jsonb), public.gateway_rotate(text, text), public.archive_open(uuid, uuid, timestamptz, timestamptz, uuid), public.ptz_control(uuid, uuid, text, uuid, text), public.platform_mosaic_limit(uuid, int, int, int, text) from public, anon, authenticated;
 grant execute on function public.platform_device_function_review(uuid, uuid, text, text, text, int, text), public.archive_open(uuid, uuid, timestamptz, timestamptz, uuid), public.ptz_control(uuid, uuid, text, uuid, text), public.platform_mosaic_limit(uuid, int, int, int, text) to authenticated;
-grant execute on function public.gateway_sync(text, jsonb) to service_role;
+grant execute on function public.gateway_sync(text, jsonb), public.gateway_rotate(text, text) to service_role;

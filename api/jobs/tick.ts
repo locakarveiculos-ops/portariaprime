@@ -167,6 +167,18 @@ async function run(request: Request) {
     const { error } = await svc.rpc('prime_cleanup');
     if (error) report.prime_cleanup = { error: error.code };
   } catch { report.prime_cleanup = { error: 'unavailable' }; }
+  // Áreas da entrega 51 (prazos, escalonamento, retenção). Isolada: uma falha aqui não atrasa encomendas nem avisos.
+  try {
+    const { data, error } = await svc.rpc('ops_tick');
+    report.ops = error ? { error: error.code } : data;
+    const { data: gone } = await svc.rpc('ops_purge_take', { p_limit: 100 });
+    if (Array.isArray(gone) && gone.length) {
+      const paths = gone.map((x: any) => x.path);
+      const { error: pe } = await svc.storage.from('ops-files').remove(paths);
+      if (!pe) await svc.rpc('ops_purge_done', { p_bucket: 'ops-files', p_paths: paths });
+      report.ops_purge = pe ? { error: pe.message } : { removed: paths.length };
+    }
+  } catch { report.ops = { error: 'unavailable' }; }
   const { data: swept, error: gse } = await svc.rpc('gateway_sweep');
   const { data: evRet, error: ere } = await svc.rpc('event_retention', { p_limit: 5000 });
   report.gateways = { offline: gse ? { error: gse.message } : swept, events_deleted: ere ? { error: ere.message } : evRet };

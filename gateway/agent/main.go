@@ -27,7 +27,7 @@ import (
 	"time"
 )
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type Config struct {
 	Cloud            string         `json:"cloud"`
@@ -36,6 +36,10 @@ type Config struct {
 	ClockSkewSeconds int            `json:"clock_skew_seconds"`
 	CommandPublicKey string         `json:"command_public_key"` // opcional: se presente, precisa bater com o do pareamento
 	Devices          []DeviceConfig `json:"devices"`
+	ArchiveDir       string         `json:"archive_dir,omitempty"`   // gravações locais: <pasta>/<uuid>/<AAAAMMDDTHHMMSSZ>_<segundos>.mp4
+	FFmpeg           string         `json:"ffmpeg,omitempty"`        // opcional: confere se a imagem decodifica
+	ProbeSeconds     int            `json:"probe_seconds,omitempty"` // 0 = sem conferência de imagem (nuvem mostra "sem medição")
+	SIP              SIPConfig      `json:"sip,omitempty"`
 	Discovery        struct {
 		AllowedCIDRs []string `json:"allowed_cidrs"`
 	} `json:"discovery"`
@@ -45,10 +49,15 @@ var log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: sl
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "uso: pp-gateway pair|run|discover|inspect|video|serve|ptz|version")
+		fmt.Fprintln(os.Stderr, "uso: pp-gateway pair|run|assist|check|rotate|discover|inspect|video|serve|ptz|version")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "assist", "check", "rotate":
+		if err := localCLI(os.Args[1], os.Args[2:]); err != nil {
+			log.Error(os.Args[1], "motivo", err.Error())
+			os.Exit(2)
+		}
 	case "video", "serve", "inspect", "ptz":
 		if err := cameraCLI(os.Args[1], os.Args[2:]); err != nil {
 			log.Error("CFTV", "motivo", err.Error())
@@ -171,9 +180,17 @@ func run(cfg Config, once bool, stop <-chan struct{}) int {
 	}
 	c := &Cloud{Base: strings.TrimRight(cfg.Cloud, "/"), HTTP: &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirect}, Secret: st.S.Secret}
 	probe := func(addr string) bool { return ProbeRTSP(addr, 2*time.Second) }
+	side := newSide(cfg, st)
 	failures := 0
 	for {
 		err := cycle(cfg, st, ob, c, probe)
+		if err == nil {
+			if e := side.sync(c, probe); errors.Is(e, errRevoked) {
+				err = e
+			} else if e != nil {
+				log.Warn("telemetria não enviada", "erro", e.Error())
+			}
+		}
 		if errors.Is(err, errRevoked) {
 			log.Error("credencial revogada pela administração: parando (fila preservada)")
 			return 3

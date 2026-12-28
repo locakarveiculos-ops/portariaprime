@@ -17,6 +17,7 @@ type State struct {
 	Cloud            string               `json:"cloud,omitempty"`
 	GatewayID        string               `json:"gateway_id"`
 	Secret           string               `json:"secret"`
+	NextSecret       string               `json:"next_secret,omitempty"` // rotação em andamento
 	CommandPublicKey string               `json:"command_public_key"`
 	LastSeq          int64                `json:"last_seq"`
 	Nonces           map[string]time.Time `json:"nonces"` // nonce -> expiração do comando

@@ -89,7 +89,18 @@ begin
 end $$;
 -- Aviso ao morador quando a portaria chama: sem unidade, nome ou SDP no push. O descarte de SDP continua em prime_call/prime_cleanup.
 create function app.call_ring() returns trigger language plpgsql security definer set search_path = '' as $$
-begin if new.from_staff and new.state = 'ringing' then perform app.ops_notify_unit(new.tenant_id, new.unit_id, 'Chamada da portaria', 'A portaria está chamando. Abra o interfone no aplicativo.'); end if; return null; end $$;
+begin
+  -- Só a caixa interna: o toque imediato sai por call_ring_targets; um push da fila chegaria depois da chamada.
+  if new.from_staff and new.state = 'ringing' then insert into public.notifications (tenant_id, user_id, kind, title, body) select new.tenant_id, m.user_id, 'ops_notice', 'Chamada da portaria', 'A portaria está chamando. Abra o interfone no aplicativo.' from public.unit_memberships m join public.tenant_memberships t on t.tenant_id = m.tenant_id and t.user_id = m.user_id and t.status = 'active' where m.tenant_id = new.tenant_id and m.unit_id = new.unit_id and m.status = 'active' group by m.user_id; end if; return null; end $$;
+create table public.call_rings (call_id uuid primary key references public.prime_calls(id) on delete cascade, at timestamptz not null default now());
+-- Um toque por chamada, só para aparelhos que declararam suporte. Chamado pelo servidor com a identidade de quem ligou.
+create function public.call_ring_targets(p_tenant uuid, p_call uuid, p_caller uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare c public.prime_calls; first boolean;
+begin
+  select * into c from public.prime_calls where tenant_id = p_tenant and id = p_call and caller = p_caller and state = 'ringing' and expires_at > app.now(); if not found or not app.module_enabled(p_tenant, 'intercom') then raise exception 'Chamada não está em andamento.' using errcode = '42501'; end if;
+  insert into public.call_rings (call_id) values (c.id) on conflict do nothing; get diagnostics first = row_count;
+  return jsonb_build_object('slug', (select slug from public.tenants where id = p_tenant), 'alternative', case when c.from_staff then (select alt_phone from public.intercom_plans where tenant_id = p_tenant) end, 'targets', case when first and c.from_staff then (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb) from public.push_subscriptions s where s.tenant_id = p_tenant and exists (select 1 from public.unit_memberships m where m.tenant_id = p_tenant and m.unit_id = c.unit_id and m.user_id = s.user_id and m.status = 'active') and exists (select 1 from public.call_devices k where k.tenant_id = p_tenant and k.user_id = s.user_id and k.background = 'com_aviso')) else '[]'::jsonb end);
+end $$;
 create trigger prime_calls_ring after insert on public.prime_calls for each row execute function app.call_ring();
 
 -- -----------------------------------------------------------------------------
@@ -141,5 +152,7 @@ insert into app.ops_ticks values ('tick_remote', 14);
 create function app.remote_done() returns trigger language plpgsql security definer set search_path = '' as $$ begin if new.module_key = 'remote_operations' and new.state in ('accepted', 'completed') and old.state is distinct from new.state then perform app.ops_clear(new.tenant_id, 'remoto:' || new.id, 'Atendimento assumido'); update public.remote_meta set beat_at = app.now() where task_id = new.id and new.state = 'accepted'; end if; return null; end $$;
 create trigger prime_tasks_remote_done after update of state on public.prime_tasks for each row execute function app.remote_done();
 
-select app.ops_seal('passage_logs', 'reader_rules', 'intercom_plans', 'intercom_extensions', 'call_devices', 'remote_meta', 'remote_settings');
+revoke all on function public.call_ring_targets(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.call_ring_targets(uuid, uuid, uuid) to service_role;
+select app.ops_seal('call_rings', 'passage_logs', 'reader_rules', 'intercom_plans', 'intercom_extensions', 'call_devices', 'remote_meta', 'remote_settings');
 revoke all on function app.reader_decide(uuid, uuid, text), app.intercom_reach(uuid, uuid), app.call_ring(), app.remote_created(), app.remote_done() from public, anon, authenticated;

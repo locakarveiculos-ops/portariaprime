@@ -9,6 +9,7 @@
  *   POST /api/totem/kiosk-*      agente Android gerenciado (ver _kiosk.ts)
  *   POST /api/totem/gateway-*    gateway local do condomínio (ver _gateway.ts)
  *   POST /api/totem/events-*     consumidores de eventos com credencial própria (ver _events.ts)
+ *   POST /api/totem/integration  evento de fornecedor com chave própria (ver _integration.ts)
  *
  * O dispositivo guarda só a própria credencial (hash no banco, revogável pelo síndico).
  * Nenhum token de usuário, lista de moradores, telefone ou histórico é exposto.
@@ -22,6 +23,7 @@ import { kiosk } from './_kiosk.js';
 import { gateway } from './_gateway.js';
 import { primeMedia, publicKeys } from './_media.js';
 import { events } from './_events.js';
+import { integration } from './_integration.js';
 
 const attempts = new Map<string, { n: number; at: number }>();
 function limit(key: string, max: number) {
@@ -43,7 +45,8 @@ export const POST = handler(async (request) => {
   if (action?.startsWith('kiosk-')) return kiosk(action, request, ip);
   if (action?.startsWith('gateway-')) return gateway(action, request, limit, ip);
   if (action?.startsWith('events-')) return events(action, request, limit);
-  if (action==='media-ticket'||action==='intercom-ice') {
+  if (action === 'integration') return integration(request, limit);
+  if (action==='media-ticket'||action==='intercom-ice'||action==='intercom-ring'||action==='archive-ticket'||action==='ptz-ticket') {
     limit('media:'+ip,120);
     return primeMedia(action,request);
   }
