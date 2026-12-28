@@ -331,3 +331,15 @@ a.dk-stat:hover { border-color: var(--dk-blue); }
   .dk-sheet td:first-child { font-size: 1rem; font-weight: 700; }
   .dk-sheet td + td::before { content: attr(data-label); display: block; color: var(--c-muted); font-size: 0.78rem; }
 }
+
+/* Celular estreito: ícone acima do texto, para a orientação caber sem cortar palavra. */
+@media (max-width: 339px) { .pp-prime .dk-head h1, .pp-sindico .dk-head h1, .pp-sindico .at-slot .dk-head h1 { font-size: 1.36rem; } .dk-action:not([data-lead]) { flex-direction: column; align-items: flex-start; gap: 6px; } .dk-action:not([data-lead]) .dk-action-text { flex: none; width: 100%; } }
+/* O build de compatibilidade escreve transform junto de translate; no navegador atual os dois somavam e tiravam do lugar. */
+@supports (translate: 0px) { [role="group"] > button.-translate-x-1\/2, .pp-sindico svg.-translate-y-1\/2 { transform: none; } }
+@media (max-width: 374px) {
+  .dk-head-actions { max-width: 54vw; }
+  .dk-head-actions button { padding-right: 9px; padding-left: 9px; }
+  .pp-sindico .at-context p:last-child { display: none; }
+  .pp-prime[data-profile="porteiro"] .pr-tabs .pr-tab, .pp-prime[data-profile="porteiro"] .pr-tabs .pr-tab .pr-label { padding-right: 0; padding-left: 0; font-size: 0.61rem; letter-spacing: -0.02em; }
+  .pp-sindico .at-tabs .at-tab { padding: 4px 0; font-size: 0.61rem; line-height: 1.15; letter-spacing: -0.02em; }
+}
