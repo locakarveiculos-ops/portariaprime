@@ -1,0 +1,45 @@
+import { world, item, denied, assert } from './ops-fixture.mjs';
+
+/** Amanhã às h (hora local do condomínio, UTC-3). */
+const at = (h, day = 1) => { const d = new Date(Date.now() - 3 * 3600e3 + day * 864e5); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h + 3)).toISOString(); };
+const res = (w, data) => w.act(w.sindA, 'booking', 'resource_save', data).then((r) => r.id);
+
+item('PP-37', 'duas unidades disputam o horário: uma confirma, outra entra na fila; cancelar libera a fila e mata os convites', async () => {
+  const w = await world(); const { db, A, uA, uA2, morA, morA2, sindA, porA, view, act } = w;
+  const salao = await res(w, { kind: 'espaco', name: 'Salão', capacity: 2, open_from: '08:00', open_until: '22:00', buffer_minutes: 60, rules: 'Som até 22h.', fee_cents: 15000, needs_inspection: true });
+  const book = (who, u, extra = {}) => act(who, 'booking', 'book', { resource_id: salao, unit_id: u, title: 'Aniversário', people: 2, starts_at: at(10), ends_at: at(14), accept_rules: true, ...extra });
+  await denied(book(morA, uA, { accept_rules: false }), /regras/); await denied(book(morA, uA, { people: 3 }), /comporta/); await denied(book(morA, uA, { starts_at: at(6), ends_at: at(9) }), /Funciona das/); await denied(book(morA, uA2), /unidade/);
+  const two = await Promise.allSettled([book(morA, uA), book(morA2, uA2)]); assert.equal(two.filter((x) => x.status === 'fulfilled').length, 1); assert.match(two.find((x) => x.status === 'rejected').reason.message, /já reservado/);
+  const win = two[0].status === 'fulfilled' ? { who: morA, id: two[0].value.id, other: morA2, ou: uA2 } : { who: morA2, id: two[1].value.id, other: morA, ou: uA };
+  await denied(book(win.other, win.ou, { starts_at: at(14), ends_at: at(16) }), /já reservado/); const q = await book(win.other, win.ou, { waitlist: true }); assert.equal(q.state, 'fila');
+  const seen = await view(win.other, 'booking'); assert.equal(seen.items.length, 1); assert.equal(seen.busy.length, 1); assert.deepEqual(Object.keys(seen.busy[0]).sort(), ['ends_at', 'kind', 'resource_id', 'starts_at'], 'ocupação alheia sem nome nem unidade');
+  const g = await act(win.who, 'booking', 'guest_add', { id: win.id, name: 'Convidado Um' }); await act(win.who, 'booking', 'guest_add', { id: win.id, name: 'Convidado Dois' }); await denied(act(win.who, 'booking', 'guest_add', { id: win.id, name: 'Convidado Três' }), /Lotação/); await denied(act(win.other, 'booking', 'guest_add', { id: win.id, name: 'Intruso' }), /não encontrada/);
+  assert.equal((await w.one("select count(*)::int n from ops_tasks where ref_type='booking_fee'")).n, 1, 'taxa vira pedido à administradora'); assert.equal((await w.one('select count(*)::int n from payments where tenant_id=$1', [A]).catch(() => ({ n: 0 }))).n, 0, 'nada na assinatura');
+  const c = await act(win.who, 'booking', 'cancel', { id: win.id }); assert.equal(c.passes_revoked, 2); db.setNow(at(10)); await denied(act(porA, 'visit_desk', 'qr', { qr: g.qr }), /revogado/); assert.equal((await w.one('select state from bookings where id=$1', [q.id])).state, 'confirmada', 'fila andou');
+  await denied(act(porA, 'booking', 'finish', { id: q.id }), /vistoria de saída/); await denied(act(porA, 'booking', 'inspect', { id: q.id, phase: 'saida', ok: false }), /encontrado/); await act(porA, 'booking', 'inspect', { id: q.id, phase: 'saida', ok: false, note: 'Mesa quebrada' }); assert.equal((await act(porA, 'booking', 'finish', { id: q.id })).state, 'concluida'); db.setNow(null); assert(sindA);
+});
+
+item('PP-30', 'mudança reserva elevador e vaga juntos ou nenhum; conflito visível; exceção só da gestão; cancelar derruba prestadores e preserva histórico', async () => {
+  const w = await world(); const { db, uA, uA2, morA, morA2, sindA, porA, view, act } = w;
+  const elev = await res(w, { kind: 'elevador', name: 'Elevador de serviço', weekdays: [0, 1, 2, 3, 4, 5, 6], open_from: '08:00', open_until: '18:00', buffer_minutes: 30, documents: 'Nome e documento dos ajudantes', needs_approval: true }), vaga = await res(w, { kind: 'vaga_carga', name: 'Vaga de carga' });
+  await act(sindA, 'booking', 'block', { resource_id: vaga, starts_at: at(15), ends_at: at(17), reason: 'Pintura da vaga' });
+  const move = (who, u, h1, h2, extra = {}) => act(who, 'booking', 'book', { resource_id: elev, also: [vaga], unit_id: u, title: 'Mudança', starts_at: at(h1), ends_at: at(h2), ...extra });
+  await denied(move(morA, uA, 14, 16), /Bloqueado: Pintura/); assert.equal((await w.one('select count(*)::int n from bookings')).n, 0, 'tudo ou nada'); const m = await move(morA, uA, 9, 12); assert.equal(m.state, 'pendente'); await denied(move(morA2, uA2, 12, 14), /já reservado/); assert((await view(morA2, 'booking')).busy.some((x) => x.kind === 'reserva'));
+  await denied(move(morA2, uA2, 19, 20, { exception: 'Chego tarde' }), /administração/); assert.equal((await act(sindA, 'booking', 'book', { resource_id: elev, unit_id: uA2, title: 'Mudança noturna', starts_at: at(19), ends_at: at(20), exception: 'Contrato de frete noturno' })).state, 'confirmada');
+  await denied(act(morA, 'booking', 'approve', { id: m.id })); await act(sindA, 'booking', 'approve', { id: m.id }); assert.deepEqual(await db.sql("select state, count(*)::int n from bookings where title='Mudança' group by 1"), [{ state: 'confirmada', n: 2 }]);
+  const g = await act(morA, 'booking', 'guest_add', { id: m.id, name: 'Ajudante Rui', kind: 'prestador' }); const own = await db.rpc(morA, 'visitor_pass_create', { p_tenant: w.A, p_unit: uA, p_name: 'Tia Bela', p_valid_until: at(23) });
+  db.setNow(at(9)); assert.equal((await act(porA, 'visit_desk', 'qr', { qr: g.qr })).state, 'dentro'); const g2 = await act(morA, 'booking', 'guest_add', { id: m.id, name: 'Ajudante Leo', kind: 'prestador' }); await act(morA, 'booking', 'cancel', { id: m.id }); await denied(act(porA, 'visit_desk', 'qr', { qr: g2.qr }), /revogado/);
+  assert.equal((await act(porA, 'visit_desk', 'qr', { qr: own.qr })).state, 'dentro', 'convite independente continua'); assert.equal((await w.one("select count(*)::int n from visitor_visits where visitor_name='Ajudante Rui'")).n, 1, 'registro anterior preservado'); assert((await view(morA, 'booking', { from: at(0) })).items.find((x) => x.id === m.id).log.length >= 3); db.setNow(null);
+});
+
+item('PP-35', 'doca: mesma janela não repete; motorista sem documento não entra; portaria e recepção veem a mesma situação; atraso avisa uma vez', async () => {
+  const w = await world(); const { db, A, uA3, sindA, porA, view, act, member, tick } = w; const rec = await member(A, 'morador', 'rec@pm.invalid');
+  const c = (await act(sindA, 'companies', 'company_save', { name: 'Gama Log' })).id; await act(sindA, 'companies', 'room_add', { company_id: c, unit_id: uA3 }); await act(sindA, 'companies', 'person_add', { company_id: c, name: 'Recepção', role: 'recepcao', email: 'rec@pm.invalid' });
+  const [d1, d2] = [await res(w, { kind: 'doca', name: 'Doca 1' }), await res(w, { kind: 'doca', name: 'Doca 2' })]; const load = (extra = {}) => act(rec, 'booking', 'book', { resource_id: d1, company_id: c, title: 'Carga 500', carrier: 'Transp X', starts_at: at(9), ends_at: at(10), ...extra });
+  const b = await load(); await denied(load({ title: 'Carga 501' }), /já reservado/); const late = await load({ title: 'Carga 502', starts_at: at(11), ends_at: at(12), driver: 'Ana', driver_doc4: '9988' });
+  db.setNow(at(9)); await denied(act(porA, 'booking', 'cargo', { id: b.id, cargo: 'chegou' }), /identificação/); await act(porA, 'booking', 'cargo', { id: b.id, cargo: 'sem_documento' }); await denied(act(porA, 'booking', 'cargo', { id: b.id, cargo: 'na_doca' }), /identificação/);
+  await act(porA, 'booking', 'cargo', { id: b.id, cargo: 'chegou', driver: 'João Motorista', driver_doc4: '1234', plate: 'ABC1D23' }); await act(porA, 'booking', 'move', { id: b.id, resource_id: d2, reason: 'Doca 1 com defeito' }); await denied(act(porA, 'booking', 'cargo', { id: b.id, cargo: 'concluida' }), /quem recebeu/); await act(porA, 'booking', 'cargo', { id: b.id, cargo: 'na_doca' });
+  const f = (v) => { const x = v.items.find((i) => i.id === b.id); return [x.resource, x.cargo, x.driver]; }; assert.deepEqual(f(await view(porA, 'booking')), f(await view(rec, 'booking'))); assert.deepEqual(f(await view(rec, 'booking')), ['Doca 2', 'na_doca', 'João Motorista']); assert((await db.sql("select 1 from notifications where user_id=$1 and title='Carga atualizada'", [rec])).length >= 3);
+  assert.equal((await act(porA, 'booking', 'cargo', { id: b.id, cargo: 'concluida', receiver: 'Almoxarife Rui' })).state, 'concluida'); db.setNow(at(12)); assert.equal((await tick()).tick_booking, 1); assert.equal((await tick()).tick_booking, 0); assert.equal((await w.one('select cargo from bookings where id=$1', [late.id])).cargo, 'atrasada');
+  await act(sindA, 'companies', 'company_end', { company_id: c, reason: 'Contrato encerrado' }); assert.equal((await w.one('select state from bookings where id=$1', [late.id])).state, 'cancelada'); db.setNow(null);
+});
