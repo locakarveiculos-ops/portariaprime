@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { newKey, rpc } from '../../lib/api';
-import { dateTime, unitName } from '../../lib/format';
+import { CARRIERS, dateTime, unitName } from '../../lib/format';
 import { useTenant } from '../../lib/tenant';
 import { useSensitive } from '../../components/Reauth';
 import { Alert, Button, Field, Input, Modal, Select } from '../../components/ui';
 
 /**
- * Correção de encomenda pelo síndico designado (mandato concedido pela plataforma).
- * O servidor decide quem pode: `package_correction_context` devolve null (ou recusa) para quem não tem mandato,
+ * Correção de encomenda pela administração do condomínio.
+ * O servidor decide quem pode: `package_correction_context` devolve null (ou recusa) para os demais papéis,
  * e a tela continua só com o recurso legado de rastreio. Nada aqui amplia permissão.
  */
 export type CorrectionUnit = { id: string; block: string | null; label: string };
@@ -65,6 +65,7 @@ export function correctionMessage(r: CorrectionResult, notified: boolean) {
   return notified ? 'Registro corrigido. A nova unidade será avisada pelos canais habilitados.' : 'Registro corrigido.';
 }
 
+const KNOWN = CARRIERS.filter((c) => c !== 'Outra');
 /** Duas etapas: editar (com motivo) → conferir original × proposta e confirmar. Sem refazer o cadastro. */
 export function PackageCorrectionModal({ tenantId, packageId, ctx, onBack, onReload, onDone }: {
   tenantId: string; packageId: string; ctx: CorrectionContext; onBack: () => void; onReload: () => Promise<void>; onDone: (r: CorrectionResult, notified: boolean) => void;
@@ -74,13 +75,14 @@ export function PackageCorrectionModal({ tenantId, packageId, ctx, onBack, onRel
   const [recipient, setRecipient] = useState(ctx.recipient_name || '');
   const [tracking, setTracking] = useState(ctx.tracking_code || '');
   const [carrier, setCarrier] = useState(ctx.carrier || '');
-  const [reason, setReason] = useState('');
+  const [other, setOther] = useState(!!ctx.carrier && !KNOWN.includes(ctx.carrier));
+  const [typed, setReason] = useState<string | null>(null);
   const [step, setStep] = useState<'edit' | 'confirm'>('edit');
   const [ack, setAck] = useState(false);
   const [request, setRequest] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { guard, dialog } = useSensitive('Corrigir encomendas exige confirmar sua senha.');
+  const { guard, dialog } = useSensitive('Trocar a unidade da encomenda exige confirmar sua senha.');
 
   const unitText = (id: string | null) => {
     if (!id) return '—';
@@ -96,6 +98,8 @@ export function PackageCorrectionModal({ tenantId, packageId, ctx, onBack, onRel
     ...(blank(tracking) !== (ctx.tracking_code || null) ? [['Rastreio', ctx.tracking_code || '—', blank(tracking) || '—'] as [string, string, string]] : []),
   ];
   const notify = unitChanged && !ctx.finalized;
+  // Motivo já preenchido com o que mudou; pode ser reescrito.
+  const reason = typed ?? (changes.length ? `${ctx.finalized ? 'Retificação' : 'Correção'} do registro da portaria: ${changes.map(([l]) => l.toLowerCase()).join(', ')}.` : '');
   const reasonOk = reason.trim().length >= 10;
   const valid = changes.length > 0 && reasonOk && !!blank(carrier) && !!unit;
   const verb = ctx.finalized ? 'retificação' : 'correção';
@@ -137,7 +141,12 @@ export function PackageCorrectionModal({ tenantId, packageId, ctx, onBack, onRel
             </Select>
           </Field>
           <Field label="Destinatário"><Input value={recipient} maxLength={120} onChange={(e) => setRecipient(e.target.value)} /></Field>
-          <Field label="Transportadora" error={blank(carrier) ? null : 'Informe a transportadora.'}><Input value={carrier} maxLength={40} onChange={(e) => setCarrier(e.target.value)} /></Field>
+          <Field label="Transportadora" error={blank(carrier) ? null : 'Informe a transportadora.'}>
+            <Select value={other ? 'Outra' : carrier} onChange={(e) => { const o = e.target.value === 'Outra'; setOther(o); setCarrier(o ? '' : e.target.value); }}>
+              {!other && !carrier && <option value="">Escolha a transportadora</option>}
+              {CARRIERS.map((c) => <option key={c} value={c}>{c === 'Outra' ? 'Outra (digitar)' : c}{c === ctx.carrier ? ' (atual)' : ''}</option>)}
+            </Select></Field>
+          {other && <Field label="Nome da transportadora"><Input value={carrier} maxLength={40} onChange={(e) => setCarrier(e.target.value)} /></Field>}
           <Field label="Código de rastreio" hint="Deixe em branco se a etiqueta não tem rastreio."><Input value={tracking} maxLength={80} onChange={(e) => setTracking(e.target.value)} /></Field>
           <Field label={`Motivo da ${verb} (obrigatório)`} hint="Mínimo de 10 caracteres. Fica no histórico da encomenda.">
             <Input value={reason} maxLength={300} required onChange={(e) => setReason(e.target.value)} />

@@ -30,7 +30,66 @@ const kwMine = (id: string) => {
 };
 const kwExpired = (k: Keyword) => (k.expires_at != null && k.expires_at <= nowIso()) || (k.valid_until != null && k.valid_until < today());
 
+/* Correção, aviso das 72 horas e reabertura pelo síndico (20261229000100), em memória. */
+type Correction = { package_id: string; request: string; at: string; kind: string; reason: string; before: Record<string, unknown>; after: Record<string, unknown> };
+const corrections: Correction[] = [];
+const versionOf = (p: { id: string; unit_id: string | null; carrier: string; tracking_code: string | null; recipient_name: string | null; status: string }) =>
+  JSON.stringify([p.unit_id, p.carrier, p.tracking_code, p.recipient_name, p.status, corrections.filter((c) => c.package_id === p.id).length]);
+const snap = (p: { unit_id: string | null; carrier: string; tracking_code: string | null; recipient_name: string | null }) =>
+  ({ unit_id: p.unit_id, unit: unitText(p.unit_id), recipient_name: p.recipient_name, tracking_code: p.tracking_code, carrier: p.carrier });
+const blank = (v: unknown) => String(v ?? '').trim() || null;
+
 export const PORTARIA_HANDLERS: Record<string, Handler> = {
+  package_correction_context: (a) => {
+    tenant(a); admin();
+    const p = store.pkg(a.p_package) || fail('Encomenda não encontrada.');
+    return { version: versionOf(p!), finalized: !WAITING.includes(p!.status), status: p!.status, rejected: !!p!.rejected_at, unit_id: p!.unit_id, recipient_name: p!.recipient_name, tracking_code: p!.tracking_code, carrier: p!.carrier,
+      units: store.s.units.filter((u) => u.active || u.id === p!.unit_id).map(({ id, block, label, active }) => ({ id, block, label, active })),
+      history: corrections.filter((c) => c.package_id === p!.id).map(({ at, kind, reason, before, after }) => ({ at, kind, reason, before, after })) };
+  },
+  package_correct: (a) => {
+    tenant(a); admin();
+    const p = store.pkg(a.p_package) || fail('Encomenda não encontrada.'), done = corrections.find((c) => c.request === a.p_request);
+    if (done) return { kind: done.kind, replayed: true, version: versionOf(p!) };
+    if (a.p_version !== versionOf(p!)) fail('A encomenda mudou desde que foi aberta. Feche e abra novamente antes de corrigir.');
+    const reason = String(a.p_reason ?? '').trim(), next = { unit_id: a.p_unit, carrier: blank(a.p_carrier) || fail('Informe a transportadora (até 40 caracteres).')!, tracking_code: blank(a.p_tracking), recipient_name: blank(a.p_recipient) };
+    if (reason.length < 10) fail('Descreva o motivo (10 a 300 caracteres).');
+    const kind = WAITING.includes(p!.status) ? 'corrected' : 'rectified', before = snap(p!), moved = next.unit_id !== p!.unit_id, after = snap(next);
+    if (JSON.stringify(before) === JSON.stringify(after)) fail('Nenhuma alteração para salvar.');
+    if (moved && !store.unit(next.unit_id)?.active) fail('Escolha uma unidade ativa deste condomínio.');
+    if (kind === 'corrected' && moved && p!.rejected_at) fail('Encomenda recusada pelo morador: use a troca de unidade da recusa.');
+    if (kind === 'corrected') {
+      Object.assign(p!, next);
+      if (moved) {
+        for (const t of store.s.tokens) if (t.package_id === p!.id && !t.used_at) t.used_at = nowIso();
+        p!.unidentified_reason = null; p!.resident_release_at = store.releaseAt();
+        store.notify(p!.unit_id, 'package_received', 'Encomenda na portaria', `${p!.carrier} aguardando retirada.`, p!.id); store.changed('notifications');
+      }
+    }
+    corrections.push({ package_id: p!.id, request: a.p_request, at: nowIso(), kind, reason, before, after });
+    store.changed('packages');
+    return { kind, replayed: false, version: versionOf(p!) };
+  },
+  package_notice_state: (a) => { tenant(a); admin(); return store.s.packages.filter((p) => p.notice_at && WAITING.includes(p.status)).map((p) => ({ id: p.id, manual_at: p.notice_at, last_at: p.notice_at })); },
+  package_notice_send: (a) => {
+    tenant(a); admin();
+    const p = waiting(a.p_package), last = p.notice_at, people = store.s.memberships.filter((m) => m.role === 'morador' && m.status === 'active' && m.unit_id === p.unit_id).length;
+    if (p.rejected_at) fail('O morador recusou esta encomenda. Resolva a recusa antes de avisar.');
+    if (Date.now() - new Date(p.received_at).getTime() < 72 * 3600_000) fail('O aviso fica disponível quando a encomenda completa 72 horas na portaria.');
+    if (last && Date.now() - new Date(last).getTime() < 24 * 3600_000) fail('Esta encomenda já foi avisada nas últimas 24 horas.');
+    if (!people) fail('Nenhum morador desta unidade tem contato ou aplicativo para receber o aviso.');
+    p.notice_at = nowIso(); store.changed('packages'); store.notify(p.unit_id, 'package_reminder', 'Encomenda aguardando retirada', `Há uma encomenda (${p.carrier}) aguardando retirada na portaria.`, p.id); store.changed('notifications');
+    return { whatsapp: people, email: people, push: people, app: people, at: nowIso() }; // simulado: nada sai do navegador
+  },
+  package_reopen: (a) => {
+    tenant(a); admin();
+    const p = store.pkg(a.p_package) || fail('Encomenda não encontrada.');
+    if (String(a.p_reason ?? '').trim().length < 10) fail('Descreva o motivo (10 a 300 caracteres).');
+    if (!['DEVOLVIDA', 'CANCELADA', 'EXTRAVIADA'].includes(p!.status)) fail(p!.status === 'RETIRADA' ? 'Encomenda retirada tem comprovante e não pode ser reaberta. Use a retificação.' : 'Esta encomenda já está em aberto.');
+    Object.assign(p!, { status: p!.storage_location_id ? 'ARMAZENADA' : 'RECEBIDA', resolution_reason: null, resolved_at: null });
+    store.changed('packages');
+    return pkgRow(p!);
+  },
   unit_residents_for_staff: (a) => { tenant(a); staff(); return unitPeople(a.p_unit, false); },
   package_mark_unidentified: (a) => {
     tenant(a); staff();

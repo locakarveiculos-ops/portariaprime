@@ -15,7 +15,7 @@ export interface Pkg {
   unit_id: string | null; received_at: string; stored_at: string | null; notified_at: string | null; picked_up_at: string | null; picked_up_by_name: string | null;
   pickup_method: string | null; delivered_by: string | null; resolution_reason: string | null; resolved_at: string | null;
   storage_location_id: string | null; courier_name: string | null; received_by_name: string | null; registered_via: string; idempotency_key?: string; request_id?: string; courier_id?: string | null;
-  unidentified_reason?: string | null; rejected_at?: string | null; rejected_by?: string | null; rejection_reason?: string | null; rejection_note?: string | null;
+  unidentified_reason?: string | null; rejected_at?: string | null; rejected_by?: string | null; rejection_reason?: string | null; rejection_note?: string | null; notice_at?: string;
 }
 /** Entregador cadastrado pela leitura da CNH (dados fictícios; CPF inventado que só passa no DV). */
 export interface DemoCourier {

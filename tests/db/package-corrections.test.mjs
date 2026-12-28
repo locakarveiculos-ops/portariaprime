@@ -1,5 +1,5 @@
-// Correção de encomendas pelo síndico designado: mandato concedido só pelo responsável da plataforma (com
-// autenticação recente) a um administrador ativo; em aberta troca unidade/destinatário/rastreio/transportadora
+// Correção de encomendas pela administração do condomínio (20261229000100 dispensou o mandato, que segue registrado
+// e auditado); em aberta troca unidade/destinatário/rastreio/transportadora
 // revogando QR e links, retirando acesso e avisos da unidade anterior; finalizada só recebe retificação no
 // histórico privado. Idempotência, conflito de versão, recusadas e rastreio legado preservados.
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createDb } from './harness.mjs';
 
 const uuid = () => crypto.randomUUID();
-const DENIED = /síndico designado|permission denied|42501/i;
+const DENIED = /administração do condomínio|permission denied|42501/i;
 const PLATFORM = /responsável da plataforma/;
 
 async function setup() {
@@ -83,7 +83,7 @@ test('mandato: só o responsável da plataforma, com autenticação recente, par
     assert.deepEqual(empty.mandates, [], 'nenhuma designação automática');
     assert.deepEqual(new Set(empty.admins.map((a) => a.user_id)), new Set([s.sind, s.sind2]));
     assert.equal(empty.admins.find((a) => a.user_id === s.sind).name, 'Sônia Síndica');
-    await assert.rejects(s.ctx(s.sind), DENIED, 'sem mandato não corrige');
+    assert.ok(await s.ctx(s.sind), 'administrador corrige sem mandato');
 
     const after = await s.designate(s.sind2);
     assert.equal(after.mandates.length, 1);
@@ -91,25 +91,25 @@ test('mandato: só o responsável da plataforma, com autenticação recente, par
     assert.equal(after.mandates[0].revoked_at, null);
     assert.equal(new Date(after.mandates[0].ends_at).toISOString(), `${s.days(31)}T03:00:00.000Z`, 'data inclusiva no fuso de São Paulo');
     assert.equal((await s.ctx(s.sind2)).finalized, false);
-    await assert.rejects(s.ctx(s.sind), DENIED, 'só quem foi designado');
+    assert.ok(await s.ctx(s.sind), 'os demais administradores também');
 
     // Nova designação da mesma pessoa substitui a anterior (registrada como revogada).
     const again = await s.designate(s.sind2, s.A, s.days(60));
     assert.equal(again.mandates.filter((m) => m.revoked_at === null).length, 1);
     const revoked = await s.revoke(s.sind2);
     assert.ok(revoked.mandates.every((m) => m.revoked_at !== null));
-    await assert.rejects(s.ctx(s.sind2), DENIED, 'mandato revogado');
+    assert.ok(await s.ctx(s.sind2), 'revogar o mandato não tira a permissão do administrador');
     await s.revoke(s.sind2); // segundo clique: sem efeito nem auditoria duplicada
     const [{ n: nRev }] = await s.db.sql(`select count(*)::int n from audit_logs where tenant_id=$1 and action='package_mandate.revoked'`, [s.A]);
     assert.equal(nRev, 1);
     const [{ n: nGrant }] = await s.db.sql(`select count(*)::int n from audit_logs where tenant_id=$1 and action='package_mandate.granted' and actor_id=$2`, [s.A, s.owner]);
     assert.equal(nGrant, 2);
 
-    // Mandato vencido não autoriza.
+    // Mandato vencido não interfere.
     await s.designate(s.sind);
     assert.ok(await s.ctx(s.sind));
     await s.db.sql(`update app.package_correction_mandates set starts_at=now()-interval '3 days', ends_at=now()-interval '1 day' where user_id=$1`, [s.sind]);
-    await assert.rejects(s.ctx(s.sind), DENIED, 'mandato vencido');
+    assert.ok(await s.ctx(s.sind));
     // Administrador que perde o papel perde a autorização, mesmo com mandato vigente.
     await s.designate(s.sind2);
     await s.db.sql(`update tenant_memberships set role='porteiro' where tenant_id=$1 and user_id=$2`, [s.A, s.sind2]);
@@ -117,11 +117,9 @@ test('mandato: só o responsável da plataforma, com autenticação recente, par
   } finally { await s.db.raw.close(); }
 });
 
-test('acesso: sem mandato, porteiro, morador, outro condomínio, acesso direto e anônimo', async () => {
+test('acesso: porteiro, morador, outro condomínio, acesso direto e anônimo', async () => {
   const s = await setup();
   try {
-    const c0 = { version: 'x', unit_id: s.u102, recipient_name: null, tracking_code: 'BR-C1', carrier: 'Correios' };
-    await assert.rejects(s.correct(c0), DENIED, 'admin sem mandato');
     await s.designate(s.sind);
     await s.designate(s.sindB, s.B);
     const c = await s.ctx();
@@ -272,15 +270,15 @@ test('idempotência, dois cliques e alteração concorrente', async () => {
     const c = await s.ctx();
     const args = { p_tenant: s.A, p_package: s.pkg.id, p_version: c.version, p_request: uuid(), p_reason: 'Transportadora registrada errada',
       p_unit: c.unit_id, p_recipient: null, p_tracking: c.tracking_code, p_carrier: 'Loggi', p_notify: false };
-    await assert.rejects(s.db.rpc(s.sind, 'package_correct', args), /Confirme sua senha/);
-    const r1 = await s.fresh(s.sind, 'package_correct', args);
+    await assert.rejects(s.db.rpc(s.sind, 'package_correct', { ...args, p_unit: s.u102, p_notify: true }), /Confirme sua senha/, 'trocar a unidade pede a senha');
+    const r1 = await s.db.rpc(s.sind, 'package_correct', args); // transportadora: sem senha
     const r2 = await s.fresh(s.sind, 'package_correct', args);
     assert.equal(r1.replayed, false);
     assert.deepEqual([r2.kind, r2.replayed], ['corrected', true]);
     assert.equal((await s.db.sql(`select count(*)::int n from app.package_corrections where package_id=$1`, [s.pkg.id]))[0].n, 1);
     assert.equal((await s.db.sql(`select count(*)::int n from audit_logs where action='package.corrected' and target_id=$1`, [s.pkg.id]))[0].n, 1);
     await assert.rejects(s.fresh(s.sind, 'package_correct', { ...args, p_carrier: 'Jadlog' }), /já foi usada/);
-    await assert.rejects(s.db.rpc(s.sind2, 'package_correct', args), DENIED);
+    await assert.rejects(s.db.rpc(s.sind2, 'package_correct', args), /já foi usada/, 'a chave é de quem a usou');
     // Versão antiga (outra correção já aconteceu): conflito, sem sobrescrever.
     await assert.rejects(s.correct(c, { p_carrier: 'Jadlog' }), /mudou/);
     assert.equal((await s.db.sql('select carrier from packages where id=$1', [s.pkg.id]))[0].carrier, 'Loggi');

@@ -29,3 +29,12 @@ Os relatórios `OCR_COMPARACAO_OFFLINE.*` são históricos e o gerador original 
 - **Relatórios** ou **Portaria › Histórico › Foto e rastreio › Corrigir registro**: ajustar os campos da encomenda aberta, informar motivo de 10 a 300 caracteres e revisar. Para mudar unidade, confirmar também o aviso. A troca revoga QR e links anteriores, corrige o relatório de lote, retira avisos internos indevidos e enfileira aviso à unidade nova conforme os canais habilitados. Se o envio estiver em andamento, aguardar o término; mensagens externas já aceitas não podem ser recolhidas. Em caso de conflito de versão, reabrir a encomenda. Rastreio legado de abertas continua disponível à administração. Recusadas conservam o fluxo específico de recusa.
 - **Retificar registro** para finalizadas: apenas uma anotação no histórico privado; não muda custódia, comprovante, fotos, assinatura ou destinatários. Motivo e valores antes/depois permanecem na trilha privada, não no evento visível da encomenda. Corrigir um erro com nova operação auditada, nunca editar o histórico.
 - Reversão: desligar D2 e revogar mandatos se necessário. Reverter o frontend a uma versão compatível sem apagar registros e manter a validação de envio dos avisos pendentes. Não restaurar o banco sobre movimentações posteriores.
+
+## Atualização: síndico nas encomendas (migration `20261229000100`)
+
+- Qualquer administrador ativo do condomínio corrige unidade, destinatário, transportadora e rastreio. O mandato não é mais exigido e saiu do Super Admin; a tabela e o histórico ficam.
+- Senha recente só na troca de unidade. Motivo continua obrigatório e já vem preenchido com o que mudou.
+- **Enviar aviso**: encomenda aguardando há 72 horas ou mais, em Encomendas › "Há mais de 72 h" e em Relatórios. Usa o lembrete existente (WhatsApp, e-mail, push e central do app), com as preferências do morador. Um por encomenda a cada 24 horas. O WhatsApp consome a franquia e tem o custo normal da Meta.
+- O aviso manual não conta no limite de lembretes automáticos, mas adia o próximo automático pelo intervalo configurado.
+- **Reabrir**: devolvida, cancelada ou extraviada por engano volta a aguardar retirada, sem aviso. Encomenda retirada nunca é reaberta.
+- Voltar atrás: publicar a tela anterior e recriar `app.package_correction_allowed` com a exigência de mandato (texto em `20261220000200`). Nenhum dado é alterado pela migration.

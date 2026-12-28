@@ -1,6 +1,6 @@
-// Correção de encomendas pelo síndico designado + designação pela plataforma, com build local e Supabase SIMULADO
+// Correção de encomendas pela administração do condomínio, com build local e Supabase SIMULADO
 // (sessão fictícia, dados fictícios, nenhuma escrita real, nenhum aviso enviado). 1440 e 390 px.
-// Cobre: designação sem escolha automática, senha recente (useSensitive), revogação; correção com original × proposta,
+// Cobre: correção com original × proposta,
 // motivo obrigatório, confirmação específica da troca de unidade e do aviso, mesma chave na nova tentativa, clique duplo;
 // retificação de finalizada sem aviso; recusa do servidor mantém só o rastreio legado; porteiro sem acesso.
 //   VITE_SUPABASE_URL=https://e2e-teste.supabase.co VITE_SUPABASE_ANON_KEY=anon-e2e vite build --outDir /tmp/pp-dist-corr
@@ -14,7 +14,6 @@ const APP = process.env.APP || 'http://127.0.0.1:3047';
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(APP).hostname), 'somente servidor local');
 const SHOTS = process.env.SHOTS || tmpdir();
 const U = '00000000-0000-4000-8000-0000000000aa', T = '00000000-0000-4000-8000-0000000000bb';
-const ANA = '00000000-0000-4000-8000-0000000000a1', BRUNO = '00000000-0000-4000-8000-0000000000a2';
 const U5 = '00000000-0000-4000-8000-000000000501', U15 = '00000000-0000-4000-8000-000000001501';
 const P_OPEN = '00000000-0000-4000-8000-0000000000c1', P_DONE = '00000000-0000-4000-8000-0000000000d2', P_DENY = '00000000-0000-4000-8000-0000000000e3';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,13 +33,13 @@ const browser = await chromium.launch({ channel: 'msedge' });
 const external = new Set();
 const opened = [];
 
-async function open(w, h, { role = 'admin', platform = false, admins = [{ user_id: ANA, name: 'Ana Síndica' }, { user_id: BRUNO, name: 'Bruno Admin' }] } = {}) {
+async function open(w, h, { role = 'admin', platform = false } = {}) {
   const mobile = w < 500;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block', locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
   await ctx.addInitScript((s) => localStorage.setItem('sb-e2e-teste-auth-token', JSON.stringify(s)), session);
   await ctx.routeWebSocket(/.*/, (ws) => ws.close()); // tempo real desligado: nenhuma conexão sai da máquina
   const page = await ctx.newPage(); page.setDefaultTimeout(15000);
-  const s = { page, ctx, errors: [], calls: [], mandates: [], mandateFail: 1, correctFail: 1, admins };
+  const s = { page, ctx, errors: [], calls: [], correctFail: 1 };
   page.on('pageerror', (e) => s.errors.push(e.message));
   opened.push(s);
   await page.route('**/*', async (r) => {
@@ -57,20 +56,12 @@ async function open(w, h, { role = 'admin', platform = false, admins = [{ user_i
     if (name === 'platform_context') return platform ? json({ user_id: U, role: 'owner', capabilities: ['overview', 'tenants'] }) : json(null);
     if (name === 'platform_list') return json({ rows: [{ id: T, name: 'Residencial Teste', slug: 'residencial-teste', status: 'active' }], total: 1 });
     if (name === 'platform_tenant_detail') return json({ tenant: { id: T, name: 'Residencial Teste', slug: 'residencial-teste', status: 'active' }, subscription: {}, counts: {}, courtesies: [] });
-    if (name === 'platform_package_mandates') return json({ admins: s.admins, mandates: s.mandates });
-    if (name === 'platform_package_mandate_set') {
-      if (s.mandateFail-- > 0) return json({ message: 'Confirme sua senha para continuar.', code: 'P0001' }, 400);
-      const who = s.admins.find((a) => a.user_id === body.p_user);
-      s.mandates = body.p_until ? [{ user_id: body.p_user, name: who.name, starts_at: new Date().toISOString(), ends_at: body.p_until, revoked_at: null }]
-        : s.mandates.map((m) => ({ ...m, revoked_at: new Date().toISOString() }));
-      return json(null);
-    }
     if (name === 'report_filter_options') return json({ blocks: ['5', '15'], units: units.map(({ id, block, label }) => ({ id, block, label })), carriers: ['Correios', 'Jadlog'], operators: [] });
     if (name === 'report_packages') return json(packages);
     if (name === 'report_packages_summary') return json({ total: 3, pending: 2, picked: 1, exceptions: 0, avg_pickup_h: null, by_carrier: [], top_units: [] });
     if (name === 'list_packages') return json(body.p_status === 'PENDENTES' ? packages.filter((p) => p.status !== 'RETIRADA') : packages);
     if (name === 'package_correction_context') {
-      if (role !== 'admin' || body.p_package === P_DENY) return json({ message: 'Somente o síndico designado pode corrigir encomendas.', code: '42501' }, 403);
+      if (role !== 'admin' || body.p_package === P_DENY) return json({ message: 'Somente a administração do condomínio pode corrigir encomendas.', code: '42501' }, 403);
       return json(ctxOf(packages.find((p) => p.id === body.p_package)));
     }
     if (name === 'package_correct') {
@@ -104,62 +95,11 @@ const rpcs = (s, name) => s.calls.filter((c) => c.name === name);
 
 try {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
-    // 1) Plataforma: designação explícita com senha recente e revogação.
-    let s = await open(w, h, { platform: true });
-    await s.page.goto(`${APP}/admin`);
-    await s.page.getByRole('button', { name: 'Condomínios', exact: true }).click();
-    await s.page.getByRole('button', { name: 'Ver detalhes' }).click();
-    let dlg = s.page.getByRole('dialog');
-    const sec = dlg.getByRole('region', { name: 'Síndico designado para correções' });
-    await sec.getByText('Nenhum síndico designado.').waitFor();
-    const admin = sec.getByLabel('Administrador ativo');
-    assert.equal(await admin.inputValue(), '', 'nenhuma conta escolhida automaticamente');
-    assert.ok(await sec.getByRole('button', { name: 'Revisar designação' }).isDisabled());
-    await admin.selectOption(ANA);
-    const until = new Date(Date.now() + 30 * 86400000).toLocaleDateString('en-CA');
-    await sec.getByLabel('Vigente até').fill(until);
-    await sec.getByLabel('Motivo da designação (auditoria)').fill('Ata da assembleia de dezembro');
-    await sec.getByRole('button', { name: 'Revisar designação' }).click();
-    await sec.getByText(/Designar Ana Síndica para corrigir encomendas de Residencial Teste/).waitFor();
-    await checkLayout(s, w, 'designação');
-    await sec.getByRole('button', { name: 'Confirmar designação' }).click();
-    const reauth = s.page.getByRole('dialog', { name: 'Confirme sua senha' });
-    await reauth.getByLabel('Senha').fill('senha-ficticia');
-    await reauth.getByRole('button', { name: 'Confirmar' }).click();
-    await sec.getByText(/Ana Síndica designado\(a\) até/).waitFor();
-    const sets = rpcs(s, 'platform_package_mandate_set');
-    assert.equal(sets.length, 2, 'repetida uma vez após a senha');
-    assert.deepEqual(sets[1].body, sets[0].body);
-    assert.equal(sets[1].body.p_user, ANA); assert.equal(sets[1].body.p_reason, 'Ata da assembleia de dezembro');
-    assert.ok(new Date(sets[1].body.p_until) > new Date(), 'vigência futura');
-    await sec.locator('li').getByText('Vigente').waitFor();
-    s.mandateFail = 0;
-    await sec.getByRole('button', { name: 'Revogar' }).click();
-    assert.ok(await sec.getByRole('button', { name: 'Confirmar revogação' }).isDisabled(), 'revogação exige motivo');
-    await sec.getByLabel('Motivo da revogação (auditoria)').fill('Mandato encerrado em assembleia');
-    await sec.getByRole('button', { name: 'Confirmar revogação' }).click();
-    await sec.locator('li').getByText('Revogado').waitFor();
-    assert.deepEqual(rpcs(s, 'platform_package_mandate_set').at(-1).body, { p_tenant: T, p_user: ANA, p_until: null, p_reason: 'Mandato encerrado em assembleia' });
-    await checkLayout(s, w, 'detalhe do condomínio');
-    await s.page.screenshot({ path: join(SHOTS, `package-mandates-${w}.png`) });
-    assert.deepEqual(s.errors, []); await s.ctx.close();
-
-    // 1b) Sem administrador identificado: opção visível, nada escolhido.
-    s = await open(w, h, { platform: true, admins: [] });
-    await s.page.goto(`${APP}/admin`);
-    await s.page.getByRole('button', { name: 'Condomínios', exact: true }).click();
-    await s.page.getByRole('button', { name: 'Ver detalhes' }).click();
-    await s.page.getByText(/Nenhum administrador ativo identificado/).waitFor();
-    assert.ok(await s.page.getByLabel('Administrador ativo').isDisabled());
-    assert.ok(await s.page.getByRole('button', { name: 'Revisar designação' }).isDisabled());
-    assert.equal(rpcs(s, 'platform_package_mandate_set').length, 0);
-    assert.deepEqual(s.errors, []); await s.ctx.close();
-
-    // 2) Relatórios: síndico designado troca a unidade de encomenda em aberto.
-    s = await open(w, h);
+    // 1) Relatórios: o síndico troca a unidade de encomenda em aberto.
+    let s = await open(w, h);
     await s.page.goto(`${APP}/c/residencial-teste/relatorios`);
     await s.page.locator('tr', { hasText: 'BR111' }).getByRole('button', { name: 'Foto e rastreio' }).click();
-    dlg = s.page.getByRole('dialog', { name: 'Foto e rastreio' });
+    let dlg = s.page.getByRole('dialog', { name: 'Foto e rastreio' });
     await dlg.getByRole('button', { name: 'Corrigir registro' }).click();
     dlg = s.page.getByRole('dialog', { name: 'Corrigir registro' });
     const review = dlg.getByRole('button', { name: 'Revisar correção' });
@@ -213,7 +153,7 @@ try {
     dlg = s.page.getByRole('dialog', { name: 'Foto e rastreio' });
     await dlg.getByLabel('Código de rastreio').waitFor();
     await s.page.waitForTimeout(300);
-    assert.equal(await dlg.getByRole('button', { name: /Corrigir registro|Retificar registro/ }).count(), 0, 'sem mandato: sem correção');
+    assert.equal(await dlg.getByRole('button', { name: /Corrigir registro|Retificar registro/ }).count(), 0, 'recusa do servidor: sem correção');
     await dlg.getByLabel('Código de rastreio').fill('BR333Y');
     await dlg.getByRole('button', { name: 'Salvar rastreio' }).click();
     await s.page.getByText('Rastreio atualizado.').waitFor();
@@ -245,7 +185,7 @@ try {
   assert.equal(await s.page.getByRole('button', { name: 'Foto e rastreio' }).count(), 0);
   assert.equal(rpcs(s, 'package_correction_context').length, 0);
   assert.deepEqual(s.errors, []); await s.ctx.close();
-  console.log(`OK: designação e correção de encomendas (simulado) em 1440 e 390; hosts externos bloqueados: ${[...external].join(', ') || 'nenhum'}.`);
+  console.log(`OK: correção de encomendas (simulado) em 1440 e 390; hosts externos bloqueados: ${[...external].join(', ') || 'nenhum'}.`);
 } catch (e) {
   // Diagnóstico: texto visível e erros da última tela antes de culpar a interface.
   const s = opened.at(-1);

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft, CalendarDays, FileText, MapPin, MoreVertical, PackageCheck, PackagePlus, Search, Tablet, Undo2 } from 'lucide-react';
+import { ArrowRightLeft, BellRing, CalendarDays, FileText, MapPin, MoreVertical, PackageCheck, PackagePlus, PencilLine, Search, Tablet, Undo2 } from 'lucide-react';
 import { navigate, query } from '../../../lib/router';
 import { useRealtime, useTenant } from '../../../lib/tenant';
 import { rpc } from '../../../lib/api';
@@ -13,6 +13,7 @@ import { ReceiveForm } from './ReceiveForm';
 import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
 import { PickupModal, type PickupStart } from './PickupFlow';
 import { PackageTrackingModal } from '../PackageTrackingModal';
+import { isLate, LateLine, NoticeModal, ReopenModal, useNotices } from '../PackageNotice';
 import { ReceiptModal } from '../Receipt';
 
 /**
@@ -36,6 +37,13 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
   const [actions, setActions] = useState<PackageRow | null>(null);
   const [tracking, setTracking] = useState<PackageRow | null>(null);
+  // Administração: editar o registro, avisar as paradas há 72 h ou mais e reabrir exceção.
+  const manager = !totem && t.link.role === 'admin';
+  const [editing, setEditing] = useState<PackageRow | null>(null);
+  const [notice, setNotice] = useState<PackageRow | null>(null);
+  const [reopen, setReopen] = useState<PackageRow | null>(null);
+  const [lateOnly, setLateOnly] = useState(() => query('antigas') === '1');
+  const notices = useNotices(t.tenant.id, manager);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [move, setMove] = useState<PackageRow | null>(null);
   const [resolve, setResolve] = useState<PackageRow | null>(null);
@@ -63,9 +71,11 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
 
   const pre = (pending || []).filter((p) => p.status === 'PRE_REGISTRADA');
   const waiting = (pending || []).filter((p) => p.status !== 'PRE_REGISTRADA');
+  const late = manager ? waiting.filter((p) => isLate(p) && !flags[p.id]?.rejected_at) : [];
+  const base = manager && lateOnly ? late : waiting;
   const q = search.trim().toLowerCase();
   // Recusadas pelo morador primeiro (precisam de devolução).
-  const filtered = (q ? waiting.filter((p) => `${p.unit_block || ''} ${p.unit_label || ''} ${p.tracking_code || ''} ${p.recipient_name || ''}`.toLowerCase().includes(q)) : waiting)
+  const filtered = (q ? base.filter((p) => `${p.unit_block || ''} ${p.unit_label || ''} ${p.tracking_code || ''} ${p.recipient_name || ''}`.toLowerCase().includes(q)) : base)
     .slice().sort((a, b) => Number(!!flags[b.id]?.rejected_at) - Number(!!flags[a.id]?.rejected_at));
   const noUnits = units?.length === 0;
   const big = `${totem ? 'min-h-24 text-xl' : 'min-h-16 text-base'} rounded-2xl font-semibold flex items-center justify-center gap-2`;
@@ -173,10 +183,14 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         <Card className="space-y-3" data-tour="aguardando-lista">
           {totem && <p className="font-semibold">Aguardando retirada ({waiting.length})</p>}
           {searchBox}
+          {manager && late.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tempo de espera">
+            {([[false, `Todas (${waiting.length})`], [true, `Há mais de 72 h (${late.length})`]] as const).map(([v, l]) => (
+              <Button key={l} variant={lateOnly === v ? 'primary' : 'secondary'} aria-pressed={lateOnly === v} onClick={() => setLateOnly(v)}>{l}</Button>))}
+          </div>}
           {!pending ? <Spinner /> : filtered.length === 0 ? <Empty title="Nada aguardando retirada" /> : (
             <ul className="divide-y divide-line">
               {filtered.map((p) => { const f = flags[p.id]; return (
-                <li key={p.id} className={`py-3 flex items-center justify-between gap-2 ${f?.rejected_at ? 'border-l-4 border-danger bg-danger-bg pl-3 -ml-1 rounded-r-lg' : ''}`}>
+                <li key={p.id} className={`py-3 ${f?.rejected_at ? 'border-l-4 border-danger bg-danger-bg pl-3 -ml-1 rounded-r-lg' : ''}`}><div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex items-start gap-3"><CarrierLogo name={p.carrier} /><div className="min-w-0">
                     <p className="font-medium">{unitName(p.unit_block, p.unit_label, t.unitLabels)} <span className="text-muted font-normal">· {p.carrier}</span>
                       {f?.unidentified_reason && <> <Badge tone="warning">Morador não identificado</Badge></>}</p>
@@ -185,7 +199,8 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
                   </div></div>
                   <div className="flex shrink-0 gap-1">
                     {rowActions(p)}
-                  </div>
+                  </div></div>
+                  {manager && !f?.rejected_at && <LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} />}
                 </li>
               ); })}
             </ul>
@@ -193,7 +208,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </Card>
       )}
       {view === 'aguardando' && <KeywordsCard />}
-      {!prime && view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={!totem && t.link.role === 'admin' ? setTracking : undefined} />}
+      {!prime && view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={manager ? setTracking : undefined} onReopen={manager ? setReopen : undefined} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
       {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}
@@ -204,13 +219,19 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
       {tracking && <PackageTrackingModal key={tracking.id} tenantId={t.tenant.id} item={tracking} onClose={() => setTracking(null)}
         onSaved={() => { setTracking(null); toast.success('Rastreio atualizado.'); setHistoryVersion((v) => v + 1); void refresh(); }}
         onCorrected={(_, message) => { setTracking(null); toast.success(message); setHistoryVersion((v) => v + 1); void refresh(); }} />}
+      {editing && <PackageTrackingModal key={`e-${editing.id}`} edit tenantId={t.tenant.id} item={editing} onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void refresh(); }} onCorrected={(_, message) => { setEditing(null); toast.success(message); void refresh(); }} />}
+      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
+      {reopen && <ReopenModal pkg={reopen} onClose={() => setReopen(null)} onDone={() => { setReopen(null); toast.success('Encomenda reaberta. Ela voltou para a lista de espera.'); setHistoryVersion((v) => v + 1); void refresh(); }} />}
     {actions && (
         <Modal title={`${unitName(actions.unit_block, actions.unit_label, t.unitLabels)} · ${actions.carrier}`} onClose={() => setActions(null)}>
           <div className="space-y-3">
             <p className="text-sm text-muted">
               {actions.received_by_name && <>Recebido por {actions.received_by_name}. </>}{actions.courier_name && <>Entregador: {actions.courier_name}. </>}{actions.notified_at ? 'Moradores avisados.' : 'Aviso ainda não enviado.'}
             </p>
-            {!totem && t.link.role === 'admin' && <Button variant="secondary" className="w-full" onClick={() => { setTracking(actions); setActions(null); }}>Foto e rastreio</Button>}
+            {manager && <Button className="w-full" onClick={() => { setEditing(actions); setActions(null); }}><PencilLine className="w-4 h-4" /> Editar encomenda</Button>}
+            {manager && isLate(actions) && !flags[actions.id]?.rejected_at && <Button variant="secondary" className="w-full" onClick={() => { setNotice(actions); setActions(null); }}><BellRing className="w-4 h-4" /> Enviar aviso ao morador</Button>}
+            {manager && <Button variant="secondary" className="w-full" onClick={() => { setTracking(actions); setActions(null); }}>Foto e rastreio</Button>}
           {storage.length > 0 && <Button variant="secondary" className="w-full" onClick={() => { setMove(actions); setActions(null); }}><ArrowRightLeft className="w-4 h-4" /> Mover de local</Button>}
             <Button variant="secondary" className="w-full" onClick={() => { setResolve(actions); setActions(null); }}>Registrar exceção (devolução, extravio…)</Button>
           </div>
@@ -263,7 +284,7 @@ function KeywordsCard() {
   );
 }
 
-function HistorySearch({ onReceipt, onEdit, version = 0 }: { onReceipt: (id: string) => void; onEdit?: (p: PackageRow) => void; version?: number }) {
+function HistorySearch({ onReceipt, onEdit, onReopen, version = 0 }: { onReceipt: (id: string) => void; onEdit?: (p: PackageRow) => void; onReopen?: (p: PackageRow) => void; version?: number }) {
   const t = useTenant();
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<PackageRow[] | null>(null);
@@ -289,6 +310,7 @@ function HistorySearch({ onReceipt, onEdit, version = 0 }: { onReceipt: (id: str
                 <Badge tone={p.status === 'RETIRADA' ? 'success' : ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) ? 'danger' : 'warning'}>{STATUS_LABEL[p.status]}</Badge>
                 {p.status === 'RETIRADA' && <button className="text-secondary underline inline-flex items-center gap-1" onClick={() => onReceipt(p.id)}><FileText className="w-3 h-3" />Comprovante</button>}
                 {onEdit && <button type="button" className="min-h-11 text-secondary underline" onClick={() => onEdit(p)}>Foto e rastreio</button>}
+                {onReopen && ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) && <button type="button" className="min-h-11 text-secondary underline" onClick={() => onReopen(p)}>Reabrir</button>}
               </span>
             </li>
           ))}
