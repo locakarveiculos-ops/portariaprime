@@ -1,0 +1,158 @@
+# Telas novas por perfil, tema e largura na demonstração (360, 390, 820 e 1366 px)
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+ok   PP-12 PP-13 · sindico/entradas/light
+ok   PP-14 · sindico/plantao/light
+ok   PP-15 · sindico/ocorrencias/light
+ok   PP-08 · sindico/contestacoes/light
+ok   PP-07 · sindico/balcao/light
+ok   PP-10 · sindico/avisos-falhos/light
+ok   PP-11 · sindico/inventario/light
+ok   PP-16 · sindico/chaves/light
+ok   PP-17 · sindico/rondas/light
+ok   PP-27 · sindico/sem-porteiro/light
+ok   PP-30 PP-35 PP-37 · sindico/agenda/light
+ok   PP-28 PP-29 · sindico/garagem/light
+ok   PP-32 · sindico/empresas/light
+ok   PP-34 · sindico/temporada/light
+ok   PP-04 · sindico/ocupantes/light
+ok   PP-20 PP-21 · sindico/mapa/light
+ok   PP-23 PP-24 · sindico/passagens/light
+ok   PP-25 · sindico/interfone-contingencia/light
+ok   PP-26 · sindico/central-atendimento/light
+ok   PP-36 · sindico/documentos/light
+ok   PP-38 · sindico/manutencao/light
+ok   PP-39 PP-40 · sindico/financeiro/light
+ok   PP-41 · sindico/assembleias/light
+ok   PP-42 · sindico/convivencia/light
+ok   PP-46 · sindico/alertas/light
+ok   PP-43 · sindico/contingencia/light
+ok   PP-46 · sindico/saude/light
+ok   PP-45 · sindico/privacidade/light
+ok   PP-48 · sindico/integracoes/light
+ok   PP-50 · sindico/biometria/light
+ok   PP-49 · sindico/indicadores/light
+ok   PP-06 · sindico/implantacao/light
+ok   PP-02 · sindico/importacao/light
+ok   PP-03 PP-31 PP-33 · sindico/setores/light
+ok   PP-12 PP-13 · sindico/entradas/dark
+ok   PP-14 · sindico/plantao/dark
+ok   PP-15 · sindico/ocorrencias/dark
+ok   PP-08 · sindico/contestacoes/dark
+ok   PP-07 · sindico/balcao/dark
+ok   PP-10 · sindico/avisos-falhos/dark
+ok   PP-11 · sindico/inventario/dark
+ok   PP-16 · sindico/chaves/dark
+ok   PP-17 · sindico/rondas/dark
+ok   PP-27 · sindico/sem-porteiro/dark
+ok   PP-30 PP-35 PP-37 · sindico/agenda/dark
+ok   PP-28 PP-29 · sindico/garagem/dark
+ok   PP-32 · sindico/empresas/dark
+ok   PP-34 · sindico/temporada/dark
+ok   PP-04 · sindico/ocupantes/dark
+ok   PP-20 PP-21 · sindico/mapa/dark
+ok   PP-23 PP-24 · sindico/passagens/dark
+ok   PP-25 · sindico/interfone-contingencia/dark
+ok   PP-26 · sindico/central-atendimento/dark
+ok   PP-36 · sindico/documentos/dark
+ok   PP-38 · sindico/manutencao/dark
+ok   PP-39 PP-40 · sindico/financeiro/dark
+ok   PP-41 · sindico/assembleias/dark
+ok   PP-42 · sindico/convivencia/dark
+ok   PP-46 · sindico/alertas/dark
+ok   PP-43 · sindico/contingencia/dark
+ok   PP-46 · sindico/saude/dark
+ok   PP-45 · sindico/privacidade/dark
+ok   PP-48 · sindico/integracoes/dark
+ok   PP-50 · sindico/biometria/dark
+ok   PP-49 · sindico/indicadores/dark
+ok   PP-06 · sindico/implantacao/dark
+ok   PP-02 · sindico/importacao/dark
+ok   PP-03 PP-31 PP-33 · sindico/setores/dark
+ok   PP-12 PP-13 · porteiro/entradas/light
+ok   PP-14 · porteiro/plantao/light
+ok   PP-15 · porteiro/ocorrencias/light
+ok   PP-08 · porteiro/contestacoes/light
+ok   PP-07 · porteiro/balcao/light
+ok   PP-10 · porteiro/avisos-falhos/light
+ok   PP-11 · porteiro/inventario/light
+ok   PP-16 · porteiro/chaves/light
+ok   PP-17 · porteiro/rondas/light
+ok   PP-27 · porteiro/sem-porteiro/light
+ok   PP-30 PP-35 PP-37 · porteiro/agenda/light
+ok   PP-28 PP-29 · porteiro/garagem/light
+ok   PP-32 · porteiro/empresas/light
+ok   PP-34 · porteiro/temporada/light
+ok   PP-20 PP-21 · porteiro/mapa/light
+ok   PP-23 PP-24 · porteiro/passagens/light
+ok   PP-25 · porteiro/interfone-contingencia/light
+ok   PP-26 · porteiro/central-atendimento/light
+ok   PP-36 · porteiro/documentos/light
+ok   PP-38 · porteiro/manutencao/light
+ok   PP-42 · porteiro/convivencia/light
+ok   PP-46 · porteiro/alertas/light
+ok   PP-43 · porteiro/contingencia/light
+ok   PP-46 · porteiro/saude/light
+ok   PP-45 · porteiro/privacidade/light
+ok   PP-50 · porteiro/biometria/light
+ok   PP-06 · porteiro/implantacao/light
+ok   PP-03 PP-31 PP-33 · porteiro/setores/light
+ok   PP-12 PP-13 · porteiro/entradas/dark
+ok   PP-14 · porteiro/plantao/dark
+ok   PP-15 · porteiro/ocorrencias/dark
+ok   PP-08 · porteiro/contestacoes/dark
+ok   PP-07 · porteiro/balcao/dark
+ok   PP-10 · porteiro/avisos-falhos/dark
+ok   PP-11 · porteiro/inventario/dark
+ok   PP-16 · porteiro/chaves/dark
+ok   PP-17 · porteiro/rondas/dark
+ok   PP-27 · porteiro/sem-porteiro/dark
+ok   PP-30 PP-35 PP-37 · porteiro/agenda/dark
+ok   PP-28 PP-29 · porteiro/garagem/dark
+ok   PP-32 · porteiro/empresas/dark
+ok   PP-34 · porteiro/temporada/dark
+ok   PP-20 PP-21 · porteiro/mapa/dark
+ok   PP-23 PP-24 · porteiro/passagens/dark
+ok   PP-25 · porteiro/interfone-contingencia/dark
+ok   PP-26 · porteiro/central-atendimento/dark
+ok   PP-36 · porteiro/documentos/dark
+ok   PP-38 · porteiro/manutencao/dark
+ok   PP-42 · porteiro/convivencia/dark
+ok   PP-46 · porteiro/alertas/dark
+ok   PP-43 · porteiro/contingencia/dark
+ok   PP-46 · porteiro/saude/dark
+ok   PP-45 · porteiro/privacidade/dark
+ok   PP-50 · porteiro/biometria/dark
+ok   PP-06 · porteiro/implantacao/dark
+ok   PP-03 PP-31 PP-33 · porteiro/setores/dark
+ok   PP-12 PP-13 · morador/autorizar-visitas/light
+ok   PP-15 · morador/meus-pedidos/light
+ok   PP-08 · morador/contestacoes/light
+ok   PP-30 PP-35 PP-37 · morador/agenda/light
+ok   PP-28 PP-29 · morador/garagem/light
+ok   PP-32 · morador/empresas/light
+ok   PP-34 · morador/temporada/light
+ok   PP-04 · morador/ocupantes/light
+ok   PP-25 · morador/teste-interfone/light
+ok   PP-36 · morador/documentos/light
+ok   PP-39 PP-40 · morador/financeiro/light
+ok   PP-41 · morador/assembleias/light
+ok   PP-42 · morador/convivencia/light
+ok   PP-45 · morador/privacidade/light
+ok   PP-50 · morador/biometria/light
+ok   PP-12 PP-13 · morador/autorizar-visitas/dark
+ok   PP-15 · morador/meus-pedidos/dark
+ok   PP-08 · morador/contestacoes/dark
+ok   PP-30 PP-35 PP-37 · morador/agenda/dark
+ok   PP-28 PP-29 · morador/garagem/dark
+ok   PP-32 · morador/empresas/dark
+ok   PP-34 · morador/temporada/dark
+ok   PP-04 · morador/ocupantes/dark
+ok   PP-25 · morador/teste-interfone/dark
+ok   PP-36 · morador/documentos/dark
+ok   PP-39 PP-40 · morador/financeiro/dark
+ok   PP-41 · morador/assembleias/dark
+ok   PP-42 · morador/convivencia/dark
+ok   PP-45 · morador/privacidade/dark
+ok   PP-50 · morador/biometria/dark
+154/154 telas; erros de console/rede: 0

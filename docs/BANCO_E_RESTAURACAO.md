@@ -40,12 +40,12 @@ Achado do ensaio, já tratado no script: restaurar com `--no-owner` deixa as tab
 
 | Medida | Valor observado |
 |---|---|
-| Conteúdo | 317 tabelas, 28.782 linhas, 65 arquivos com checksum igual, 155 identidades |
+| Conteúdo | 317 tabelas, 28.697 linhas, 65 arquivos com checksum igual, 149 identidades |
 | Permissões conferidas (tabela, função e policy por papel) | 4.102, idênticas |
-| Backup criptografado | 35,7 s, 7.606 KiB |
-| Restauração | 19,1 s |
-| RTO (restauração, serviços no ar e login) | 58 s |
-| RPO (idade do backup no momento da falha simulada) | 36 s (o registro gravado depois do backup não voltou, como esperado) |
+| Backup criptografado | 57,0 s, 7.602 KiB |
+| Restauração | 31,7 s |
+| RTO (restauração, serviços no ar e login) | 78 s |
+| RPO (idade do backup no momento da falha simulada) | 57 s (o registro gravado depois do backup não voltou, como esperado) |
 
 Provado no destino: login com a senha original, senha errada recusada, comprovante com o mesmo protocolo, arquivo privado com o mesmo conteúdo, outro condomínio e conta sem vínculo sem acesso, funções de serviço negadas a síndico e anônimo.
 

@@ -1,0 +1,9 @@
+# Contingência sem internet no aplicativo compilado, com service worker
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+✔ PP-43 · sem internet: duas pendências anotadas, reinício do aparelho, envio único e conciliação (20429.6341ms)
+✔ PP-43 PP-05 · sair apaga a cópia local e a próxima conta não vê dados da anterior (13349.3774ms)
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+ℹ skipped 0

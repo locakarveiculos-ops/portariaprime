@@ -1,0 +1,13 @@
+# Administração, carteira, suporte, gravação, movimento e troca de condomínio · navegador e Supabase local
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+✔ PP-01 · quatro camadas na tela: pausar, restringir uma pessoa e retomar sem contratar (15163.3992ms)
+✔ PP-47 PP-05 · administradora só vê o delegado; revogar bloqueia o download preparado; suporte depende de autorização (17172.8894ms)
+PP-20 · OK · da ocorrência ao vídeo do canal certo, avanço, troca de trecho e clipe vinculado
+✔ PP-18 PP-20 PP-21 PP-22 · Super Admin libera por função; mapa, gravação com ticket e movimento exclusivo (27270.833ms)
+✔ PP-26 PP-05 · operador troca de condomínio com câmera aberta: vídeo para, pedido atrasado do anterior não aparece e o contexto vira o novo (23994.1431ms)
+✔ PP-51 PP-18 · Super Admin: ficha do condomínio mostra equipamento, suporte e prévia de encerramento bloqueada no servidor (5917.0137ms)
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+ℹ skipped 0

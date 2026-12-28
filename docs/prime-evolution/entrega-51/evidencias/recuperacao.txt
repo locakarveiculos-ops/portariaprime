@@ -1,0 +1,18 @@
+# PP-44 · recuperação de origem para destino novo: banco, arquivos, permissões, login e comprovante
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+• backup: 317 tabelas, 28697 linhas, 65 objetos, 7602 KiB criptografado
+• papéis próprios recriados sem login: ocr_eval
+• restaurado em cluster novo (porta 54339) e pasta de objetos separada
+• permissões idênticas (4102 verificações de tabela, função e policy por papel)
+• RPO observado: 57 s (registro gravado depois do backup não voltou, como esperado)
+• contagens idênticas em 317 tabelas
+• FKs válidas; nenhum anexo aponta para objeto inexistente
+• 65/65 objetos com checksum idêntico
+• 149 identidades com hash de senha restauradas (login pode ser verificado com o Auth apontando para o cluster restaurado)
+PASS restore físico. Relatório: <caminho-local>
+Para testar login no restaurado: pare o Auth e suba com DATABASE_URL na porta 54339; ou use scripts/restore-drill-login.mjs.
+• login com senha original; senha errada recusada (400); RTO observado 78 s (restauração + serviços + login)
+• comprovante PP-20261228-78031383 íntegro; outro condomínio, conta sem vínculo e função de serviço negados
+• arquivo privado com o mesmo conteúdo da origem; negado a outro condomínio
+PASS recuperação: 317 tabelas, 28697 linhas, 65 objetos, backup 57.0 s, restauração 31.7 s, RTO 78 s, RPO 57 s.

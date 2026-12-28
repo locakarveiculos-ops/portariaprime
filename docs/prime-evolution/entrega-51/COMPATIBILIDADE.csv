@@ -3,6 +3,9 @@ Fonte sintética;FFmpeg testsrc2 320×240;não se aplica;vídeo ao vivo;RTSP/TCP
 Fonte sintética;FFmpeg smptebars 480×270;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;2;bancada local;aprovado em laboratório;2026-12-28;evidencias/video.txt;não é câmera
 Fonte sintética;FFmpeg testsrc 384×216;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;3;bancada local;aprovado em laboratório, com perda e retomada;2026-12-28;evidencias/video.txt;não é câmera
 Fonte sintética;FFmpeg smptehdbars 640×360;não se aplica;vídeo ao vivo;RTSP/TCP H.264 para HLS;4;bancada local;aprovado em laboratório;2026-12-28;evidencias/video.txt;não é câmera
+Fonte sintética;9 fontes FFmpeg 320×180 a 640×360;não se aplica;mosaico;RTSP/TCP H.264 para HLS;9;Windows nativo;aprovado em laboratório, 2 repetições;2026-12-28;evidencias/video.txt;no Linux emulado não abriu em 120 s
+Fonte sintética;16 fontes FFmpeg 320×180 a 640×360;não se aplica;mosaico;RTSP/TCP H.264 para HLS;16;Windows nativo;aprovado em laboratório, 3 repetições;2026-12-28;evidencias/video.txt;medir no computador da portaria antes de liberar
+Fonte sintética;32 fontes;não se aplica;mosaico;RTSP/TCP H.264 para HLS;32;não executado;não medido;;;opção bloqueada
 Fonte sintética;arquivos MP4 gerados;não se aplica;gravação;arquivo local no gateway;1;teste do agente Go;aprovado em laboratório;2026-12-28;evidencias/gateway-go.txt;não lê o disco do DVR
 Fonte sintética;motor simulado;não se aplica;movimento;ticket próprio e parada automática;1;teste do agente Go e tela;aprovado em laboratório;2026-12-28;evidencias/gateway-go.txt;sem motor físico
 Simulador;controladora simulada;não se aplica;comando e sensor;contrato assinado;1;banco e agente;aprovado em laboratório;2026-12-28;evidencias/banco.txt;nenhum relé ou fechadura

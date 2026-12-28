@@ -1,0 +1,71 @@
+# Suítes que já existiam antes desta entrega, reexecutadas ao final
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+## Tipos, compilação, banco, API, operações e PWA
+Código testado: e86b27a8742e93d2078518297961dd6419fde06f árvore c28b3e56aae8d2738da966191f2830cacd52652e
+typecheck saida=0 (61 s)
+lint saida=0 (31 s)
+build saida=0 (57 s)
+test:db saida=0 (735 s) ℹ tests 324 ℹ pass 323 ℹ fail 0 ℹ skipped 1
+test:api saida=0 (149 s) ℹ tests 429 ℹ pass 427 ℹ fail 0 ℹ skipped 2
+test:operations saida=0 (37 s) 1366 central OK
+test:pwa saida=0 (19 s) PASS: novo worker oferece atualização; preserva rascunho até o clique; clique recarrega.
+pwa: troca da versão publicada para esta saida=0 (9 s) PASS: novo worker oferece atualização; preserva rascunho até o clique; clique recarrega.
+FIM-PORTOES
+
+## Sistema integrado
+ok     supabase-real (26 s)
+ok     jornada (41 s)
+ok     cadastro (41 s)
+ok     totem (17 s)
+ok     termo (58 s)
+ok     divulgacao (61 s)
+ok     painel (16 s)
+ok     concorrencia (11 s)
+ok     jornadas (379 s)
+ok     administracao (91 s)
+ok     offline (35 s)
+ok     inclusao (29 s)
+ok     formularios (350 s)
+ok     carga (233 s)
+
+## Telas que já existiam (Vite = segunda execução, para ensaios que importam o código-fonte)
+prime-modules-off saida=0 (56 s)
+modules-demo saida=0 (17 s)
+portaria-v3-demo saida=0 (22 s)
+concierge-p1-demo saida=0 (20 s)
+demo-offline saida=0 (36 s)
+themes-demo saida=0 (14 s)
+sindico-atlantico (partes 1,2,3,4,5,6,7,8) saida=0 (213 s)
+sindico-atlantico (partes 9,10,11,12) saida=0 (45 s)
+super-admin-grafite saida=0 (143 s)
+portaria-morador-prime (partes 1,2,3,4,5,6,7) saida=0 (323 s)
+portaria-morador-prime (partes 8,9,10,11,12) saida=0 (298 s)
+resident-qr-contrast saida=1, com Vite 0 (45 s)
+tier-admin saida=0 (21 s)
+tier-offers saida=0 (84 s)
+tier-pricing saida=0 (24 s)
+comodato-admin saida=0 (14 s)
+meta-costs-admin saida=0 (13 s)
+ocr-pilot-admin saida=0 (13 s)
+package-corrections saida=0 (42 s)
+package-release-demo saida=1, com Vite 0 (26 s)
+pickup-photo-camera saida=1, com Vite 0 (26 s)
+pickup-photo-kiosk saida=1, com Vite 0 (15 s)
+device-ocr-ui saida=0 (3 s)
+portaria-ocr-review saida=1, com Vite 0 (35 s)
+portaria-steps-mobile saida=0 (14 s)
+portaria-suggestions saida=0 (8 s)
+batch-forty saida=1, com Vite 0 (34 s)
+batch-receive saida=0 (17 s)
+announcements-demo saida=0 (18 s)
+announcement-files-demo saida=0 (21 s)
+announcement-video-popup-demo saida=1, com Vite 0 (14 s)
+carriers-demo saida=0 (5 s)
+install-app-demo saida=0 (7 s)
+whatsapp-chat-demo saida=0 (4 s)
+assistant-demo saida=1, com Vite 1 (46 s)
+public-pages saida=1, com Vite 1 (64 s)
+landing-prime saida=0 (154 s)
+planos-digitacao-impressao saida=0 (23 s)
+FIM-TELAS

@@ -1,0 +1,32 @@
+# gateway/agent · Debian 13 em máquina virtual local (emulada): go vet, go test -race, builds. TestPP18 = PP-18, TestPP20 = PP-20, TestPP22 = PP-22, TestPP25 = PP-25; assinatura usada por PP-24
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+vet=0
+--- PASS: TestAcceptRejectsEverythingButAValidFreshCommand (0.34s)
+--- PASS: TestOutboxPersistsOrderAndDeadLetters (0.05s)
+--- PASS: TestRTSPProbeAndONVIFParsing (0.10s)
+--- PASS: TestReportNeverSendsCredentialsOrRealSensor (0.01s)
+--- PASS: TestEndToEndAgainstFakeCloud (0.34s)
+--- PASS: TestAcceptsCommandSignedByNodeServer (0.05s)
+--- PASS: TestReaderScope (0.96s)
+--- PASS: TestPP20ArquivoPorTrecho (1.04s)
+--- PASS: TestPP22MotorComHomemMorto (4.62s)
+--- PASS: TestPP25DiscadorSIP (0.21s)
+--- PASS: TestPP18FonteTelemetriaEEventos (0.12s)
+--- PASS: TestPP18RotacaoInterrompida (0.07s)
+--- PASS: TestPP18AssistenteLocal (0.34s)
+--- PASS: TestPP25AssinaturaDaNuvem (0.06s)
+--- PASS: TestPP20PP18IndiceLongoEmPartes (16.45s)
+--- PASS: TestPP18RotacaoComServicoLigado (0.03s)
+--- PASS: TestPP22FluxoDeDetalhe (0.02s)
+--- PASS: TestPP22ReaderAcceptsDetailPath (0.00s)
+--- PASS: TestDVRPrivatePaths (0.05s)
+--- PASS: TestVideoDeny (0.05s)
+--- PASS: TestONVIFMediaAndMovement (0.69s)
+--- PASS: TestRecorderRejectsInvalidWindow (0.08s)
+--- PASS: TestUnresolvedONVIFIsIsolated (0.01s)
+PASS
+ok  	portariaprime/gateway-agent	27.325s
+race=0
+a32f35e601bfc0484cd29d317b9c2e156d03517c671f9c5c84e4505ee6451696  <bancada>
+cf806c6021ce2b9f76d8c18990d1308a43b27aac6566a78a062b89af63246b6f  <bancada>

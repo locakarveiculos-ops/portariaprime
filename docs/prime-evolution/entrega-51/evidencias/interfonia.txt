@@ -1,0 +1,23 @@
+# PP-25 · voz entre dois navegadores e HLS autenticado, mesma bancada
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+Voz OK · dois navegadores, áudio recebido nas duas pontas, mudo, encerramento e descarte do SDP.
+HLS OK · manifesto e segmentos com autenticação, reprodução e encerramento. 6 segmentos.
+media-loopback=0
+Voz · microfone recusado, aviso exibido e nenhuma ligação criada.
+HLS OK · manifesto e segmentos com autenticação, reprodução e encerramento. 5 segmentos.
+media-denied=0
+Voz OK · dois navegadores, áudio recebido nas duas pontas, mudo, encerramento e descarte do SDP.
+HLS OK · manifesto e segmentos com autenticação, reprodução e encerramento. 5 segmentos.
+media-padrao=0
+
+## Tentativa anterior, com falha de segmentação do Node na CPU emulada no caso loopback (repetida acima)
+Segmentation fault
+media-loopback=139
+media-denied=0
+media-padrao=0
+
+## Sem rota de áudio, em espaço de rede só com loopback
+Voz · sem rota de áudio, falha sinalizada e nenhuma ligação pendente.
+HLS OK · manifesto e segmentos com autenticação, reprodução e encerramento. 5 segmentos.
+media-no-ice=0

@@ -1,0 +1,85 @@
+# Ensaios anteriores no Supabase local desta entrega
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+
+## supabase-real
+✔ trial real de 1 mês criado no servidor, sem cobrança antecipada (22096.9147ms)
+✔ mesmo bloco/unidade nos dois condomínios; A não vê nem grava em B (207.1514ms)
+✔ convites: porteiro e morador entram; intruso e endereço não dão acesso (329.9839ms)
+✔ recebimento, foto no bucket privado, QR, retirada com assinatura e comprovante (1793.6307ms)
+✔ revogação vale imediatamente com JWT ainda válido (67.8911ms)
+✔ anônimo e cliente comum não alcançam funções de serviço nem cobrança (42.8774ms)
+ℹ tests 6
+ℹ pass 6
+ℹ fail 0
+ℹ skipped 0
+
+## jornada
+• síndico entra e cadastra o condomínio com mês grátis (sem cartão)
+• personaliza a marca
+• cadastra local de guarda
+• cadastra unidade e convida porteiro e morador
+• porteiro e morador aceitam os convites
+• porteiro registra a encomenda (digitação manual)
+• morador vê a encomenda e gera o QR
+• porteiro entrega com assinatura (sem QR: justificativa auditada)
+• persistência após recarregar e relatório do síndico
+• assinatura mostra mês grátis com término e bloqueia cobrança antecipada
+PASS jornada completa: cadastro, trial, marca, local, unidade, convites, recebimento, QR, entrega, comprovante, relatório, assinatura.
+
+## cadastro
+• fixtures: condomínio com blocos A/B e unidades reais; outro condomínio para isolamento
+• portal → "Criar minha conta" abre o cadastro completo (celular 390px)
+• validação no envio: campos destacados, nenhuma conta criada
+• preenche, clique duplo no envio → 1 conta, 1 pedido; tela "Cadastro recebido com sucesso!"
+• F5 mantém a tela de recebido; sair e entrar só com e-mail e senha não pede dados de novo
+• síndico: contador no menu, pedido com dados e aceite; aprova
+• morador: "Acompanhar minha solicitação" entra no app; novo login vai direto ao app
+• conectado com conta da equipe: "Entrar como morador" troca de conta e abre o LOGIN (não o cadastro)
+• e-mail já cadastrado: orienta a entrar, sem criar outra conta
+• confirmação de e-mail (rascunho no servidor): 1º login cria o pedido sem perguntar nada
+• termo mudou entre cadastro e confirmação: revisa com dados preenchidos e aceite desmarcado
+• recusa: morador vê o motivo e reenvia com os dados anteriores
+• isolamento: conta do condomínio A no portal B vê só as unidades e o termo de B
+OK resident-signup
+
+## totem
+• fixtures: condomínio, unidades 12B e 34, estantes, porteiro, 3+1 moradores
+• Registrar encomenda: foto, unidade, local sugerido e guarda confirmada
+• Morador 2 gera QR; porteiro consulta (sem consumir) e entrega com assinatura + foto do item
+• 3 moradores da unidade: histórico, aviso e comprovante; outra unidade não vê
+• morador abre o link estável do comprovante (exige login)
+OK — totem ponta a ponta (e2emy7atsyh). Fixtures preservadas para diagnóstico.
+
+## termo
+• síndico cria o condomínio pelo onboarding
+• portal público: só morador (sem Administração/Portaria)
+• sem termo próprio: morador (conta sem rascunho) vê o termo padrão com o nome do condomínio
+• servidor: aceite do termo padrão com versão, hashes e hora do servidor; nada aceito sem hash
+• síndico: termo padrão vigente (sem aviso de bloqueio); contador no menu; fila com aceite; aprova
+• síndico cria termo PRÓPRIO (opcional) a partir do padrão e salva o rascunho
+• publicar exige senha recente: pede senha → senha errada recusada → certa publica
+• próximo morador aceita o termo próprio 2.0
+• nova versão 2.1: a 2.0 é arquivada com o aceite preservado
+OK privacy-term
+
+## divulgacao
+• síndico cria o condomínio
+• Configurações → Portal e aplicativo → Divulgação: 4 modelos com prévia
+• editar o cartaz, salvar e recarregar (persistiu no servidor)
+• baixar PNG: imagem real, QR legível levando só ao portal público
+• baixar PDF A4 válido
+• mensagem pronta, copiar e WhatsApp
+• restaurar padrão
+• larguras 320–1440 px sem rolagem horizontal
+• porteiro não vê o módulo e o servidor recusa
+OK divulgacao
+
+## painel
+• síndico cria o condomínio; base conhecida de encomendas (horários relativos a agora)
+• aba Análise: números da tela conferem com a definição
+• filtro por bloco altera os números; ranking traz as unidades certas
+• exportações: CSV, XLSX e PDF com o conteúdo da tela
+• larguras 320–1920 px: sem rolagem horizontal
+• permissões: porteiro não lê o dashboard; outro condomínio recusado
+OK dashboard-executive

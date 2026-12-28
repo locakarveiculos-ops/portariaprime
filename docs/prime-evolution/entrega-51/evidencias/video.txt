@@ -1,0 +1,122 @@
+# PP-19, PP-20 e PP-22 · fontes RTSP sintéticas, MediaMTX e agente reais em Linux virtual (emulado), Chrome nativo por ponte. Tempos de máquina emulada não preveem campo
+# Data: 28/12/2026. Dados fictícios, só loopback. Texto sanitizado, sem caminho pessoal, chave ou token.
+
+## Quatro canais, renovação
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 3003 ms
+PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em 9548 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+Reprodução 9 [
+Reprodução 18 [
+Reprodução 27 [
+Reprodução 36 [
+Reprodução 45 [
+Reprodução 54 [
+Reprodução 63 [
+PP-19 · OK · 4 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+dvr=0
+
+Nota: uma tentativa anterior terminou com falha de segmentação do Node na CPU emulada (dvr=139) e foi repetida; o registro dela foi sobrescrito.
+
+## Nove canais no Linux emulado: não abriu em 120 s (segunda de duas tentativas; a primeira, com os vídeos codificados na própria máquina, também não abriu)
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 3063 ms
+page.waitForFunction: Timeout 120000ms exceeded.
+nove=1
+
+## Capacidade em Windows nativo (agente com conferência 0600 dispensada só na cópia da bancada)
+
+### win-4-1
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2451 ms
+PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em 2708 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 4 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-4-2
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2448 ms
+PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em 3286 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 4 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-4-3
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2187 ms
+PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em 3308 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 4 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-9
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2524 ms
+PP-22 · OK · 9 canais simultâneos em Chromium. Do clique ao mosaico em 3363 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 9 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-9-2
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2220 ms
+PP-22 · OK · 9 canais simultâneos em Chromium. Do clique ao mosaico em 3339 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 9 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-16-1
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 3017 ms
+PP-22 · OK · 16 canais simultâneos em Chromium. Do clique ao mosaico em 3729 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 16 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-16-2
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2505 ms
+PP-22 · OK · 16 canais simultâneos em Chromium. Do clique ao mosaico em 3678 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 16 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+### win-16-3
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2203 ms
+PP-22 · OK · 16 canais simultâneos em Chromium. Do clique ao mosaico em 3705 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 16 vídeos avançando após 63 segundos, autorização renovada por canal
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+
+## Ensaio longo
+PP-19 · OK · pareamento, inventário, autorização, isolamento, canal incorreto e expiração
+PP-19 · OK · RTSP → HLS real. Primeiro manifesto em 2314 ms
+PP-19 · OK · quatro canais em Chromium, larguras 320, 384, 480 e 640. Do clique ao mosaico em 9080 ms
+PP-20 · OK · gravação sintética pelo leitor real: índice, lacuna de 20 s, reprodução, avanço e recusa fora do trecho, canal e público
+PP-19 · OK · 4 vídeos avançando após 63 segundos, autorização renovada por canal
+Longo · normal: Canal 1 137 s, Canal 2 139 s, Canal 3 137 s, Canal 4 138 s; emissões 6/5/4/4
+Longo · canal 3 sem sinal, demais seguem: Canal 1 189 s, Canal 2 191 s, Canal 3 indisponível, Canal 4 190 s; emissões 7/6/5/5
+Longo · canal 3 de volta: Canal 1 233 s, Canal 2 234 s, Canal 3 31 s, Canal 4 233 s; emissões 8/7/6/6
+Longo · rede lenta (+600 ms por requisição): Canal 1 278 s, Canal 2 279 s, Canal 3 75 s, Canal 4 278 s; emissões 10/9/7/8
+Longo · rede retomada: Canal 1 38 s, Canal 2 36 s, Canal 3 34 s, Canal 4 32 s; emissões 12/11/9/9
+Longo · regime: Canal 1 88 s, Canal 2 86 s, Canal 3 84 s, Canal 4 81 s; emissões 13/12/11/11
+Longo · regime: Canal 1 136 s, Canal 2 134 s, Canal 3 131 s, Canal 4 130 s; emissões 14/13/12/12
+Longo · regime: Canal 1 186 s, Canal 2 184 s, Canal 3 182 s, Canal 4 180 s; emissões 15/14/13/13
+Longo · regime: Canal 1 236 s, Canal 2 234 s, Canal 3 232 s, Canal 4 230 s; emissões 17/15/14/14
+Longo · regime: Canal 1 286 s, Canal 2 285 s, Canal 3 282 s, Canal 4 280 s; emissões 18/17/16/16
+PP-19 · OK · ensaio longo de 8.6 min: 13/13/13/13 emissões por canal, 32 sinais do gateway, perda e retomada de um canal, rede lenta e queda sem derrubar os demais
+PP-22 · OK · mosaico no subfluxo (320), canal sozinho em detalhe (1280) com ticket próprio, e volta
+PP-19 · OK · segmento protegido, aba oculta, módulo desligado e nova emissão negada
+longo=0
