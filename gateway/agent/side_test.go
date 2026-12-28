@@ -129,7 +129,12 @@ func TestPP22MotorComHomemMorto(t *testing.T) {
 	g.dead = 80 * time.Millisecond
 	var mu sync.Mutex
 	var moves []string
-	g.move = func(_ DeviceConfig, m string) error { mu.Lock(); defer mu.Unlock(); moves = append(moves, m); return nil }
+	g.move = func(_ DeviceConfig, m string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		moves = append(moves, m)
+		return nil
+	}
 	got := func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(moves, ",") }
 	p.motors = g
 	lease := "55555555-5555-4555-8555-555555555555"
@@ -460,5 +465,28 @@ func TestPP18AssistenteLocal(t *testing.T) {
 	stt, _ := OpenStore(cfg.StateDir)
 	if stt.S.GatewayID != id {
 		t.Error("vínculo perdido ao editar")
+	}
+}
+
+// Mesma assinatura produzida por api/_lib/command-sign.ts (chave descartável, só para este arquivo de teste).
+func TestPP25AssinaturaDaNuvem(t *testing.T) {
+	b, e := os.ReadFile("testdata/dial_by_node.json")
+	var v struct {
+		GatewayID string `json:"gateway_id"`
+		PublicKey string `json:"public_key"`
+		Dial      Dial   `json:"dial"`
+	}
+	if e != nil || json.Unmarshal(b, &v) != nil {
+		t.Fatal("arquivo de referência")
+	}
+	st, _ := OpenStore(t.TempDir())
+	st.S.GatewayID, st.S.CommandPublicKey = v.GatewayID, v.PublicKey
+	bad := v.Dial
+	bad.Target = "102"
+	if acceptDial(st, bad, time.Now()) == nil {
+		t.Error("destino trocado foi aceito")
+	}
+	if e := acceptDial(st, v.Dial, time.Now()); e != nil {
+		t.Fatal(e)
 	}
 }
