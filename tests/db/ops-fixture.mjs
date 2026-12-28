@@ -11,6 +11,12 @@ export const NEW = ['sites', 'setup_guide', 'occupancy', 'portaria_plus', 'notic
 export async function world({ modules = [...BASE, ...NEW] } = {}) {
   const x = await setup();
   const { db, A, B, uA } = x;
+  // PGlite tem uma única conexão: chamadas "ao mesmo tempo" são enfileiradas aqui. A disputa real entre conexões
+  // é provada em PostgreSQL verdadeiro (tests/e2e/ops-concurrency.mjs).
+  let queue = Promise.resolve();
+  for (const k of ['as', 'service']) { const run = db[k].bind(db); db[k] = (...a) => { const p = queue.then(() => run(...a)); queue = p.catch(() => {}); return p; }; }
+  db.rpc = (uid, fn, args = {}) => { const keys = Object.keys(args); return db.as(uid, `select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map((k) => args[k])).then((r) => r[0].r); };
+  await db.sql("update subscriptions set trial_ends_at = '2030-01-01'");
   for (const m of modules) await x.setModule(A, m, true);
   const unit = async (T, block, label) => (await db.sql('insert into units (tenant_id, block, label) values ($1,$2,$3) returning id', [T, block, label]))[0].id;
   const member = async (T, role, email, u = null, perms = []) => {
