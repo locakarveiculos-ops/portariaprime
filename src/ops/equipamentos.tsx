@@ -79,7 +79,7 @@ function RemotePage({ spec }: { spec: AreaSpec }) {
   const t = useTenant(), ops = useOps('remote_desk', undefined, 8000), v = ops.view, run = ops.run, mine = v?.items?.filter((i: Row) => i.mine && i.state === 'accepted').map((i: Row) => i.id).join() || '';
   useEffect(() => { if (!mine || DEMO) return; const beat = () => mine.split(',').forEach((id: string) => void run('beat', { id }, crypto.randomUUID()).catch(() => {})); beat(); const i = setInterval(() => document.visibilityState === 'visible' && beat(), 60000); return () => clearInterval(i); }, [mine, run]);
   const same = !v || v.tenant?.id === t.tenant.id;
-  return <div className="dk-page">{v && <div className="rounded-2xl bg-primary text-primary-fg px-5 py-3 font-semibold" role="status">Você está atendendo: {v.tenant?.name}</div>}{!same ? <Alert tone="danger">Os dados não são deste condomínio. Atualize a página.</Alert> : <OpsPage spec={spec} />}
+  return <div className="dk-page">{v && <div className="rounded-2xl bg-primary text-primary-fg px-5 py-3 font-semibold" role="status">Você está atendendo: {v.tenant?.name}</div>}{!same ? <><Header spec={spec} /><Alert tone="danger">Os dados não são deste condomínio. Atualize a página.</Alert></> : <OpsPage spec={spec} />}
     {v?.procedures?.length > 0 && <section className="space-y-2"><h2 className="font-semibold">Procedimentos deste condomínio</h2>{v?.procedures.map((p: Row) => <details key={p.id} className="rounded-xl border border-line px-4"><summary className="cursor-pointer min-h-11 content-center font-semibold">{p.title}</summary><p className="text-sm whitespace-pre-wrap pb-3">{p.steps}</p></details>)}</section>}</div>;
 }
 

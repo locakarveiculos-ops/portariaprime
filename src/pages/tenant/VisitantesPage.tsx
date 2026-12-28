@@ -28,11 +28,12 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
   const [error, setError] = useState<string | null>(null);
   const [invite, setInvite] = useState(false);
   const [shown, setShown] = useState<{ qr: string; name: string; until: string } | null>(null);
-  const load = useCallback(() => rpc<Data>('visitor_list', { p_tenant: t.tenant.id })
-    .then((r) => { setData(r); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
+  const on = t.hasModule('visitors');
+  const load = useCallback(async () => { if (!on) return; await rpc<Data>('visitor_list', { p_tenant: t.tenant.id })
+    .then((r) => { setData(r); setError(null); }).catch((e) => setError(e.message)); }, [t.tenant.id, on]);
   useEffect(() => { void load(); }, [load]);
   useRefreshWhileVisible(load, 30000);
-  if (!t.hasModule('visitors')) return <Alert tone="warning">O módulo Visitantes não está contratado neste condomínio. Fale com a administração do Portaria Prime.</Alert>;
+  if (!on) return <Alert tone="warning">O módulo Visitantes não está contratado neste condomínio. Fale com a administração do Portaria Prime.</Alert>;
   return (
     <>
       {t.isStaff ? <VisitorDesk data={data} error={error} load={load} onInvite={() => setInvite(true)} /> : <MyVisits data={data} error={error} load={load} onInvite={() => setInvite(true)} />}

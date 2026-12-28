@@ -31,7 +31,7 @@ export function ExitDialog({ visit, gone, onClose, onDone }: { visit: Leaving; g
       <Identity name={visit.visitor_name} unit={visit.unit} kind={visit.kind} />
       <Facts rows={visit.checked_in_at ? [['Entrou em', dateTime(visit.checked_in_at, t.tenant.timezone)], ['Tempo no local', stay(visit.checked_in_at)]] : []} />
       {error && <Alert tone="danger">{error}</Alert>}
-      {gone ? <Alert tone="warning">A saída desta pessoa já foi registrada em outro atendimento. A lista foi atualizada.</Alert>
+      {gone ? <Alert tone="warning">A saída desta pessoa já está registrada. A lista foi atualizada.</Alert>
         : <Note icon={LogOut}>Confirme que esta pessoa já saiu. O registro fica no histórico.</Note>}
     </ConfirmDialog>
   );

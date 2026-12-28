@@ -45,7 +45,7 @@ export function DevicesCard() {
         {full && <Alert tone="warning">{DEVICE_LIMIT_MSG}</Alert>}
         {data.devices.length === 0 ? <p className="text-sm text-muted">Nenhum aparelho gerenciado. Cadastre um tablet da portaria para começar.</p> : (
           <div className="overflow-x-auto -mx-4 px-4">
-            <table className="dk-stack w-full text-sm">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>
                 <th className="py-2 pr-3">Nome</th><th className="pr-3">Situação</th><th className="pr-3">Modelo / Android</th>
                 <th className="pr-3">Agente</th><th className="pr-3">Último contato</th><th className="pr-3">Bateria</th><th className="pr-3">Conformidade</th><th></th>

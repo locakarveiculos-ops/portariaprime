@@ -31,7 +31,7 @@ export default function OpsHub() {
     {!mine.length ? <Alert>Nenhum recurso adicional ligado neste condomínio.</Alert> : <>
       {mine.length > 8 && <div className="max-w-xl"><SearchBox label="Buscar área" placeholder="Buscar por função" value={q} onChange={setQ} /></div>}
       {!shown.length && <EmptyState icon={SearchX} title="Nada encontrado" text={q ? `Nenhuma área com “${q}”.` : 'Nenhuma área deste grupo está ligada para o seu acesso.'} action={q ? <Button variant="secondary" onClick={() => setQ('')}>Limpar busca</Button> : undefined} />}
-      {!staff && !q && t.hasModule('intercom') && <a href={`/c/${t.tenant.slug}/interfonia`} onClick={onLink} className="dk-area"><span className="dk-area-text"><strong>Interfone</strong></span><ChevronRight aria-hidden /></a>}
+      {!staff && !q && t.hasModule('intercom') && <a href={`/c/${t.tenant.slug}/interfonia`} onClick={onLink} className="dk-area"><span className="dk-area-text"><strong>Interfone</strong><span>Fale com a portaria pelo aplicativo.</span></span><ChevronRight aria-hidden /></a>}
       {groups.map((g) => { const Icon = ICON[g.id]; return <section key={g.id} aria-label={g.title} className="space-y-3">{!only && <h2 className="font-semibold">{g.title}</h2>}<ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{shown.filter((a) => of(a) === g.id).map((a) => <li key={a.key}><a href={`${base}?a=${a.key}`} onClick={onLink} className="dk-area">{Icon && <span className="dk-tile" data-tone="blue" aria-hidden><Icon /></span>}<span className="dk-area-text"><strong>{a.title}</strong><span>{a.info}</span></span><ChevronRight aria-hidden /></a></li>)}</ul></section>; })}
     </>}
   </div>;

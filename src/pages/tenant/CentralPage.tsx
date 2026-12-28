@@ -31,10 +31,11 @@ export function CentralPage() {
   const t = useTenant();
   const [ov, setOv] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => rpc<Overview>('concierge_overview', { p_tenant: t.tenant.id }).then((r) => { setOv(r); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
+  const on = t.hasModule('concierge');
+  const load = useCallback(async () => { if (!on) return; await rpc<Overview>('concierge_overview', { p_tenant: t.tenant.id }).then((r) => { setOv(r); setError(null); }).catch((e) => setError(e.message)); }, [t.tenant.id, on]);
   useEffect(() => { void load(); }, [load]);
   useRefreshWhileVisible(load, 20000);
-  if (!t.hasModule('concierge')) return <Alert tone="warning">O módulo Portaria não está contratado neste condomínio. Encomendas continuam em “Encomendas”.</Alert>;
+  if (!on) return <Alert tone="warning">O módulo Portaria não está contratado neste condomínio. Encomendas continuam em “Encomendas”.</Alert>;
   const base = `/c/${t.tenant.slug}`, go = (a: string) => navigate(`${base}/${a}`), admin = t.link.role === 'admin', visits = t.hasModule('visitors');
   const actions = (
     <DeskActions>

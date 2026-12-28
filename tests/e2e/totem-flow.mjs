@@ -144,7 +144,7 @@ try {
   }, [token, T]);
   assert.deepEqual(seen, [undefined, undefined, 'Prateleira 2'], 'consulta repetida não consome o QR');
   // Abre a entrega pela lista (mesmo modal); QR é validado na confirmação.
-  await page.getByRole('button', { name: 'Entregar', exact: true }).first().click();
+  await page.getByRole('button', { name: /^Entregar encomenda de/ }).first().click();
   const modal = page.getByRole('dialog', { name: 'Entregar encomenda' });
   await modal.getByLabel('Quem está retirando').fill('Maria Souza Santos');
   await modal.getByRole('button', { name: 'Avançar', exact: true }).click();

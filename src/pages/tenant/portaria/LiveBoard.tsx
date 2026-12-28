@@ -172,7 +172,7 @@ function QuickSearch({ onUnit, onOut }: { onUnit: (id: string) => void; onOut: (
           {res.visitors.map((v) => <div key={`v${v.id}`} className="px-3 py-2 flex items-center gap-2 min-h-11">
             <span className="flex-1">{v.name} {v.blocked && <Badge tone="danger">Bloqueado</Badge>} {v.inside_visit_id && <Badge tone="success">Dentro</Badge>}
               <span className="text-muted"> · {KIND[v.kind] || v.kind}{v.company ? ` · ${v.company}` : ''}</span></span>
-            {v.inside_visit_id && <Button variant="secondary" aria-label={`Registrar saída de ${v.name}`} onClick={() => onOut({ id: v.inside_visit_id!, visitor_name: v.name, unit: '', kind: v.kind, checked_in_at: '' })}><LogOut className="w-4 h-4" aria-hidden /> Registrar saída</Button>}</div>)}
+            {v.inside_visit_id && <Button variant="secondary" aria-label={`Registrar saída de ${v.name} (resultado da busca)`} onClick={() => onOut({ id: v.inside_visit_id!, visitor_name: v.name, unit: '', kind: v.kind, checked_in_at: '' })}><LogOut className="w-4 h-4" aria-hidden /> Registrar saída</Button>}</div>)}
           {res.vehicles.map((v, i) => <button key={`c${i}`} type="button" className="w-full text-left px-3 py-2 hover:bg-surface-2 min-h-11" disabled={!v.unit_id} onClick={() => v.unit_id && onUnit(v.unit_id)}>
             <Car className="inline w-4 h-4 mr-1" aria-hidden /><strong>{v.plate}</strong> <span className="text-muted">· {v.source === 'visita' ? `visitante ${v.visitor_name || ''} (dentro)` : [v.model, v.color].filter(Boolean).join(' ') || 'veículo cadastrado'}{v.unit ? ` · ${v.unit}` : ''}</span></button>)}
         </div>

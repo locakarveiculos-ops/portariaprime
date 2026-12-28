@@ -228,7 +228,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhuma encomenda com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="dk-stack w-full text-sm">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Unidade', 'Transportadora', 'Rastreio / protocolo', 'Recebida', 'Situação', 'Retirada por', 'Equipe'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((p) => (
@@ -354,7 +354,7 @@ function SendsReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhum envio com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="dk-stack w-full text-sm">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Data', 'Unidade', 'Morador / destino', 'Canal', 'Mensagem', 'Situação'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r) => { const s = shape(r); const [label, tone] = sendState(r); return (
@@ -446,7 +446,7 @@ function ResidentsReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nada com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="dk-stack w-full text-sm">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Unidade', 'Morador', 'Situação', 'Contato', 'Desde'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r, i) => (

@@ -3,6 +3,7 @@
 // Celular, tablet e desktop, sem rolagem horizontal. Uso: APP=http://127.0.0.1:3021 node tests/e2e/portaria-v3-demo.mjs
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
+import { openFromMenu } from './fixtures/menu.mjs';
 
 const APP = process.env.APP || 'http://127.0.0.1:3017';
 const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'msedge' });
@@ -31,8 +32,9 @@ for (const [label, viewport] of VIEWS) {
   await p.keyboard.type('Técnico');
   await p.getByLabel('Resultados da busca').getByText(/Técnico da Internet/).waitFor();
   // Saída pela lista "No condomínio agora".
-  const out = p.getByRole('button', { name: /Registrar saída de Técnico da Internet/ });
+  const out = p.getByRole('button', { name: /^Registrar saída de Técnico da Internet .*A-102$/ });
   await out.click();
+  await p.getByRole('dialog', { name: 'Registrar saída?' }).getByRole('button', { name: 'Confirmar saída' }).click();
   await out.waitFor({ state: 'detached' });
   await noOverflow(p, `${label}/central`);
   // Passagem de plantão.
@@ -47,12 +49,13 @@ for (const [label, viewport] of VIEWS) {
 
   // Entrada com placa e canal.
   await p.goto(`${APP}/c/demonstracao/visitantes?perfil=porteiro`);
-  await p.getByRole('button', { name: 'Entrada sem convite' }).click();
+  await p.getByRole('button', { name: /^Sem convite/ }).click();
   const dlg = p.getByRole('dialog', { name: 'Registrar entrada' });
   await dlg.getByLabel('Unidade').selectOption({ index: 1 });
   await dlg.getByLabel('Nome', { exact: true }).fill('Visita Com Carro');
   await dlg.getByLabel('Quem autorizou').fill('Morador');
   await dlg.getByLabel('Como autorizou').selectOption('whatsapp');
+  await dlg.getByText('Documento, empresa, placa e observação').click();
   await dlg.getByLabel(/Placa do veículo/).fill('abc-1d23');
   assert.equal(await dlg.getByLabel(/Placa do veículo/).inputValue(), 'ABC1D23', 'placa normalizada na digitação');
   await dlg.getByRole('button', { name: 'Registrar entrada' }).click();
@@ -61,15 +64,15 @@ for (const [label, viewport] of VIEWS) {
 
   // Síndico: bloqueios e convite recorrente.
   await p.goto(`${APP}/c/demonstracao/visitantes?perfil=admin`);
-  await p.getByRole('tab', { name: 'Bloqueios' }).click();
+  await openFromMenu(p, 'Pessoas bloqueadas');
   // A demonstração recria os dados a cada troca de perfil: usa o visitante de exemplo, que sempre existe.
   await p.getByPlaceholder('Buscar cadastro de visitante para bloquear').fill('Técnico');
-  await p.getByRole('button', { name: 'Bloquear' }).first().click();
+  await p.getByRole('button', { name: /^Bloquear/ }).first().click();
   const blk = p.getByRole('dialog', { name: /Bloquear/ });
   await blk.getByLabel('Motivo').fill('Comportamento agressivo na portaria');
   await blk.getByRole('button', { name: 'Bloquear' }).click();
   await p.getByLabel('Pessoas bloqueadas').getByText('Comportamento agressivo na portaria').waitFor();
-  await p.getByRole('tab', { name: 'Convites' }).click();
+  await openFromMenu(p, 'Convites');
   await p.getByRole('button', { name: 'Novo convite' }).click();
   const inv = p.getByRole('dialog', { name: 'Novo convite' });
   if (await inv.getByLabel('Unidade').count()) await inv.getByLabel('Unidade').selectOption({ index: 1 });

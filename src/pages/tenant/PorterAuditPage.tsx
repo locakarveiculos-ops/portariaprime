@@ -72,7 +72,7 @@ export function PorterAuditPage() {
     <Card className="space-y-3">
       <h2 className="font-semibold">Tentativas recentes de acesso</h2>
       <p className="text-xs text-muted">Fotos de login são retidas por 90 dias. Acesso à foto gera registro de auditoria.</p>
-      {data.attempts.length === 0 ? <Empty title="Nenhuma tentativa recente" /> : <div className="overflow-x-auto"><table className="dk-stack w-full text-sm">
+      {data.attempts.length === 0 ? <Empty title="Nenhuma tentativa recente" /> : <div className="overflow-x-auto"><table className="dk-sheet w-full text-sm">
         <thead><tr className="text-left border-b border-line text-muted"><th className="py-2">Data/Hora</th><th>Porteiro</th><th>Método</th><th>Resultado</th><th>Distância</th><th>Foto</th></tr></thead>
         <tbody className="divide-y divide-line">
           {data.attempts.map((a) => <tr key={a.id}>
