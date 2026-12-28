@@ -1,0 +1,35 @@
+// Base da Entrega 51: dois condomínios com unidades de mesmo número, equipe com dois porteiros e módulos ligados só em A.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setup } from './operations-fixture.mjs';
+
+export const uuid = () => crypto.randomUUID();
+export const BASE = ['visitors', 'concierge', 'incident', 'garage', 'cctv', 'access_control', 'intercom', 'remote_operations', 'analytics_ai'];
+export const NEW = ['sites', 'setup_guide', 'occupancy', 'portaria_plus', 'notice_recovery', 'parcel_inventory', 'custody', 'patrol', 'unattended', 'booking', 'business',
+  'lodging', 'documents', 'maintenance', 'condo_finance', 'assembly', 'community', 'continuity', 'privacy_desk', 'integrations', 'biometrics'];
+
+export async function world({ modules = [...BASE, ...NEW] } = {}) {
+  const x = await setup();
+  const { db, A, B, uA } = x;
+  for (const m of modules) await x.setModule(A, m, true);
+  const unit = async (T, block, label) => (await db.sql('insert into units (tenant_id, block, label) values ($1,$2,$3) returning id', [T, block, label]))[0].id;
+  const member = async (T, role, email, u = null, perms = []) => {
+    const id = await db.createUser(email, { name: email.split('@')[0] });
+    await db.sql("insert into tenant_memberships (tenant_id, user_id, role, status, permissions) values ($1,$2,$3,'active',$4)", [T, id, role, perms]);
+    if (u) await db.sql('insert into unit_memberships (tenant_id, unit_id, user_id) values ($1,$2,$3)', [T, u, id]);
+    return id;
+  };
+  const uA2 = await unit(A, 'B', '101'), uA3 = await unit(A, 'A', '102');
+  const porA2 = await member(A, 'porteiro', 'pa2@pm.invalid'), morA2 = await member(A, 'morador', 'ma2@pm.invalid', uA2);
+  const view = (uid, area, args = {}, T = A) => db.rpc(uid, 'ops_view', { p_tenant: T, p_area: area, p_args: args });
+  const act = (uid, area, action, data = {}, { T = A, request = uuid() } = {}) => db.rpc(uid, 'ops_do', { p_tenant: T, p_area: area, p_action: action, p_request: request, p_data: data });
+  const recent = async (uid, area, action, data = {}, T = A) => (await x.asRecent(uid, 'select public.ops_do($1,$2,$3,$4,$5) r', [T, area, action, uuid(), data]))[0].r;
+  const tick = () => db.service('select public.ops_tick() r').then((r) => r[0].r);
+  const one = async (sql, p = []) => (await db.sql(sql, p))[0];
+  return { ...x, uA2, uA3, porA2, morA2, unit, member, view, act, recent, tick, one };
+}
+
+/** Registra "PP-NN" no nome do teste: a evidência de execução fica rastreável por item. */
+export const item = (ids, name, fn) => test(`${[].concat(ids).join(' ')} · ${name}`, { timeout: 120000 }, fn);
+export const denied = (p, re = /permiss|Sem|Somente|contratado|restrit|desconhecida|vínculo/i) => assert.rejects(p, re);
+export { assert };
