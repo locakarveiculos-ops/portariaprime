@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 // ponytail: roteador mínimo por pathname (poucas rotas, sem dependência nova).
 // Trocar por react-router se surgirem rotas aninhadas/loaders.
@@ -23,6 +23,10 @@ export function usePath() {
 export function query(name: string) {
   return new URLSearchParams(location.search).get(name);
 }
+
+const onUrl = (fn: () => void) => { window.addEventListener('popstate', fn); return () => window.removeEventListener('popstate', fn); };
+/** Parâmetro da URL que acompanha a navegação: menu, voltar e avançar atualizam a tela sem remontar. */
+export const useQuery = (name: string) => useSyncExternalStore(onUrl, () => query(name), () => null);
 
 /** /c/:slug/:area? */
 export function matchTenant(path: string) {

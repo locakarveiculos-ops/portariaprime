@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Empty, Field, Select } from '../../../components/ui';
+import { PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff } from 'lucide-react';
+import { Alert, Badge, Button, Card, Field, Select } from '../../../components/ui';
+import { EmptyState, Note, Panel } from '../../../components/desk';
 import { api, rpc, friendly } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
 import { dateTime, unitName } from '../../../lib/format';
@@ -214,6 +216,8 @@ function Phone({ units }: { units: Unit[] }) {
     }
   };
   const incoming = calls.filter((c) => !c.mine && c.state === 'ringing');
+  // Unidade da conversa em andamento, só para mostrar com quem se fala.
+  const talk = calls.find((c) => c.id === live)?.unit;
   const finish = async (c: Call, action: string) => {
     try {
       await call(action, c.id);
@@ -227,11 +231,17 @@ function Phone({ units }: { units: Unit[] }) {
       <audio ref={audio} autoPlay />
       {error && <Alert tone="danger">{error}</Alert>}
       {live || busy ? (
-        <Card className="space-y-3">
-          <h2 className="font-semibold">
-            {connected ? 'Em conversa' : busy ? 'Preparando áudio…' : 'Conectando ou aguardando atendimento…'}
-          </h2>
-          <div className="flex flex-wrap gap-2">
+        <Card className="space-y-4">
+          <div className="flex items-center gap-3" role="status">
+            <span className="dk-tile" data-tone={connected ? 'sea' : 'amber'} aria-hidden><PhoneCall /></span>
+            <div className="min-w-0">
+              <h2 className="font-semibold text-lg">
+                {connected ? 'Em conversa' : busy ? 'Preparando áudio…' : 'Conectando ou aguardando atendimento…'}
+              </h2>
+              {talk && <p className="text-sm text-muted">{talk}</p>}
+            </div>
+          </div>
+          <div className="dk-call flex flex-wrap gap-2">
             {play && (
               <Button
                 onClick={() =>
@@ -256,18 +266,21 @@ function Phone({ units }: { units: Unit[] }) {
               </Button>
             )}
             <Button variant="danger" onClick={() => close()}>
-              Encerrar
+              <PhoneOff className="w-5 h-5" aria-hidden /> Encerrar
             </Button>
           </div>
         </Card>
       ) : (
         <>
           {incoming.map((c) => (
-            <Card key={c.id} className="space-y-2">
-              <h2 className="font-semibold">Chamada de {t.isStaff ? c.unit : 'Portaria'}</h2>
-              <div className="flex gap-2">
+            <Card key={c.id} className="space-y-4 dk-alert">
+              <div className="flex items-center gap-3" role="alert">
+                <span className="dk-tile" data-tone="amber" aria-hidden><PhoneIncoming /></span>
+                <h2 className="font-semibold text-lg">Chamada de {t.isStaff ? c.unit : 'Portaria'}</h2>
+              </div>
+              <div className="dk-call flex flex-wrap gap-2">
                 <Button onClick={() => begin(c)} disabled={DEMO}>
-                  Atender
+                  <PhoneCall className="w-5 h-5" aria-hidden /> Atender
                 </Button>
                 <Button variant="secondary" onClick={() => finish(c, 'decline')}>
                   Recusar
@@ -275,7 +288,7 @@ function Phone({ units }: { units: Unit[] }) {
               </div>
             </Card>
           ))}
-          <Card className="space-y-3">
+          <Card className="space-y-4">
             <Field label={t.isStaff ? 'Unidade de destino' : 'Minha unidade'}>
               <Select value={unit} onChange={(e) => choose(e.target.value)}>
                 <option value="">Selecione</option>
@@ -286,15 +299,15 @@ function Phone({ units }: { units: Unit[] }) {
                 ))}
               </Select>
             </Field>
-            <p className="text-sm text-muted">
+            <Note icon={PhoneCall}>
               O microfone só é solicitado ao ligar ou atender. Sem gravação. A chamada toca por até um minuto e a
               conversa dura até cinco minutos.
-            </p>
+            </Note>
             {DEMO ? (
               <Badge tone="warning">Áudio indisponível na demonstração</Badge>
             ) : (
-              <Button disabled={!unit} onClick={() => begin()}>
-                {t.isStaff ? 'Ligar para unidade' : 'Ligar para portaria'}
+              <Button className="w-full sm:w-auto" disabled={!unit} onClick={() => begin()}>
+                <PhoneCall className="w-5 h-5" aria-hidden /> {t.isStaff ? 'Ligar para unidade' : 'Ligar para portaria'}
               </Button>
             )}
           </Card>
@@ -306,24 +319,28 @@ function Phone({ units }: { units: Unit[] }) {
           {ring.alternative ? ` Sem resposta, use o telefone alternativo: ${ring.alternative}.` : ' Defina um telefone alternativo na contingência do interfone.'}
         </Alert>
       )}
-      <h2 className="font-semibold">Chamadas recentes</h2>
-      {!calls.length ? (
-        <Empty title="Sem chamadas recentes">O histórico de atendimento aparecerá aqui.</Empty>
-      ) : (
-        calls.map((c) => (
-          <div key={c.id} className="flex flex-wrap items-center gap-2 py-2 border-b border-line">
-            <Badge>{states[c.state]}</Badge>
-            <span className="text-sm">
-              {c.mine ? 'Efetuada' : 'Recebida'} · {c.unit} · {dateTime(c.created_at, t.tenant.timezone)}
-            </span>
-            {!live && !busy && (c.mine || c.picked) && ['ringing', 'answered'].includes(c.state) && (
-              <Button variant="secondary" onClick={() => finish(c, 'end')}>
-                Encerrar chamada anterior
-              </Button>
-            )}
-          </div>
-        ))
-      )}
+      <Panel title="Chamadas recentes">
+        {!calls.length ? (
+          <EmptyState icon={PhoneMissed} title="Sem chamadas recentes" text="O histórico de atendimento aparecerá aqui." />
+        ) : (
+          <ul className="dk-rows">{calls.map((c) => (
+            <li key={c.id} className="dk-line">
+              <div>
+                <p className="font-semibold">{c.unit}</p>
+                <p className="text-sm text-muted">{c.mine ? 'Efetuada' : 'Recebida'} · {dateTime(c.created_at, t.tenant.timezone)}</p>
+              </div>
+              <span className="dk-end">
+                <Badge tone={c.state === 'answered' ? 'success' : c.state === 'ringing' ? 'warning' : 'neutral'}>{states[c.state]}</Badge>
+                {!live && !busy && (c.mine || c.picked) && ['ringing', 'answered'].includes(c.state) && (
+                  <Button variant="secondary" onClick={() => finish(c, 'end')}>
+                    Encerrar chamada anterior
+                  </Button>
+                )}
+              </span>
+            </li>
+          ))}</ul>
+        )}
+      </Panel>
     </>
   );
 }

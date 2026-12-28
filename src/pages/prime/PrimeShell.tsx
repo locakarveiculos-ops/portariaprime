@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
+import { Building2, ChevronDown, ChevronsLeft, ChevronsRight, CirclePlay, Menu, X } from 'lucide-react';
 import { useAppearance } from '../../components/Appearance';
 import { PortariaPrimeLogo, PortariaPrimeSymbol } from '../../components/Brand';
 import { PortalHost } from '../../components/portal-host';
 import { onLink } from '../../lib/router';
 import type { Branding } from '../../lib/theme';
 import { PrimeContext, PrimeProfile } from './context';
+import '../../components/desk.css';
+import './fontes.css';
 import './prime.css';
 
 export interface PrimeItem { id: string; href: string; label: string; icon: React.ElementType; active: boolean; badge?: number; name?: string }
+/** `onToggle`: menu extenso, o título do grupo abre e fecha. Sem ele, o grupo fica sempre aberto. */
+export interface PrimeGroup { id?: string; title: string; items: PrimeItem[]; open?: boolean; onToggle?: () => void }
 export interface PrimeMenu { open: boolean; onOpen: () => void; onClose: (refocus: boolean) => void; button: React.RefObject<HTMLButtonElement | null>; drawer: React.RefObject<HTMLElement | null> }
 
 /** Cores padrão do cadastro (as mesmas de Configurações › Marca): iguais a elas, o condomínio não personalizou nada. */
@@ -17,10 +21,10 @@ const custom = (b: Branding | null | undefined) => (Object.keys(STANDARD) as (ke
   .filter((k) => b?.[k] && b[k]!.toUpperCase() !== STANDARD[k]).map((k) => k.slice(6));
 
 /** Moldura visual da portaria e do morador. Itens, permissões, avisos e estado chegam prontos de cada perfil. */
-export function PrimeShell({ profile, area, name, logo, branding, context, groups, bottom = [], tabs, menu, person, collapsed, onToggle, actions, invites, overlay, children }: {
+export function PrimeShell({ profile, area, name, logo, branding, context, groups, bottom = [], tabs, menu, person, collapsed, onToggle, actions, invites, tutorial, overlay, children }: {
   profile: PrimeProfile; area: string; name: string; logo: string | null; branding: Branding | null | undefined; context: React.ReactNode;
-  groups: { title: string; items: PrimeItem[] }[]; bottom?: PrimeItem[]; tabs: PrimeItem[]; menu?: PrimeMenu; person: { name: string; role: string };
-  collapsed: boolean; onToggle: () => void; actions: React.ReactNode; invites?: React.ReactNode; overlay?: React.ReactNode; children: React.ReactNode;
+  groups: PrimeGroup[]; bottom?: PrimeItem[]; tabs: PrimeItem[]; menu?: PrimeMenu; person: { name: string; role: string };
+  collapsed: boolean; onToggle: () => void; actions: React.ReactNode; invites?: React.ReactNode; tutorial?: { accept: () => void; dismiss: () => void }; overlay?: React.ReactNode; children: React.ReactNode;
 }) {
   const palette = useAppearance().palette !== 'condo';
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -41,10 +45,21 @@ export function PrimeShell({ profile, area, name, logo, branding, context, group
   const nav = (
     <div className="pr-scroll">
       <nav aria-label="Principal">
-        {groups.map((g) => <div key={g.title} className="pr-group" role="group" aria-label={g.title}><p className="pr-group-title" aria-hidden>{g.title}</p>{g.items.map((i) => link(i, 'pr-item'))}</div>)}
+        {groups.map((g) => (
+          <div key={g.id || g.title} className="pr-group" role="group" aria-label={g.title || undefined} data-closed={g.open === false || undefined}>
+            {g.onToggle ? <button type="button" className="pr-group-title" aria-expanded={g.open !== false} onClick={g.onToggle}>{g.title}<ChevronDown aria-hidden /></button> : g.title && <p className="pr-group-title" aria-hidden>{g.title}</p>}
+            {g.items.map((i) => link(i, 'pr-item'))}
+          </div>
+        ))}
       </nav>
       {bottom.length > 0 && <div className="pr-group pr-bottom">{bottom.map((i) => link(i, 'pr-item'))}</div>}
     </div>
+  );
+  // Fora da área que rola: não cobre nenhum item do menu.
+  const guide = tutorial && (
+    <div className="pr-tutorial"><p><CirclePlay aria-hidden /><span>Primeira vez aqui?</span></p>
+      <button type="button" onClick={() => { menu?.onClose(false); tutorial.accept(); }}>Fazer o tutorial</button>
+      <button type="button" className="pr-later" onClick={tutorial.dismiss}>Agora não</button></div>
   );
   const crest = (alt = '') => logo ? <img src={logo} alt={alt} className="pr-crest" /> : <span className="pr-crest"><Building2 aria-hidden /></span>;
   const who = <div className="pr-person" title={person.name}><span className="pr-avatar" aria-hidden>{person.name.trim().split(/[\s.@_-]+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase()}</span><div><p>{person.name}</p><p>{person.role}</p></div></div>;
@@ -55,7 +70,7 @@ export function PrimeShell({ profile, area, name, logo, branding, context, group
         <div className="pp-prime" data-profile={profile} data-mini={collapsed || undefined} data-brand={palette ? 'palette' : custom(branding).join(' ') || undefined}>
           <aside className="pr-side" aria-label="Menu lateral">
             <div className="pr-brand"><PortariaPrimeLogo className="pr-logo" /><PortariaPrimeLogo onDark className="pr-logo pr-logo-dark" /><PortariaPrimeSymbol className="pr-symbol" /></div>
-            {nav}
+            {nav}{guide}
             <button type="button" onClick={onToggle} className="pr-toggle" aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}>{collapsed ? <ChevronsRight aria-hidden /> : <><ChevronsLeft aria-hidden /><span aria-hidden>Recolher</span></>}</button>
             {who}
           </aside>
@@ -64,7 +79,7 @@ export function PrimeShell({ profile, area, name, logo, branding, context, group
               <div className="pr-scrim" onClick={() => menu.onClose(true)} />
               <aside ref={menu.drawer} className="pr-side">
                 <div className="pr-brand">{crest()}<p className="pr-name">{name}</p><button type="button" onClick={() => menu.onClose(true)} className="pr-close" aria-label="Fechar menu"><X aria-hidden /></button></div>
-                {nav}{who}
+                {nav}{guide}{who}
               </aside>
             </div>
           )}

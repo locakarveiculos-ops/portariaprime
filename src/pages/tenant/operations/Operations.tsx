@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChartColumn, RefreshCw } from 'lucide-react';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, toast } from '../../../components/ui';
+import { ChartColumn, ClipboardCheck, PackageCheck, PackagePlus, RefreshCw, TrendingUp } from 'lucide-react';
+import { Alert, Badge, Button, Card, Field, Input, Modal, toast } from '../../../components/ui';
+import { EmptyState, PageHead, Panel, Stat } from '../../../components/desk';
 import { friendly, newKey, rpc } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
 import { dateTime } from '../../../lib/format';
@@ -9,7 +10,6 @@ import { DEMO } from '../../../demo/mode';
 import { Cameras } from './Video';
 import { useBoardData } from './useBoardData';
 import { Intercom } from './Intercom';
-import { PageTitle } from '../atlantico/context';
 import { Related } from '../../../ops/Related';
 
 const related: Record<string, string[]> = { cameras: ['mapa'], 'controle-acesso': ['passagens'], interfonia: ['interfone-contingencia', 'teste-interfone'], 'central-remota': ['central-atendimento'], inteligencia: ['indicadores'] };
@@ -43,13 +43,8 @@ export default function Operations({ area }: { area: string }) {
   const [key, title, info] = pages[area as keyof typeof pages];
   const enabled = t.hasModule(key);
   return (
-    <section className="space-y-4">
-      <header>
-        <div className="text-sm text-muted">{t.tenant.name}</div>
-        <PageTitle>{title}</PageTitle>
-        <p className="text-sm text-muted">{info}</p>
-      </header>
-      <Related keys={related[area] || []} />
+    <section className="dk-page">
+      <PageHead title={title} sub={info} />
       {!enabled ? (
         <Alert tone="warning">Módulo desligado neste condomínio.</Alert>
       ) : key === 'analytics_ai' && t.link.role !== 'admin' ? (
@@ -57,9 +52,9 @@ export default function Operations({ area }: { area: string }) {
       ) : key !== 'intercom' && !t.isStaff ? (
         <Alert tone="warning">Acesso restrito à equipe.</Alert>
       ) : (
-        <div key={key} className="space-y-4">
+        <div key={key} className="dk-page">
           {DEMO && (
-            <Alert>Ambiente de demonstração com dados fictícios. Nenhum dispositivo real está conectado.</Alert>
+            <p className="text-sm text-muted" role="note">Ambiente de demonstração com dados fictícios. Nenhum dispositivo real está conectado.</p>
           )}
           {key === 'intercom' ? (
             <Intercom />
@@ -76,6 +71,7 @@ export default function Operations({ area }: { area: string }) {
           )}
         </div>
       )}
+      <Related keys={related[area] || []} />
     </section>
   );
 }
@@ -210,28 +206,29 @@ function Board({ module }: { module: string }) {
         <Alert>
           O registro é manual. Nenhum portão abre com a aprovação. Confirme a identidade presencialmente.
         </Alert>
-      ) : (
-        <div className="flex flex-wrap gap-2">
+      ) : desks.length > 0 && (
+        <nav aria-label="Condomínios atendidos" className="dk-seg dk-sections">
           {desks.map((d) => (
-            <Button
+            <button
               key={d.slug}
-              variant={t.tenant.slug === d.slug ? 'primary' : 'secondary'}
+              type="button"
+              aria-pressed={t.tenant.slug === d.slug}
               onClick={() => navigate('/c/' + d.slug + '/central-remota')}
             >
               {d.name} · {d.waiting} na fila
-            </Button>
+            </button>
           ))}
-        </div>
+        </nav>
       )}
-      <Card>
+      <Panel title={access ? 'Nova autorização' : 'Novo pedido'}>
         <form
-          className="flex flex-wrap items-end gap-3"
+          className="dk-pad flex flex-wrap items-start gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             void run('create', key.current);
           }}
         >
-          <div className="grow min-w-0 w-60">
+          <div className="grow min-w-0 basis-60">
             <Field
               label={access ? 'Ponto de acesso e referência da visita' : 'Novo atendimento'}
               hint="Evite documentos, telefones e dados sensíveis."
@@ -249,7 +246,7 @@ function Board({ module }: { module: string }) {
               />
             </Field>
           </div>
-          <label className="flex items-center gap-2 min-h-11">
+          <label className="flex items-center gap-2 min-h-11 sm:mt-6">
             <input
               type="checkbox"
               checked={urgent}
@@ -260,27 +257,27 @@ function Board({ module }: { module: string }) {
             />{' '}
             Urgente
           </label>
-          <Button type="submit" disabled={busy || title.trim().length < 4}>
+          <Button type="submit" className="sm:mt-6" disabled={busy || title.trim().length < 4}>
             {access ? 'Solicitar autorização' : 'Adicionar à fila'}
           </Button>
         </form>
-      </Card>
+      </Panel>
       {error && !edit && <Alert tone="danger">{error}</Alert>}
-      <div className="flex flex-wrap gap-2 items-center">
-        <Button variant={!history ? 'primary' : 'secondary'} onClick={() => archive(false)}>
-          Em aberto · {current.length}
-        </Button>
-        <Button variant={history ? 'primary' : 'secondary'} onClick={() => archive(true)}>
-          Histórico recente
-        </Button>
-        <Button variant="ghost" aria-label="Atualizar fila" onClick={load}>
-          <RefreshCw size={17} />
-        </Button>
-      </div>
+      <Panel
+        title={history ? 'Histórico recente' : access ? 'Autorizações' : 'Fila de atendimento'}
+        count={items.length}
+        tools={<>
+          <div className="dk-seg" role="group" aria-label="Mostrar">
+            <button type="button" aria-pressed={!history} onClick={() => archive(false)}>Em aberto · {current.length}</button>
+            <button type="button" aria-pressed={history} onClick={() => archive(true)}>Histórico recente</button>
+          </div>
+          <Button variant="ghost" className="px-3" aria-label="Atualizar fila" onClick={load}><RefreshCw size={17} /></Button>
+        </>}
+      >
       {!items.length ? (
-        <Empty title={history ? 'Sem registros recentes' : 'Fila em dia'}>Nenhum item nesta seleção.</Empty>
+        <EmptyState icon={ClipboardCheck} title={history ? 'Sem registros recentes' : 'Fila em dia'} text="Nenhum item nesta seleção." />
       ) : (
-        items.map((r) => {
+        <ul className="dk-rows">{items.map((r) => {
           const pending = r.status === 'pending';
           const actions = history
             ? []
@@ -294,26 +291,24 @@ function Board({ module }: { module: string }) {
                 ? ['claim']
                 : [...(r.mine ? ['close'] : []), ...(r.mine || data.manage ? ['release'] : [])];
           return (
-            <Card key={r.id} className="space-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge tone={pending ? 'warning' : 'neutral'}>
-                  {r.status === 'accepted' && access ? 'Autorizada' : status[r.status]}
-                </Badge>
-                {r.priority === 'urgent' && <Badge tone="danger">Urgente</Badge>}
-                <span className="text-xs text-muted">{dateTime(r.created_at, t.tenant.timezone)}</span>
+            <li key={r.id} className="dk-item">
+              <div>
+                <h3>{r.subject}</h3>
+                <span className="dk-tags">
+                  <Badge tone={pending ? 'warning' : r.status === 'accepted' ? 'success' : 'neutral'}>
+                    {r.status === 'accepted' && access ? 'Autorizada' : status[r.status]}
+                  </Badge>
+                  {r.priority === 'urgent' && <Badge tone="danger">Urgente</Badge>}
+                </span>
               </div>
-              <h2 className="font-semibold break-words">{r.subject}</h2>
-              <p className="text-sm text-muted break-words">
-                {r.operator && (access ? 'Decisão de ' : 'Operador · ') + r.operator + ' · '}
-                {r.note}
-                {r.expires_at && !history ? ' Vence em ' + dateTime(r.expires_at, t.tenant.timezone) : ''}
-              </p>
-              {access && pending && r.own && (
-                <p className="text-sm text-muted">
-                  Aguarde a decisão de outro responsável com permissão para aprovar.
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
+              <div className="dk-lines">
+                <p>Pedido em {dateTime(r.created_at, t.tenant.timezone)}</p>
+                {r.operator && <p>{(access ? 'Decisão de ' : 'Operador: ') + r.operator}</p>}
+                {r.expires_at && !history && <p>Vence em {dateTime(r.expires_at, t.tenant.timezone)}</p>}
+                {r.note && <p>{r.note}</p>}
+                {access && pending && r.own && <p>Aguarde a decisão de outro responsável com permissão para aprovar.</p>}
+              </div>
+              <div className="dk-end">
                 {actions.map((a) => (
                   <Button
                     key={a}
@@ -324,28 +319,28 @@ function Board({ module }: { module: string }) {
                   </Button>
                 ))}
               </div>
-            </Card>
+            </li>
           );
-        })
+        })}</ul>
       )}
+      </Panel>
       {data.items.length >= 100 && (
         <Alert>Mostrando os primeiros 100 registros, com prioridade para os abertos.</Alert>
       )}
       {!access && data.manage && (
-        <Card>
-          <h2 className="font-semibold mb-2">Operadores autorizados</h2>
-          <p className="text-sm text-muted">
+        <Panel title="Operadores autorizados">
+          <p className="dk-pad text-sm text-muted">
             Gestores da equipe têm acesso. Remover uma autorização devolve os atendimentos em andamento à fila.
           </p>
           {data.team?.map((m) => (
-            <div key={m.id} className="flex flex-wrap items-center justify-between py-2 gap-2">
+            <div key={m.id} className="dk-line">
               <span>{m.name}</span>
               <Button variant="secondary" onClick={() => open(m.enabled ? 'remove' : 'grant', m.id, m.name)}>
                 {m.enabled ? action.remove : action.grant}
               </Button>
             </div>
           ))}
-        </Card>
+        </Panel>
       )}
       {access && (
         <Card className="space-y-2">
@@ -432,17 +427,10 @@ function Analytics() {
   const top = Math.max(1, ...data.days.map((x) => Math.max(x.received, x.picked)));
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          ['Recebidas hoje', today.received],
-          ['Retiradas hoje', today.picked],
-          ['Média diária anterior', data.baseline.toLocaleString('pt-BR')],
-        ].map(([title, v]) => (
-          <Card key={title}>
-            <p className="text-sm text-muted">{title}</p>
-            <strong className="text-3xl">{v}</strong>
-          </Card>
-        ))}
+      <div className="dk-stats" data-n="3">
+        <Stat icon={PackagePlus} label="Recebidas hoje" value={today.received} hint="dia parcial" />
+        <Stat icon={PackageCheck} tone="sea" label="Retiradas hoje" value={today.picked} hint="dia parcial" />
+        <Stat icon={TrendingUp} tone="violet" label="Média diária anterior" value={data.baseline.toLocaleString('pt-BR')} hint="recebidas por dia, sete dias anteriores" />
       </div>
       <Card className="space-y-3">
         <div className="flex justify-between items-center gap-2">

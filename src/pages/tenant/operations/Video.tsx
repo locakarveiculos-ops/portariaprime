@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Card, Empty, Alert, Input, Select } from '../../../components/ui';
+import { VideoOff } from 'lucide-react';
+import { Badge, Button, Card, Alert, Select } from '../../../components/ui';
+import { EmptyState, NoResults, Panel, SearchBox } from '../../../components/desk';
+import { stay } from '../portaria/visit';
 import { api, friendly } from '../../../lib/api';
 import { useTenant } from '../../../lib/tenant';
 import { useBoardData } from './useBoardData';
@@ -110,7 +113,7 @@ function Player({ device, close, ptz, detail }: { device: Source; close: () => v
   return (
     <Card className="space-y-2">
       <div className="flex gap-2 items-center justify-between">
-        <strong className="break-all">{device.name}</strong>
+        <span className="min-w-0"><strong className="block break-words">{device.name}</strong><span className="text-xs text-muted">{device.gateway}</span></span>
         <Button variant="ghost" onClick={close}>
           Fechar
         </Button>
@@ -236,16 +239,16 @@ export function Cameras() {
   const close = (id: string) => choose((s) => s.filter((i) => i !== id));
   return (
     <>
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h2 className="font-semibold">Monitoramento ao vivo</h2>
+      <section className="dk-panel">
+        <div className="dk-bar">
+          <div className="min-w-0">
+            <h2>Monitoramento ao vivo</h2>
             <p className="text-sm text-muted" aria-live="polite">
               {rows.length} de {data.length} canais · {selected.length} de {wall.size} no mosaico
             </p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <Button variant="secondary" onClick={load}>
+            <Button variant="ghost" onClick={load}>
               Atualizar
             </Button>
             {selected.length > 0 ? (
@@ -259,23 +262,12 @@ export function Cameras() {
             )}
           </div>
         </div>
-        <WallSize wall={wall} selected={selected} trim={(n) => choose((s) => s.slice(0, n))} />
-        <div className="grid sm:grid-cols-2 gap-2 items-center">
-          <Input
-            type="search"
-            aria-label="Buscar câmera ou DVR"
-            placeholder="Canal, câmera, DVR ou fabricante"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
+        <div className="dk-pad space-y-3">
+          <WallSize wall={wall} selected={selected} trim={(n) => choose((s) => s.slice(0, n))} />
           <div className="flex flex-wrap gap-3 items-center">
+            <SearchBox label="Buscar câmera ou DVR" placeholder="Canal, câmera, DVR ou fabricante" value={query} onChange={search} />
             {gateways.length > 1 && (
-              <Select
-                className="flex-1 min-w-32"
-                aria-label="Filtrar gateway"
-                value={group}
-                onChange={(e) => filter(e.target.value)}
-              >
+              <Select className="flex-1 min-w-32" aria-label="Filtrar gateway" value={group} onChange={(e) => filter(e.target.value)}>
                 <option value="">Todos os gateways</option>
                 {gateways.map((x) => (
                   <option key={x}>{x}</option>
@@ -288,7 +280,7 @@ export function Cameras() {
             </label>
           </div>
         </div>
-      </Card>
+      </section>
       {selected.length > 0 && (
         <div className={wallClass(selected.length, wall.size)}>
           {data
@@ -298,46 +290,53 @@ export function Cameras() {
             ))}
         </div>
       )}
-      {data.length === 0 ? (
-        <Empty title="Nenhuma fonte cadastrada">
-          Pareie o gateway, configure as câmeras no agente e valide cada canal antes de transmitir.
-        </Empty>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {rows.length === 0 && <p className="text-sm text-muted">Nenhum canal corresponde aos filtros.</p>}
-          {rows.map((d) => (
-            <Card key={d.id} className="space-y-2">
-              <h2 className="font-semibold break-all">{d.name}</h2>
-              <div className="flex flex-wrap gap-2">
-                <Badge tone={d.ready ? 'success' : 'warning'}>{labels[d.homologation] || 'Pendente'}</Badge>
-                <Badge>
-                  {d.state === 'online' && (!d.updated_at || Date.now() - Date.parse(d.updated_at) < 120000)
-                    ? 'RTSP detectado'
-                    : 'Sem resposta recente'}
-                </Badge>
-              </div>
-              <p className="text-sm text-muted">
-                {[d.vendor, d.model, d.firmware, d.driver, d.gateway].filter(Boolean).join(' · ')}
-              </p>
-              {d.ready ? (
-                <Button
-                  variant="secondary"
-                  disabled={!selected.includes(d.id) && !wall.fits([...selected, d.id])}
-                  onClick={() => (selected.includes(d.id) ? close(d.id) : choose((s) => [...s, d.id]))}
-                >
-                  {selected.includes(d.id) ? 'Fechar vídeo' : 'Visualizar'}
-                </Button>
-              ) : (
-                <p className="text-sm text-muted">
-                  {d.homologation === 'tested_field'
-                    ? 'Verifique o gateway, o canal e a última comunicação.'
-                    : 'A imagem depende dos testes de bancada e de campo deste canal.'}
-                </p>
-              )}
-            </Card>
-          ))}
-        </div>
-      )}
+      <Panel title="Canais" count={rows.length === data.length ? data.length : `${rows.length} de ${data.length}`}>
+        {data.length === 0 ? (
+          <EmptyState icon={VideoOff} title="Nenhuma fonte cadastrada" text="Pareie o gateway, configure as câmeras no agente e valide cada canal antes de transmitir." />
+        ) : rows.length === 0 ? (
+          <NoResults text="Nenhum canal corresponde aos filtros." onClear={() => { search(''); filter(''); restrict(false); }} />
+        ) : (
+          <ul className="dk-rows">{rows.map((d) => {
+            const recent = d.state === 'online' && (!d.updated_at || Date.now() - Date.parse(d.updated_at) < 120000);
+            return (
+              <li key={d.id} className="dk-item">
+                <div>
+                  <h3>{d.name}</h3>
+                  <span className="dk-tags">
+                    <Badge tone={d.ready ? 'success' : 'warning'}>{labels[d.homologation] || 'Pendente'}</Badge>
+                    <Badge tone={recent ? 'neutral' : 'danger'}>{recent ? 'RTSP detectado' : 'Sem resposta recente'}</Badge>
+                  </span>
+                </div>
+                <div className="dk-lines">
+                  <p>{d.gateway}{d.updated_at ? ` · última comunicação ${stay(d.updated_at)}` : ''}</p>
+                  {!d.ready && (
+                    <p>
+                      {d.homologation === 'tested_field'
+                        ? 'Verifique o gateway, o canal e a última comunicação.'
+                        : 'A imagem depende dos testes de bancada e de campo deste canal.'}
+                    </p>
+                  )}
+                  <details>
+                    <summary className="cursor-pointer min-h-11 content-center">Dados técnicos</summary>
+                    <p>{[d.vendor, d.model, d.firmware, d.driver].filter(Boolean).join(' · ') || 'Não informados pelo gateway.'}</p>
+                  </details>
+                </div>
+                <div className="dk-end">
+                  {d.ready && (
+                    <Button
+                      variant="secondary"
+                      disabled={!selected.includes(d.id) && !wall.fits([...selected, d.id])}
+                      onClick={() => (selected.includes(d.id) ? close(d.id) : choose((s) => [...s, d.id]))}
+                    >
+                      {selected.includes(d.id) ? 'Fechar vídeo' : 'Visualizar'}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}</ul>
+        )}
+      </Panel>
     </>
   );
 }

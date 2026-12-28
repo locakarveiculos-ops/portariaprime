@@ -6,10 +6,6 @@
 /* Mesma ordem de camadas do Tailwind: scripts/legacy-css.mjs transforma camadas em especificidade por arquivo, e estas regras precisam vencer os utilitários. */
 @layer properties, theme, base, components, utilities;
 
-@font-face { font-family: "PP Prime Text"; font-weight: 400; font-display: swap; src: url("./fontes/Inter_400Regular.woff") format("woff"); }
-@font-face { font-family: "PP Prime Text"; font-weight: 700; font-display: swap; src: url("./fontes/Inter_700Bold.woff") format("woff"); }
-@font-face { font-family: "PP Prime Display"; font-weight: 700; font-display: swap; src: url("./fontes/DMSans_700Bold.woff") format("woff"); }
-
 .pp-prime, .pp-prime ~ [aria-live] {
   --c-bg: #F1F5FA; --c-surface: #FFFFFF; --c-surface-2: #EFF5F9; --c-border: #E0E8EF; --c-text: #112642; --c-muted: #536680;
   --c-success: #006E65; --c-warning: #A45306; --c-warning-bg: #FFF5E8; --c-danger: #BD333B; --c-danger-bg: #FDEFF0;
@@ -460,3 +456,92 @@
 @media (max-width: 339px) {
   .pp-prime .pr-rows li .pr-do { grid-column: 2 / -1; grid-row: auto; order: 10; justify-content: space-between; margin-top: 6px; }
 }
+
+/* Portaria: padrão Atlântico (menu azul-marinho, destaque verde) ------------- */
+/* Só no perfil da equipe; o aplicativo do morador mantém a identidade acima. */
+.pp-prime[data-profile="porteiro"], .pp-prime[data-profile="porteiro"] ~ [aria-live] {
+  --c-bg: #F2F5FA; --c-surface-2: #EDF2F8; --c-border: #DCE4EE; --c-text: #122B4A; --c-muted: #516682; --c-danger: #B23C36; --c-danger-bg: #FCEBEA; --c-warning: #8F4D0C; --c-warning-bg: #FFF0DB; --c-success: #036E61;
+  --c-shadow: 0 2px 4px rgb(16 40 74 / 0.016), 0 6px 18px -14px rgb(25 53 91 / 0.15); --pr-hover: #F6F9FC; --pr-line: #C6D3E2; --pr-field: #FFFFFF; --pr-field-line: #8494AA;
+}
+:root[data-theme="dark"] .pp-prime[data-profile="porteiro"], :root[data-theme="dark"] .pp-prime[data-profile="porteiro"] ~ [aria-live] {
+  --c-bg: #091628; --c-surface: #12233A; --c-surface-2: #1B3049; --c-border: #293F58; --c-text: #EFF6FF; --c-muted: #B4C5DA; --c-danger: #FFA6A4; --c-danger-bg: #492734; --c-warning: #FFD490; --c-warning-bg: #48331D; --c-success: #75E1C5;
+  --c-shadow: none; --pr-side: #12233A; --pr-hover: #172D46; --pr-line: #455F7E; --pr-field: #0D1B2F; --pr-field-line: #5A7594;
+}
+.pp-prime[data-profile="porteiro"]:not([data-brand~="primary"]):not([data-brand="palette"]), .pp-prime[data-profile="porteiro"]:not([data-brand~="primary"]):not([data-brand="palette"]) ~ [aria-live] { --c-primary: #057569; --c-primary-fg: #FFFFFF; }
+:root[data-theme="dark"] .pp-prime[data-profile="porteiro"]:not([data-brand="palette"]), :root[data-theme="dark"] .pp-prime[data-profile="porteiro"]:not([data-brand="palette"]) ~ [aria-live] { --c-primary: #75E1C5; --c-primary-fg: #062725; --c-secondary: #75E1C5; }
+.pp-prime[data-profile="porteiro"]:not([data-brand~="primary"]):not([data-brand="palette"]) { --pr-hi: #036E61; }
+:root[data-theme="dark"] .pp-prime[data-profile="porteiro"]:not([data-brand="palette"]) { --pr-hi: #75E1C5; }
+
+.pp-prime[data-profile="porteiro"] { --pr-gap: 18px; }
+.pp-prime[data-profile="porteiro"] .pr-side { background: #102746; color: #FFFFFF; }
+.pp-prime[data-profile="porteiro"] > .pr-side { width: 232px; border-right: 1px solid rgb(255 255 255 / 0.06); }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-logo:not(.pr-logo-dark) { display: none; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-logo-dark { display: block; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-brand { min-height: 66px; padding: 12px 22px; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-scroll { display: flex; flex-direction: column; padding: 6px 13px 12px; scrollbar-color: #426084 transparent; }
+.pp-prime[data-profile="porteiro"] .pr-group { gap: 2px; }
+.pp-prime[data-profile="porteiro"] .pr-group + .pr-group { margin-top: 6px; }
+.pp-prime[data-profile="porteiro"] .pr-group-title { padding: 10px 13px 6px; color: #A9BDD6; font-size: 0.68rem; }
+.pp-prime[data-profile="porteiro"] button.pr-group-title { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 4px 13px; border-radius: 10px; font-family: var(--pr-text); text-align: left; }
+.pp-prime[data-profile="porteiro"] button.pr-group-title:hover { background: rgb(255 255 255 / 0.07); color: #FFFFFF; }
+.pp-prime[data-profile="porteiro"] button.pr-group-title svg { width: 16px; height: 16px; transition: transform 160ms ease; }
+.pp-prime[data-profile="porteiro"] button.pr-group-title[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.pp-prime[data-profile="porteiro"] .pr-group[data-closed] > .pr-item { display: none; }
+.pp-prime[data-profile="porteiro"] .pr-item { min-height: 44px; border-radius: 10px; color: #E2EBF8; font-size: 0.92rem; }
+.pp-prime[data-profile="porteiro"] .pr-item svg { color: #B8CBE4; }
+.pp-prime[data-profile="porteiro"] .pr-item:hover { background: rgb(255 255 255 / 0.07); color: #FFFFFF; }
+.pp-prime[data-profile="porteiro"] .pr-item[aria-current] { background: #254973; color: #FFFFFF; font-family: var(--pr-text); }
+.pp-prime[data-profile="porteiro"] .pr-item[aria-current] svg { color: #F4D6A2; }
+.pp-prime[data-profile="porteiro"] .pr-item[aria-current]::before { content: ""; position: absolute; top: 11px; bottom: 11px; left: 0; width: 3px; border-radius: 0 3px 3px 0; background: #EDCF94; }
+.pp-prime[data-profile="porteiro"] .pr-side a:focus-visible, .pp-prime[data-profile="porteiro"] .pr-side button:focus-visible { outline-color: #EDCF94; outline-offset: -3px; border-radius: 10px; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-badge { background: #F4CD91; color: #3F2B0E; }
+.pp-prime[data-profile="porteiro"] .pr-toggle { margin: 0 13px 4px; color: #C6D4EC; }
+.pp-prime[data-profile="porteiro"] .pr-toggle:hover { background: rgb(255 255 255 / 0.07); color: #FFFFFF; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-person { padding: 10px 8px 12px; border-top-color: rgb(255 255 255 / 0.13); }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-person p { color: #B9C8E2; }
+.pp-prime[data-profile="porteiro"] .pr-side .pr-person p:first-child { color: #FFFFFF; }
+.pp-prime[data-profile="porteiro"] .pr-avatar { background: #254973; }
+.pp-prime[data-profile="porteiro"] .pr-drawer .pr-side .pr-brand { border-bottom-color: rgb(255 255 255 / 0.13); }
+.pp-prime[data-profile="porteiro"] .pr-drawer .pr-close { color: #C6D4EC; }
+.pp-prime .pr-tutorial { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0 14px 8px; padding: 10px 14px 2px; border: 1px solid #2B4C7E; border-radius: 13px; background: #17355F; color: #FFFFFF; }
+.pp-prime .pr-tutorial p { display: flex; flex: 1 0 100%; align-items: center; gap: 9px; font-size: 0.9rem; font-weight: 700; }
+.pp-prime .pr-tutorial svg { width: 18px; height: 18px; color: #EDCF94; }
+.pp-prime .pr-tutorial button { min-height: 44px; color: #EDCF94; font-size: 0.86rem; font-weight: 700; text-align: left; }
+.pp-prime .pr-tutorial button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pp-prime .pr-tutorial .pr-later { color: #C6D4EC; font-weight: 400; }
+.pp-prime .pr-item[href*="grupo="] .pr-label { font-size: 0.88rem; }
+.pp-prime[data-profile="porteiro"] .pr-top { min-height: 66px; border-bottom-color: var(--c-border); }
+.pp-prime[data-profile="porteiro"] .pr-crest { background: var(--dk-blue-bg); color: var(--dk-blue); border-color: transparent; }
+.pp-prime[data-profile="porteiro"] img.pr-crest { background: #FFFFFF; border-color: var(--c-border); }
+.pp-prime[data-profile="porteiro"] .pr-main { max-width: 1540px; padding-top: 22px; padding-bottom: 36px; }
+.pp-prime[data-profile="porteiro"] .pr-main h1 { font-size: 2rem; }
+.pp-prime[data-profile="porteiro"] .pr-tab[aria-current] { color: var(--pr-hi); }
+@media (min-width: 1080px) {
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side { width: 92px; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-logo, .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-tutorial p span { display: none; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-brand { padding-right: 0; padding-left: 0; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-scroll { padding: 8px 7px; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-group[data-closed] > .pr-item { display: flex; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-item { min-height: 60px; font-size: 0.72rem; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-tutorial { justify-content: center; margin: 0 7px 6px; padding: 8px 4px 2px; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-tutorial p { justify-content: center; }
+  .pp-prime[data-profile="porteiro"][data-mini] > .pr-side .pr-tutorial button { font-size: 0.72rem; text-align: center; }
+}
+@media (min-width: 768px) and (max-width: 1079px) {
+  .pp-prime[data-profile="porteiro"] > .pr-side { width: 92px; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-logo, .pp-prime[data-profile="porteiro"] > .pr-side button.pr-group-title, .pp-prime[data-profile="porteiro"] > .pr-side .pr-tutorial p span { display: none; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-brand { padding-right: 0; padding-left: 0; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-scroll { padding: 8px 7px; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-group[data-closed] > .pr-item { display: flex; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-item { min-height: 60px; font-size: 0.72rem; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-tutorial { justify-content: center; margin: 0 7px 6px; padding: 8px 4px 2px; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-tutorial p { justify-content: center; }
+  .pp-prime[data-profile="porteiro"] > .pr-side .pr-tutorial button { font-size: 0.72rem; text-align: center; }
+}
+@media (max-width: 1079px) { .pp-prime[data-profile="porteiro"] .pr-main { padding: 20px 22px 32px; } }
+@media (max-width: 767px) {
+  .pp-prime[data-profile="porteiro"] { --pr-gap: 16px; }
+  .pp-prime[data-profile="porteiro"] .pr-main { padding: 18px 14px calc(96px + env(safe-area-inset-bottom)); }
+  .pp-prime[data-profile="porteiro"] .pr-main h1 { font-size: 1.65rem; }
+}
+@media (max-width: 767px) and (max-height: 430px) { .pp-prime[data-profile="porteiro"] .pr-main { padding-bottom: 20px; } }

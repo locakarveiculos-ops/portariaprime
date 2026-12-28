@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Camera, DoorClosed, DoorOpen, Phone, Search } from 'lucide-react';
+import { Camera, DoorClosed, DoorOpen, Download, History, NotebookPen, Phone, Plus, Search, ShieldBan, ShieldCheck, Unplug } from 'lucide-react';
 import { newKey, rpc } from '../../../lib/api';
 import { useRefreshWhileVisible, useTenant } from '../../../lib/tenant';
 import { dateTime, unitName } from '../../../lib/format';
 import { loadUnits, type UnitRow } from '../../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../../components/ui';
+import { ConfirmDialog, EmptyState, matches, NoResults, Note, PageHead, Panel, SearchBox } from '../../../components/desk';
 
 export const KIND: Record<string, string> = { visita: 'Visita', prestador: 'Prestador de serviço', entrega: 'Entregador', outro: 'Outro' };
 
@@ -33,6 +34,7 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita', unit: 
   const [pick, setPick] = useState<any | null>(null);
   const [f, setF] = useState({ unit: startUnit, name: '', kind: startKind, doc: '', company: '', by: '', reason: '', notes: '', courier: '', plate: '', channel: 'interfone' });
   const [key] = useState(newKey);
+  const [more, setMore] = useState(false);
   const { busy, run } = useAction();
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); setCouriers([]); return; }
@@ -42,8 +44,8 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita', unit: 
     }, 250);
     return () => clearTimeout(id);
   }, [q, f.kind, t.tenant.id]);
-  const choose = (p: any) => { setPick(p); setF((x) => ({ ...x, name: p.full_name, kind: p.kind || x.kind, doc: p.document_last4 || '', company: p.company || '', courier: p.courier_id || '' })); };
-  const chooseCourier = (c: any) => { setPick({ courier: true, full_name: c.full_name }); setF((x) => ({ ...x, name: c.full_name, kind: 'entrega', courier: c.id, company: c.carrier_default || '' })); };
+  const choose = (p: any) => { setPick(p); setMore((x) => x || !!(p.document_last4 || p.company)); setF((x) => ({ ...x, name: p.full_name, kind: p.kind || x.kind, doc: p.document_last4 || '', company: p.company || '', courier: p.courier_id || '' })); };
+  const chooseCourier = (c: any) => { setPick({ courier: true, full_name: c.full_name }); setMore((x) => x || !!c.carrier_default); setF((x) => ({ ...x, name: c.full_name, kind: 'entrega', courier: c.id, company: c.carrier_default || '' })); };
   const call = (confirmDistinct: boolean) => rpc<any>('visitor_entry', { p_tenant: t.tenant.id, p_idempotency_key: key, p_unit: f.unit, p_name: f.name, p_kind: f.kind,
     p_authorized_by: f.by, p_reason: f.reason || null, p_profile: pick && !pick.courier ? pick.id : null, p_document_last4: f.doc || null,
     p_company: f.company || null, p_notes: f.notes || null, p_courier: f.courier || null, p_confirm_distinct: confirmDistinct,
@@ -65,7 +67,12 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita', unit: 
     <Modal title="Registrar entrada" onClose={onClose}>
       {!units ? <Spinner /> : (
         <form className="space-y-3" onSubmit={submit}>
-          <Field label="Tipo"><Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+          {f.kind === 'entrega' && <Note icon={DoorOpen} tone="blue"><strong>Vai entrar no condomínio?</strong> Registre aqui. Se só deixou o pacote na guarita, use Encomendas.</Note>}
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Tipo"><Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+            <Field label="Unidade"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} required>
+              <option value="">Selecione</option>{units.map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
+          </div>
           <label className="relative block">
             <span className="sr-only">Buscar cadastro</span>
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
@@ -80,23 +87,24 @@ export function EntryModal({ onClose, onDone, kind: startKind = 'visita', unit: 
             </ul>
           )}
           {pick?.blocked && <Alert tone="danger">Pessoa bloqueada: {pick.blocked_reason}. Se registrar, a entrada fica como negada.</Alert>}
-          <Field label="Unidade"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} required>
-            <option value="">Selecione</option>{units.map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
           <Field label="Nome"><Input value={f.name} onChange={(e) => { setF({ ...f, name: e.target.value }); setPick(null); }} minLength={2} required autoComplete="off" /></Field>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Documento (4 últimos)"><Input value={f.doc} onChange={(e) => setF({ ...f, doc: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(-4) })} maxLength={4} inputMode="numeric" /></Field>
-            <Field label="Empresa (opcional)"><Input value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} maxLength={80} /></Field>
-          </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Quem autorizou" hint="Ex.: Marina (moradora), síndico."><Input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} minLength={2} required /></Field>
             <Field label="Como autorizou"><Select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>
               {Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           </div>
-          <Field label="Placa do veículo (opcional)" hint="AAA1A23 ou AAA1234">
-            <Input value={f.plate} onChange={(e) => setF({ ...f, plate: normPlate(e.target.value) })} maxLength={8} autoComplete="off" /></Field>
-          <Field label="Observação (opcional)"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={300} /></Field>
-          <Button type="submit" loading={busy} className="w-full">Registrar entrada</Button>
-          <p className="text-xs text-muted">Registrar a entrada não abre portão nem fechadura.</p>
+          <details open={more} onToggle={(e) => setMore(e.currentTarget.open)} className="space-y-3">
+            <summary className="cursor-pointer min-h-11 content-center text-sm font-semibold">Documento, empresa, placa e observação (opcional)</summary>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Documento (4 últimos)"><Input value={f.doc} onChange={(e) => setF({ ...f, doc: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(-4) })} maxLength={4} inputMode="numeric" /></Field>
+              <Field label="Empresa (opcional)"><Input value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} maxLength={80} /></Field>
+              <Field label="Placa do veículo (opcional)" hint="AAA1A23 ou AAA1234">
+                <Input value={f.plate} onChange={(e) => setF({ ...f, plate: normPlate(e.target.value) })} maxLength={8} autoComplete="off" /></Field>
+              <Field label="Observação (opcional)"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={300} /></Field>
+            </div>
+          </details>
+          <Note icon={ShieldCheck}>Confirme a autorização com a unidade. O registro não abre portão nem fechadura.</Note>
+          <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">Registrar entrada</Button></div>
         </form>
       )}
     </Modal>
@@ -131,39 +139,45 @@ export function LinkParcelsModal({ visit, onClose }: { visit: { id: string; visi
   );
 }
 
-const CATEGORY: Record<string, string> = { seguranca: 'Segurança', manutencao: 'Manutenção', convivencia: 'Convivência', acesso: 'Acesso', encomenda: 'Encomenda', recado: 'Recado', outro: 'Outro' };
+export const CATEGORY: Record<string, string> = { seguranca: 'Segurança', manutencao: 'Manutenção', convivencia: 'Convivência', acesso: 'Acesso', encomenda: 'Encomenda', recado: 'Recado', outro: 'Outro' };
 const SEVERITY: Record<string, ['neutral' | 'warning' | 'danger', string]> = { baixa: ['neutral', 'Baixa'], media: ['warning', 'Média'], alta: ['danger', 'Alta'] };
 
-export function IncidentsTab() {
+/** Ocorrências da portaria. `start` abre o formulário (atalho da Central); abrir não registra nada. */
+export function IncidentsTab({ start = false }: { start?: boolean }) {
   const t = useTenant();
   const [status, setStatus] = useState<'aberta' | ''>('aberta');
   const [list, setList] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(start);
+  const [q, setQ] = useState('');
   const [closing, setClosing] = useState<any | null>(null);
   const load = useCallback(() => rpc<any[]>('incident_list', { p_tenant: t.tenant.id, p_status: status || null }).then((l) => { setList(l); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id, status]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (start) setCreate(true); }, [start]);
   if (!t.hasModule('incident')) return <Alert tone="warning">O módulo Ocorrências não está contratado neste condomínio.</Alert>;
+  const shown = (list || []).filter((i) => matches(q, i.title, i.unit, i.description, CATEGORY[i.category]));
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <Field label="Mostrar"><Select value={status} onChange={(e) => setStatus(e.target.value as any)}><option value="aberta">Abertas</option><option value="">Todas</option></Select></Field>
-        <Button onClick={() => setCreate(true)}><AlertTriangle className="w-4 h-4" aria-hidden /> Nova ocorrência</Button>
-      </div>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Nenhuma ocorrência">{status ? 'Nenhuma ocorrência aberta.' : 'Nada registrado ainda.'}</Empty> : (
-        <ul className="divide-y divide-line">{list.map((i) => (
-          <li key={i.id} className="py-2 flex flex-wrap items-start justify-between gap-2 text-sm">
-            <div className="min-w-0"><p className="font-medium">{i.title} <Badge tone={SEVERITY[i.severity][0]}>{SEVERITY[i.severity][1]}</Badge></p>
-              <p className="text-xs text-muted">{CATEGORY[i.category]}{i.unit ? ` · ${i.unit}` : ''} · {dateTime(i.created_at, t.tenant.timezone)}{i.created_by_name ? ` · ${i.created_by_name}` : ''}</p>
-              {i.description && <p className="text-sm mt-1 whitespace-pre-wrap">{i.description}</p>}
-              {i.resolution && <p className="text-xs text-muted mt-1">Encerrada: {i.resolution}</p>}</div>
-            {i.status === 'aberta' && <Button variant="secondary" onClick={() => setClosing(i)}>Encerrar</Button>}
-          </li>))}</ul>
-      ))}
+    <>
+      <PageHead title="Ocorrências" sub="Registre e acompanhe o que precisa de atenção." actions={<Button onClick={() => setCreate(true)}><Plus className="w-4 h-4" aria-hidden /> Nova ocorrência</Button>} />
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
+      <Panel title="Registros" count={list ? (shown.length === list.length ? list.length : `${shown.length} de ${list.length}`) : undefined}
+        tools={<><SearchBox label="Buscar ocorrência" value={q} onChange={setQ} />
+          <div role="group" aria-label="Mostrar" className="dk-seg">{([['aberta', 'Abertas'], ['', 'Todas']] as const).map(([k, l]) => <button key={l} type="button" aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}</div></>}>
+        {!list && !error ? <Spinner /> : list && (list.length === 0 ? <EmptyState icon={NotebookPen} title="Nenhuma ocorrência" text={status ? 'Nenhuma ocorrência aberta.' : 'Nada registrado ainda.'} />
+          : !shown.length ? <NoResults text="Tente outro título, unidade ou categoria." onClear={() => setQ('')} /> : (
+          <ul className="dk-rows">{shown.map((i) => (
+            <li key={i.id} className="dk-item">
+              <div><h3>{i.title}</h3><span className="dk-tags"><Badge tone={SEVERITY[i.severity][0]}>Gravidade {SEVERITY[i.severity][1].toLowerCase()}</Badge><Badge>{CATEGORY[i.category]}</Badge>{i.status !== 'aberta' && <Badge tone="success">Encerrada</Badge>}</span></div>
+              <div className="dk-lines"><p>{i.unit ? `${i.unit} · ` : ''}{dateTime(i.created_at, t.tenant.timezone)}{i.created_by_name ? ` · ${i.created_by_name}` : ''}</p>
+                {i.description && <p className="whitespace-pre-wrap">{i.description}</p>}
+                {i.resolution && <p>Encerrada: {i.resolution}</p>}</div>
+              <div className="dk-end">{i.status === 'aberta' && <Button variant="secondary" aria-label={`Encerrar: ${i.title}`} onClick={() => setClosing(i)}>Encerrar</Button>}</div>
+            </li>))}</ul>
+        ))}
+      </Panel>
       {create && <IncidentModal onClose={() => setCreate(false)} onDone={() => { setCreate(false); void load(); }} />}
       {closing && <CloseIncident incident={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void load(); }} />}
-    </div>
+    </>
   );
 }
 
@@ -187,7 +201,7 @@ function IncidentModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
           className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" /></Field>
         <Field label="Unidade (opcional)"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           <option value="">Nenhuma</option>{(units || []).map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
-        <Button type="submit" loading={busy} className="w-full">Registrar</Button>
+        <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">Registrar</Button></div>
       </form>
     </Modal>
   );
@@ -201,7 +215,7 @@ function CloseIncident({ incident, onClose, onDone }: { incident: any; onClose: 
     <Modal title={`Encerrar: ${incident.title}`} onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await rpc('incident_close', { p_tenant: t.tenant.id, p_incident: incident.id, p_resolution: text }); onDone(); }, 'Ocorrência encerrada.'); }}>
         <Field label="Como foi resolvida"><Input value={text} onChange={(e) => setText(e.target.value)} minLength={3} maxLength={1000} required /></Field>
-        <Button type="submit" loading={busy} className="w-full">Encerrar</Button>
+        <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">Encerrar</Button></div>
       </form>
     </Modal>
   );
@@ -246,26 +260,24 @@ export function BlockedTab() {
     return () => clearTimeout(id);
   }, [q, t.tenant.id]);
   return (
-    <div className="space-y-3">
-      <label className="relative block">
-        <span className="sr-only">Buscar cadastro para bloquear</span>
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-        <Input className="pl-9" placeholder="Buscar cadastro de visitante para bloquear" value={q} onChange={(e) => setQ(e.target.value)} />
-      </label>
-      {found.filter((p) => !p.blocked).length > 0 && (
-        <ul className="rounded-xl border border-line divide-y divide-line text-sm">{found.filter((p) => !p.blocked).map((p) => (
-          <li key={p.id} className="px-3 py-2 flex items-center justify-between gap-2"><span>{p.full_name} <span className="text-muted">· {KIND[p.kind]}{p.company ? ` · ${p.company}` : ''}</span></span>
-            <Button variant="secondary" onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: true }); setReason(''); }}>Bloquear</Button></li>))}</ul>
+    <>
+      <Panel title="Bloquear uma pessoa" tools={<SearchBox label="Buscar cadastro para bloquear" placeholder="Buscar cadastro de visitante para bloquear" value={q} onChange={setQ} />}>
+        {found.filter((p) => !p.blocked).length > 0 && (
+          <ul className="dk-rows" aria-label="Cadastros encontrados">{found.filter((p) => !p.blocked).map((p) => (
+            <li key={p.id} className="dk-line"><span><strong>{p.full_name}</strong> <span className="text-muted">· {KIND[p.kind]}{p.company ? ` · ${p.company}` : ''}</span></span>
+              <Button variant="secondary" aria-label={`Bloquear ${p.full_name}`} onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: true }); setReason(''); }}>Bloquear</Button></li>))}</ul>
+        )}
+      </Panel>
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
+      {!list && !error ? <Spinner /> : list && (
+        <Panel title="Bloqueadas" count={list.length}>{list.length === 0 ? <EmptyState icon={ShieldBan} title="Ninguém bloqueado" /> : (
+          <ul className="dk-rows" aria-label="Pessoas bloqueadas">{list.map((p) => (
+            <li key={p.id} className="dk-line">
+              <div><p className="font-semibold">{p.full_name} <Badge tone="danger">Bloqueado</Badge></p>
+                <p className="text-sm text-muted">{p.blocked_reason}{p.blocked_at ? ` · ${dateTime(p.blocked_at, t.tenant.timezone)}` : ''}{p.blocked_by_name ? ` · por ${p.blocked_by_name}` : ''}</p></div>
+              <Button variant="ghost" aria-label={`Liberar ${p.full_name}`} onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: false }); setReason(''); }}>Liberar</Button>
+            </li>))}</ul>)}</Panel>
       )}
-      {error && <Alert tone="danger">{error}</Alert>}
-      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Ninguém bloqueado" /> : (
-        <ul className="divide-y divide-line text-sm" aria-label="Pessoas bloqueadas">{list.map((p) => (
-          <li key={p.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0"><p className="font-medium">{p.full_name} <Badge tone="danger">Bloqueado</Badge></p>
-              <p className="text-xs text-muted">{p.blocked_reason}{p.blocked_at ? ` · ${dateTime(p.blocked_at, t.tenant.timezone)}` : ''}{p.blocked_by_name ? ` · por ${p.blocked_by_name}` : ''}</p></div>
-            <Button variant="ghost" onClick={() => { setTarget({ id: p.id, name: p.full_name, blocked: false }); setReason(''); }}>Liberar</Button>
-          </li>))}</ul>
-      ))}
       {target && (
         <Modal title={target.blocked ? `Bloquear ${target.name}` : `Liberar ${target.name}`} onClose={() => setTarget(null)}>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => {
@@ -273,11 +285,11 @@ export function BlockedTab() {
             setTarget(null); setQ(''); await load(); }, target.blocked ? 'Cadastro bloqueado.' : 'Cadastro liberado.'); }}>
             <Field label="Motivo" hint="Obrigatório (mín. 5 caracteres). Fica registrado na auditoria."><Input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} required /></Field>
             {target.blocked && <p className="text-xs text-muted">A portaria não registra entrada desta pessoa: a tentativa fica como negada no histórico. O morador não vê o motivo.</p>}
-            <Button type="submit" loading={busy} className="w-full">{target.blocked ? 'Bloquear' : 'Liberar'}</Button>
+            <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">{target.blocked ? 'Bloquear' : 'Liberar'}</Button></div>
           </form>
         </Modal>
       )}
-    </div>
+    </>
   );
 }
 
@@ -293,26 +305,32 @@ export function HistoryTab() {
     p_types: f.type ? [f.type] : null })
     .then((l) => { setList(l); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id, f]);
   useEffect(() => { void load(); }, [load]);
+  const reset = () => setF({ unit: '', from: day(new Date(Date.now() - 7 * 86400_000)), to: day(new Date()), type: '' });
   return (
-    <div className="space-y-3">
-      <div className="grid sm:grid-cols-4 gap-2">
-        <Field label="Tipo"><Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
-          <option value="">Todos</option>{Object.entries(TL).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
-        <Field label="Unidade"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
-          <option value="">Todas</option>{(units || []).map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
-        <Field label="De"><Input type="date" value={f.from} max={f.to} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
-        <Field label="Até"><Input type="date" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
-      </div>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {!!list?.length && <Button variant="secondary" onClick={() => downloadCsv(list, t.tenant.timezone, `historico-portaria-${f.from}-a-${f.to}.csv`)}>Exportar CSV ({list.length})</Button>}
-      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Nada no período" /> : (
-        <ol className="divide-y divide-line" aria-label="Histórico de acessos">{list.map((e, i) => (
-          <li key={`${e.type}${e.id}${i}`} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-            <div className="min-w-0"><p className="font-medium"><Badge tone={TL[e.type]?.[1]}>{TL[e.type]?.[0] || e.type}</Badge> {e.title}</p>
-              <p className="text-xs text-muted">{dateTime(e.at, t.tenant.timezone)}{e.unit ? ` · ${e.unit}` : ''}{e.detail ? ` · ${e.detail}` : ''}{e.parcels ? ` · ${e.parcels} encomenda(s)` : ''}{e.by ? ` · por ${e.by}` : ''}</p></div>
-          </li>))}</ol>
-      ))}
-    </div>
+    <>
+      <PageHead title="Histórico de acessos" sub="Entradas, saídas, encomendas e ocorrências por unidade e período."
+        actions={!!list?.length && <Button variant="secondary" onClick={() => downloadCsv(list, t.tenant.timezone, `historico-portaria-${f.from}-a-${f.to}.csv`)}><Download className="w-4 h-4" aria-hidden /> Exportar CSV ({list.length})</Button>} />
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
+      <Panel title="Registros" count={list?.length}>
+        <div className="dk-filters">
+          <Field label="Tipo"><Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
+            <option value="">Todos</option>{Object.entries(TL).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          <Field label="Unidade"><Select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+            <option value="">Todas</option>{(units || []).map((u) => <option key={u.id} value={u.id}>{unitName(u.block, u.label, t.unitLabels)}</option>)}</Select></Field>
+          <Field label="De"><Input type="date" value={f.from} max={f.to} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
+          <Field label="Até"><Input type="date" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
+        </div>
+        {!list && !error ? <Spinner /> : list && (list.length === 0 ? <EmptyState icon={History} title="Nada no período" text="Escolha outra unidade, tipo ou data." action={<Button variant="secondary" onClick={reset}>Limpar filtros</Button>} /> : (
+          <ol className="dk-rows" aria-label="Histórico de acessos">{list.map((e, i) => (
+            <li key={`${e.type}${e.id}${i}`} className="dk-line">
+              <div><p className="font-semibold">{e.title}</p>
+                <p className="text-sm text-muted">{[e.unit, e.detail, e.parcels && `${e.parcels} encomenda(s)`, e.by && `por ${e.by}`].filter(Boolean).join(' · ')}</p></div>
+              <span className="dk-end"><Badge tone={TL[e.type]?.[1]}>{TL[e.type]?.[0] || e.type}</Badge><time className="text-sm text-muted tabular-nums">{dateTime(e.at, t.tenant.timezone)}</time></span>
+            </li>))}</ol>
+        ))}
+        {list && list.length >= 1000 && <p className="dk-pad text-sm text-muted">Mostrando os 1.000 registros mais recentes do período. Reduza o período para ver os demais.</p>}
+      </Panel>
+    </>
   );
 }
 
@@ -357,38 +375,39 @@ export function AccessPointsTab() {
   const [list, setList] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<any | null>(null);
+  const [drop, setDrop] = useState<any | null>(null);
   const { busy, run } = useAction();
   const load = useCallback(() => rpc<any[]>('access_points_list', { p_tenant: t.tenant.id }).then((l) => { setList(l); setError(null); }).catch((e) => setError(e.message)), [t.tenant.id]);
   useEffect(() => { void load(); }, [load]);
   useRefreshWhileVisible(load, 30000);
   const canEdit = t.can('settings');
   return (
-    <div className="space-y-3">
-      <Alert>Cadastre os pontos de acesso. A autorização manual não aciona portões. Consulte as câmeras no módulo de vídeo.</Alert>
+    <>
+      <PageHead title="Portões e câmeras" sub="Cadastro e situação dos pontos de acesso." actions={canEdit && <Button onClick={() => setEdit({ name: '', kind: 'portao_pedestre', location: '' })}><Plus className="w-4 h-4" aria-hidden /> Cadastrar ponto de acesso</Button>} />
+      <Alert>A autorização manual não aciona portões. Consulte as imagens no módulo de vídeo.</Alert>
       <CameraInventory />
-      {canEdit && <Button variant="secondary" onClick={() => setEdit({ name: '', kind: 'portao_pedestre', location: '' })}>Cadastrar ponto de acesso</Button>}
-      {error && <Alert tone="danger">{error}</Alert>}
-      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Empty title="Nenhum ponto de acesso">{canEdit ? 'Cadastre portões, câmeras e interfones do condomínio.' : 'O síndico cadastra portões, câmeras e interfones.'}</Empty> : (
-        <ul className="grid sm:grid-cols-2 gap-3">{list.map((a) => {
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
+      {!list && !error ? <Spinner /> : list && (list.length === 0 ? <Panel><EmptyState icon={DoorClosed} title="Nenhum ponto de acesso" text={canEdit ? 'Cadastre portões, câmeras e interfones do condomínio.' : 'O síndico cadastra portões, câmeras e interfones.'} /></Panel> : (
+        <ul className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{list.map((a) => {
           const Icon = AP_ICON[a.kind] || DoorClosed;
           return (
-            <li key={a.id}><Card className="space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <p className="font-semibold flex items-center gap-2"><Icon className="w-5 h-5" aria-hidden /> {a.name}</p>
-                <Badge tone={AP_STATUS[a.status]?.[1]}>{AP_STATUS[a.status]?.[0] || a.status}</Badge>
-              </div>
-              <p className="text-xs text-muted">{AP_KIND[a.kind]}{a.location ? ` · ${a.location}` : ''}</p>
+            <li key={a.id}><Card className="h-full space-y-3">
+              <div className="flex items-start gap-3"><span className="dk-tile" data-tone={a.kind === 'camera' ? 'violet' : 'blue'} aria-hidden><Icon /></span>
+                <div className="min-w-0"><p className="font-semibold break-words">{a.name}</p><p className="text-sm text-muted">{AP_KIND[a.kind]}{a.location ? ` · ${a.location}` : ''}</p></div></div>
+              <p className="flex flex-wrap items-center gap-2 text-sm">{a.status === 'not_installed' && <Unplug className="w-4 h-4 text-muted" aria-hidden />}<Badge tone={AP_STATUS[a.status]?.[1]}>{AP_STATUS[a.status]?.[0] || a.status}</Badge></p>
               <div className="flex flex-wrap gap-2">
                 {a.kind === 'camera' ? <Button variant="secondary" disabled title="Disponível após homologar o equipamento (P2)">Ver ao vivo</Button>
                   : a.kind === 'interfone' ? <Button variant="secondary" disabled title="Disponível após homologar o equipamento (P2)">Chamar</Button>
                   : <Button variant="secondary" disabled title="Disponível após homologar o equipamento (P2)">Abrir</Button>}
-                {canEdit && <Button variant="ghost" onClick={() => setEdit(a)}>Editar</Button>}
-                {canEdit && <Button variant="ghost" onClick={() => { if (confirm(`Excluir ${a.name}?`)) void run(async () => { await rpc('access_point_delete', { p_tenant: t.tenant.id, p_id: a.id }); await load(); }); }} disabled={busy}>Excluir</Button>}
+                {canEdit && <Button variant="ghost" aria-label={`Editar ${a.name}`} onClick={() => setEdit(a)}>Editar</Button>}
+                {canEdit && <Button variant="ghost" aria-label={`Excluir ${a.name}`} onClick={() => setDrop(a)} disabled={busy}>Excluir</Button>}
               </div>
             </Card></li>
           );
         })}</ul>
       ))}
+      {drop && <ConfirmDialog title={`Excluir ${drop.name}?`} confirm="Excluir ponto" tone="danger" busy={busy} onClose={() => setDrop(null)}
+        onConfirm={() => void run(async () => { await rpc('access_point_delete', { p_tenant: t.tenant.id, p_id: drop.id }); await load(); setDrop(null); })}><p className="text-sm">O cadastro deste ponto sai da lista. Nenhum equipamento é acionado.</p></ConfirmDialog>}
       {edit && (
         <Modal title={edit.id ? 'Editar ponto de acesso' : 'Cadastrar ponto de acesso'} onClose={() => setEdit(null)}>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => {
@@ -397,11 +416,11 @@ export function AccessPointsTab() {
             <Field label="Nome"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} minLength={2} maxLength={60} required placeholder="Ex.: Portão social" /></Field>
             <Field label="Tipo"><Select value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>{Object.entries(AP_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             <Field label="Local (opcional)"><Input value={edit.location || ''} onChange={(e) => setEdit({ ...edit, location: e.target.value })} maxLength={80} /></Field>
-            <Button type="submit" loading={busy} className="w-full">Salvar</Button>
+            <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">Salvar</Button></div>
           </form>
         </Modal>
       )}
-    </div>
+    </>
   );
 }
 

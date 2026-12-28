@@ -6,7 +6,7 @@ import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate } from '../../lib/router';
 import { DEMO } from '../../demo/mode';
 import { Alert, Button, Empty, Input, Spinner, toast } from '../../components/ui';
-import { PageTitle } from './atlantico/context';
+import { PageHead } from '../../components/desk';
 import { matches } from '../../lib/chat-search';
 
 interface Chat { jid: string; name: string | null; unit: string | null; phone: string | null; unread: number; at: number; last: { text: string; media: string | null; fromMe: boolean } | null;
@@ -52,13 +52,8 @@ export function ConversasPage() {
   const shown = (chats || []).filter((c) => matches(c, q)).sort((a, b) => b.at - a.at);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <PageTitle>Conversas do WhatsApp</PageTitle>
-          <p className="text-sm text-muted">Mensagens do WhatsApp dos avisos, do número oficial <OfficialBadge /> e da conexão por QR Code. Os avisos automáticos continuam saindo normalmente.</p>
-        </div>
-        <Button variant="secondary" onClick={() => void load()}><RefreshCw className="w-4 h-4" aria-hidden /> Atualizar</Button>
-      </div>
+      <PageHead title="Conversas do WhatsApp" sub={<>Mensagens do WhatsApp dos avisos, do número oficial <OfficialBadge /> e da conexão por QR Code. Os avisos automáticos continuam saindo normalmente.</>}
+        actions={<Button variant="secondary" onClick={() => void load()}><RefreshCw className="w-4 h-4" aria-hidden /> Atualizar</Button>} />
       {evoDown && !error && <Alert tone="warning">A conexão por QR Code está fora do ar agora; as conversas do número oficial continuam aparecendo.</Alert>}
       {error && <Alert tone="danger">{error} {/conect/i.test(error) && <button className="underline" onClick={() => navigate(`/c/${t.tenant.slug}/configuracoes?m=integracoes`)}>Abrir Integrações</button>}</Alert>}
       <div className="grid lg:grid-cols-[320px_minmax(0,1fr)] gap-4 items-start">

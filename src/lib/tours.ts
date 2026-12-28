@@ -134,7 +134,7 @@ export const TOURS: Tour[] = [
     goal: 'Registrar entradas por convite ou com autorização.',
     steps: [
       { area: 'visitantes', target: 'visitantes-acoes', title: 'Entrada', body: 'Leia o QR do convite ou registre a entrada sem convite informando quem autorizou. Isso não abre portão.' },
-      { area: 'visitantes', target: 'visitantes-dentro', title: 'No condomínio agora', body: 'Registre a saída quando a visita for embora. Para entregador, marque as encomendas que ele trouxe.' },
+      { area: 'visitantes', target: 'visitantes-dentro', title: 'No condomínio', body: 'Registre a saída quando a visita for embora. Para entregador, marque as encomendas que ele trouxe.' },
     ],
   },
   {

@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Car, Clock, Home, LogOut, Search, ShieldAlert, UserCheck, Users, Wifi, WifiOff } from 'lucide-react';
+import { AlertTriangle, Car, Clock, Home, LogOut, RefreshCw, Ticket, UserCheck, UsersRound, Wifi, WifiOff } from 'lucide-react';
 import { rpc } from '../../../lib/api';
 import { useRefreshWhileVisible, useTenant } from '../../../lib/tenant';
 import { navigate } from '../../../lib/router';
 import { dateTime } from '../../../lib/format';
-import { Alert, Badge, Button, Card, Empty, Field, Modal, Spinner, inputCls, useAction } from '../../../components/ui';
-import { CHANNEL, KIND } from './ConciergeParts';
+import { Alert, Badge, Button, Field, Modal, Spinner, inputCls, useAction } from '../../../components/ui';
+import { EmptyState, Facts, Panel, Person, SearchBox } from '../../../components/desk';
+import { CATEGORY, CHANNEL, KIND } from './ConciergeParts';
+import { ExitDialog, type Leaving } from './ExitDialog';
+import { stay, visitKind } from './visit';
 
 interface Live {
   now: string; max_stay_hours: number;
@@ -34,7 +37,7 @@ const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((
  * com a tela aberta e mostra quando foi a última atualização e se está sem conexão — nunca finge estar ao vivo.
  * Atalho: "/" foca a busca.
  */
-export function LiveBoard() {
+export function LiveBoard({ actions }: { actions?: React.ReactNode }) {
   const t = useTenant();
   const [live, setLive] = useState<Live | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +46,7 @@ export function LiveBoard() {
   const [tick, setTick] = useState(Date.now());
   const [endShift, setEndShift] = useState(false);
   const [brief, setBrief] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
   const { busy, run } = useAction();
   const load = useCallback(() => rpc<Live>('concierge_live', { p_tenant: t.tenant.id })
     .then((r) => { setLive(r); setError(null); setOkAt(Date.now()); }).catch((e) => setError(e.message)), [t.tenant.id]);
@@ -62,85 +66,78 @@ export function LiveBoard() {
     void act(() => rpc('concierge_shift_start', { p_tenant: t.tenant.id }), 'Turno assumido.');
   };
 
+  const slug = t.tenant.slug, now = Math.max(tick, okAt || 0);
   return (
-    <section aria-label="Portaria agora" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+    <section aria-label="Portaria agora" className="dk-page">
+      {live?.handover && (
+        <Panel className="dk-alert" title={<><AlertTriangle className="w-5 h-5" aria-hidden /> Passagem de plantão de {live.handover.closed_by_name || 'porteiro'}</>}
+          tools={<Button loading={busy} onClick={() => void act(() => rpc('concierge_shift_ack', { p_tenant: t.tenant.id, p_shift: live.handover!.id }), 'Passagem recebida.')}><UserCheck className="w-4 h-4" aria-hidden /> Li a passagem</Button>}>
+          <div className="dk-pad space-y-1">
+            <p className="text-sm text-muted">Encerrado em {dateTime(live.handover.closed_at, t.tenant.timezone)}</p>
+            {live.handover.note ? <p className="whitespace-pre-wrap">{live.handover.note}</p> : <p className="text-sm text-muted">Sem nota de passagem.</p>}
+            {live.handover.summary && <p className="text-sm text-muted">Na saída: {live.handover.summary.inside} visitante(s) dentro, {live.handover.summary.parcels_waiting} encomenda(s) aguardando, {live.handover.summary.open_incidents} ocorrência(s) aberta(s).</p>}
+          </div>
+        </Panel>
+      )}
+      {actions}
+      <QuickSearch onUnit={setBrief} onOut={(v) => setLeaving(live?.inside?.find((x) => x.id === v.id) || v)} />
+      <div className="dk-strip">
+        {live && <p className="flex items-center gap-2"><Clock className="w-4 h-4 shrink-0" aria-hidden />
+          {live.shift ? <span>Turno de <strong>{live.shift.mine ? 'você' : live.shift.opened_by_name || 'outro porteiro'}</strong> desde {dateTime(live.shift.opened_at, t.tenant.timezone)}</span> : 'Nenhum turno aberto.'}</p>}
         <p className="flex items-center gap-2 text-muted" role="status" aria-live="polite">
           {!online ? <><WifiOff className="w-4 h-4 text-danger" aria-hidden /> Sem conexão: os dados abaixo podem estar desatualizados.</>
             : stale ? <><WifiOff className="w-4 h-4 text-warning" aria-hidden /> Atualização atrasada ({okAt ? since(new Date(okAt).toISOString(), tick) : '—'}).</>
-            : <><Wifi className="w-4 h-4 text-success" aria-hidden /> Atualizado {okAt ? `há ${Math.round((tick - okAt) / 1000)} s` : 'agora'}.</>}
+            : <><Wifi className="w-4 h-4 text-success" aria-hidden /> Atualizado {okAt ? `há ${Math.max(0, Math.round((tick - okAt) / 1000))} s` : 'agora'}.</>}
         </p>
-        <Button variant="ghost" onClick={() => void load()}>Atualizar</Button>
+        <span className="dk-end">
+          <Button variant="ghost" className="px-3" onClick={() => void load()}><RefreshCw className="w-4 h-4" aria-hidden /> Atualizar</Button>
+          {live && (live.shift?.mine ? <Button variant="secondary" onClick={() => setEndShift(true)}>Encerrar turno</Button> : <Button variant="secondary" loading={busy} onClick={takeShift}>Assumir turno</Button>)}
+        </span>
       </div>
-      {error && <Alert tone="danger">{error}</Alert>}
-      <QuickSearch onUnit={setBrief} onOut={(id) => act(() => rpc('visitor_check_out', { p_tenant: t.tenant.id, p_visit: id }), 'Saída registrada.')} />
-      {!live ? (!error && <Spinner />) : (
-        <>
-          {live.handover && (
-            <Card className="space-y-2 border-warning">
-              <p className="font-semibold flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-warning" aria-hidden />
-                Passagem de plantão de {live.handover.closed_by_name || 'porteiro'} · {dateTime(live.handover.closed_at, t.tenant.timezone)}</p>
-              {live.handover.note ? <p className="text-sm whitespace-pre-wrap">{live.handover.note}</p> : <p className="text-sm text-muted">Sem nota de passagem.</p>}
-              {live.handover.summary && <p className="text-xs text-muted">Na saída: {live.handover.summary.inside} visitante(s) dentro, {live.handover.summary.parcels_waiting} encomenda(s) aguardando, {live.handover.summary.open_incidents} ocorrência(s) aberta(s).</p>}
-              <Button loading={busy} onClick={() => void act(() => rpc('concierge_shift_ack', { p_tenant: t.tenant.id, p_shift: live.handover!.id }), 'Passagem recebida.')}>
-                <UserCheck className="w-4 h-4" aria-hidden /> Li a passagem</Button>
-            </Card>
-          )}
-          <Card className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />
-              {live.shift ? <>Turno de <strong>{live.shift.mine ? 'você' : live.shift.opened_by_name || 'outro porteiro'}</strong> desde {dateTime(live.shift.opened_at, t.tenant.timezone)}</>
-                : 'Nenhum turno aberto.'}</p>
-            {live.shift?.mine ? <Button variant="secondary" onClick={() => setEndShift(true)}>Encerrar turno</Button>
-              : <Button variant="secondary" loading={busy} onClick={takeShift}>Assumir turno</Button>}
-          </Card>
-          <div className="grid gap-3 lg:grid-cols-2">
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
+      {!live ? (!error && <Spinner />) : (live.inside || live.expected || !!live.incidents?.length) && (
+        <div className="dk-split">
+          <div>
             {live.inside && (
-              <Card className="space-y-2">
-                <p className="font-semibold flex items-center gap-2"><Users className="w-5 h-5" aria-hidden /> No condomínio agora ({live.inside.length})</p>
-                {live.inside.length === 0 ? <Empty title="Ninguém registrado dentro." /> : (
-                  <ul className="divide-y divide-line text-sm">{live.inside.map((v) => (
-                    <li key={v.id} className="py-2 flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium">{v.visitor_name} {v.overstay && <Badge tone="danger">Passou de {live.max_stay_hours} h</Badge>}</p>
-                        <p className="text-xs text-muted">{v.unit} · {KIND[v.kind] || v.kind}{v.company ? ` · ${v.company}` : ''}{v.vehicle_plate ? ` · ${v.vehicle_plate}` : ''} · há {since(v.checked_in_at, tick)}
-                          {v.by ? ` · por ${v.by}` : ''}{v.channel ? ` · ${CHANNEL[v.channel] || v.channel}` : ''}</p>
-                      </div>
-                      <Button variant="secondary" loading={busy} aria-label={`Registrar saída de ${v.visitor_name}`}
-                        onClick={() => void act(() => rpc('visitor_check_out', { p_tenant: t.tenant.id, p_visit: v.id }), 'Saída registrada.')}><LogOut className="w-4 h-4" aria-hidden /> Saída</Button>
+              <Panel title="No condomínio agora" count={live.inside.length} link={{ href: `/c/${slug}/visitantes`, label: 'Ver todos' }}>
+                {live.inside.length === 0 ? <EmptyState icon={UsersRound} title="Ninguém registrado dentro." /> : (
+                  <ul className="dk-rows">{live.inside.map((v) => (
+                    <li key={v.id} className="dk-line">
+                      <Person name={v.visitor_name} tone={visitKind(v.kind)[1]} extra={v.overstay && <Badge tone="danger">Passou de {live.max_stay_hours} h</Badge>}
+                        sub={[v.unit, visitKind(v.kind)[0], v.company, v.vehicle_plate, stay(v.checked_in_at, now), v.by && `por ${v.by}`, v.channel && (CHANNEL[v.channel] || v.channel)].filter(Boolean).join(' · ')} />
+                      <Button variant="secondary" aria-label={`Registrar saída de ${v.visitor_name}, ${v.unit}`} onClick={() => setLeaving(v)}><LogOut className="w-4 h-4" aria-hidden /> Registrar saída</Button>
                     </li>))}</ul>)}
-              </Card>
-            )}
-            {live.expected && (
-              <Card className="space-y-2">
-                <p className="font-semibold flex items-center gap-2"><Home className="w-5 h-5" aria-hidden /> Esperados nas próximas 12 h ({live.expected.length})</p>
-                {live.expected.length === 0 ? <Empty title="Nenhum convite válido." /> : (
-                  <ul className="divide-y divide-line text-sm">{live.expected.map((p) => (
-                    <li key={p.id} className="py-2">
-                      <p className="font-medium">{p.visitor_name} {!p.in_window && <Badge tone="warning">Fora do horário agora</Badge>}</p>
-                      <p className="text-xs text-muted">{p.unit} · {KIND[p.kind] || p.kind}{p.window ? ` · ${p.window}` : ''}{p.vehicle_plate ? ` · ${p.vehicle_plate}` : ''} · até {dateTime(p.valid_until, t.tenant.timezone)} · {p.uses}/{p.max_uses} entrada(s)</p>
-                    </li>))}</ul>)}
-              </Card>
-            )}
-            {live.incidents && live.incidents.length > 0 && (
-              <Card className="space-y-2">
-                <p className="font-semibold flex items-center gap-2"><ShieldAlert className="w-5 h-5" aria-hidden /> Ocorrências abertas ({live.incidents.length})</p>
-                <ul className="divide-y divide-line text-sm">{live.incidents.map((i) => (
-                  <li key={i.id} className="py-2"><p className="font-medium">{i.title} <Badge tone={SEV[i.severity]}>{i.severity}</Badge></p>
-                    <p className="text-xs text-muted">{i.category}{i.unit ? ` · ${i.unit}` : ''} · {dateTime(i.created_at, t.tenant.timezone)}</p></li>))}</ul>
-                <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/visitantes?aba=ocorrencias`)}>Abrir ocorrências</Button>
-              </Card>
+              </Panel>
             )}
           </div>
-        </>
+          <div>
+            {live.incidents && live.incidents.length > 0 && (
+              <Panel title="Ocorrências abertas" count={live.incidents.length} link={{ href: `/c/${slug}/visitantes?aba=ocorrencias`, label: 'Abrir ocorrências' }}>
+                <ul className="dk-rows">{live.incidents.map((i) => (
+                  <li key={i.id} className="dk-line"><div><p className="font-semibold">{i.title}</p>
+                    <p className="text-sm text-muted">{CATEGORY[i.category] || i.category}{i.unit ? ` · ${i.unit}` : ''} · {dateTime(i.created_at, t.tenant.timezone)}</p></div><Badge tone={SEV[i.severity]}>Gravidade {i.severity === 'media' ? 'média' : i.severity}</Badge></li>))}</ul>
+              </Panel>
+            )}
+            {live.expected && (
+              <Panel title="Esperados nas próximas 12 h" count={live.expected.length} link={{ href: `/c/${slug}/visitantes?aba=convites`, label: 'Ver convites' }}>
+                {live.expected.length === 0 ? <EmptyState icon={Ticket} title="Nenhum convite válido." /> : (
+                  <ul className="dk-rows">{live.expected.map((p) => (
+                    <li key={p.id} className="dk-line"><Person name={p.visitor_name} tone={visitKind(p.kind)[1]} extra={!p.in_window && <Badge tone="warning">Fora do horário agora</Badge>}
+                      sub={[p.unit, visitKind(p.kind)[0], p.window, p.vehicle_plate, `até ${dateTime(p.valid_until, t.tenant.timezone)}`, `${p.uses}/${p.max_uses} entrada(s)`].filter(Boolean).join(' · ')} /></li>))}</ul>)}
+              </Panel>
+            )}
+          </div>
+        </div>
       )}
       {endShift && <EndShiftModal onClose={() => setEndShift(false)} onDone={() => { setEndShift(false); void load(); }} />}
       {brief && <UnitBriefModal unitId={brief} onClose={() => setBrief(null)} />}
+      {leaving && <ExitDialog visit={leaving} gone={!!live?.inside && !live.inside.some((v) => v.id === leaving.id)} onClose={() => setLeaving(null)} onDone={load} />}
     </section>
   );
 }
 
 /** Busca única: unidade, morador, visitante (cadastro e quem está dentro) e placa. "/" foca. */
-function QuickSearch({ onUnit, onOut }: { onUnit: (id: string) => void; onOut: (visitId: string) => void }) {
+function QuickSearch({ onUnit, onOut }: { onUnit: (id: string) => void; onOut: (v: Leaving) => void }) {
   const t = useTenant();
   const ref = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
@@ -163,16 +160,11 @@ function QuickSearch({ onUnit, onOut }: { onUnit: (id: string) => void; onOut: (
   const empty = res && !res.units.length && !res.residents.length && !res.visitors.length && !res.vehicles.length;
   return (
     <div className="space-y-2">
-      <label className="relative block">
-        <span className="sr-only">Buscar unidade, morador, visitante ou placa</span>
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-        <input ref={ref} className={`${inputCls} pl-9`} placeholder="Buscar unidade, morador, visitante ou placa  ( / )" value={q}
-          onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} autoComplete="off" />
-      </label>
+      <SearchBox ref={ref} label="Buscar unidade, morador, visitante ou placa" placeholder="Buscar unidade, morador, visitante ou placa  ( / )" value={q} onChange={setQ} onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
       {busy && <Spinner />}
       {empty && <p className="text-sm text-muted">Nada encontrado.</p>}
       {res && !empty && (
-        <div className="rounded-xl border border-line divide-y divide-line text-sm" aria-label="Resultados da busca">
+        <div className="dk-panel divide-y divide-line overflow-hidden" role="group" aria-label="Resultados da busca">
           {res.units.map((u) => <button key={`u${u.id}`} type="button" className="w-full text-left px-3 py-2 hover:bg-surface-2 min-h-11" onClick={() => onUnit(u.id)}>
             <Home className="inline w-4 h-4 mr-1" aria-hidden />{u.unit} <span className="text-muted">· unidade</span></button>)}
           {res.residents.map((r, i) => <button key={`r${i}`} type="button" className="w-full text-left px-3 py-2 hover:bg-surface-2 min-h-11" onClick={() => onUnit(r.unit_id)}>
@@ -180,7 +172,7 @@ function QuickSearch({ onUnit, onOut }: { onUnit: (id: string) => void; onOut: (
           {res.visitors.map((v) => <div key={`v${v.id}`} className="px-3 py-2 flex items-center gap-2 min-h-11">
             <span className="flex-1">{v.name} {v.blocked && <Badge tone="danger">Bloqueado</Badge>} {v.inside_visit_id && <Badge tone="success">Dentro</Badge>}
               <span className="text-muted"> · {KIND[v.kind] || v.kind}{v.company ? ` · ${v.company}` : ''}</span></span>
-            {v.inside_visit_id && <Button variant="secondary" onClick={() => onOut(v.inside_visit_id!)}>Saída</Button>}</div>)}
+            {v.inside_visit_id && <Button variant="secondary" aria-label={`Registrar saída de ${v.name}`} onClick={() => onOut({ id: v.inside_visit_id!, visitor_name: v.name, unit: '', kind: v.kind, checked_in_at: '' })}><LogOut className="w-4 h-4" aria-hidden /> Registrar saída</Button>}</div>)}
           {res.vehicles.map((v, i) => <button key={`c${i}`} type="button" className="w-full text-left px-3 py-2 hover:bg-surface-2 min-h-11" disabled={!v.unit_id} onClick={() => v.unit_id && onUnit(v.unit_id)}>
             <Car className="inline w-4 h-4 mr-1" aria-hidden /><strong>{v.plate}</strong> <span className="text-muted">· {v.source === 'visita' ? `visitante ${v.visitor_name || ''} (dentro)` : [v.model, v.color].filter(Boolean).join(' ') || 'veículo cadastrado'}{v.unit ? ` · ${v.unit}` : ''}</span></button>)}
         </div>
@@ -199,7 +191,7 @@ function EndShiftModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
         <Field label="Passagem para o próximo porteiro" hint="Pendências, recados, quem ainda está dentro, ocorrências em andamento.">
           <textarea className={`${inputCls} min-h-32`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} /></Field>
         <p className="text-xs text-muted">O resumo (visitantes dentro, encomendas aguardando e ocorrências abertas) é anexado automaticamente.</p>
-        <Button type="submit" loading={busy} className="w-full">Encerrar turno</Button>
+        <div className="dk-form-foot"><Button type="submit" loading={busy} className="w-full">Encerrar turno</Button></div>
       </form>
     </Modal>
   );
@@ -218,14 +210,12 @@ function UnitBriefModal({ unitId, onClose }: { unitId: string; onClose: () => vo
   return (
     <Modal title={b ? `Unidade ${b.unit}` : 'Unidade'} onClose={onClose}>
       {error ? <Alert tone="danger">{error}</Alert> : !b ? <Spinner /> : (
-        <div className="space-y-3 text-sm">
+        <div className="space-y-3">
           {!b.active && <Alert tone="warning">Unidade inativa.</Alert>}
-          <div><p className="font-semibold">Moradores</p>{b.residents.length ? <p>{b.residents.join(', ')}</p> : <p className="text-muted">Nenhum morador ativo.</p>}</div>
-          {!!b.notes?.length && <div><p className="font-semibold">Recados</p><ul className="list-disc pl-5">{b.notes.map((n) => <li key={n.id}>{n.title}{n.description ? ` — ${n.description}` : ''}</li>)}</ul></div>}
-          {b.passes && <div><p className="font-semibold">Convites válidos</p>{b.passes.length ? <ul className="list-disc pl-5">{b.passes.map((p) => <li key={p.id}>{p.visitor_name} · {KIND[p.kind] || p.kind}{p.window ? ` · ${p.window}` : ''}{p.vehicle_plate ? ` · ${p.vehicle_plate}` : ''}</li>)}</ul> : <p className="text-muted">Nenhum.</p>}</div>}
-          {b.inside && b.inside.length > 0 && <div><p className="font-semibold">Dentro agora</p><p>{b.inside.map((v) => v.visitor_name).join(', ')}</p></div>}
-          {b.vehicles && <div><p className="font-semibold">Veículos</p>{b.vehicles.length ? <p>{b.vehicles.map((v) => [v.plate, v.model, v.color].filter(Boolean).join(' ')).join(' · ')}</p> : <p className="text-muted">Nenhum cadastrado.</p>}</div>}
-          <p>{b.parcels_waiting} encomenda(s) aguardando retirada.</p>
+          <Facts rows={[['Moradores', b.residents.length ? b.residents.join(', ') : 'Nenhum morador ativo.'], ['Dentro agora', b.inside && b.inside.length > 0 && b.inside.map((v) => v.visitor_name).join(', ')],
+            ['Convites válidos', b.passes && (b.passes.length ? b.passes.map((p) => <span key={p.id} className="block">{[p.visitor_name, KIND[p.kind] || p.kind, p.window, p.vehicle_plate].filter(Boolean).join(' · ')}</span>) : 'Nenhum.')],
+            ['Veículos', b.vehicles && (b.vehicles.length ? b.vehicles.map((v) => [v.plate, v.model, v.color].filter(Boolean).join(' ')).join(' · ') : 'Nenhum cadastrado.')], ['Encomendas aguardando', String(b.parcels_waiting)]]} />
+          {!!b.notes?.length && <div><p className="font-semibold">Recados</p><ul className="list-disc pl-5 text-sm">{b.notes.map((n) => <li key={n.id}>{n.title}{n.description ? `: ${n.description}` : ''}</li>)}</ul></div>}
           {t.hasModule('visitors') && <Button className="w-full" onClick={() => navigate(`/c/${t.tenant.slug}/visitantes?entrada=${unitId}`)}>Registrar entrada nesta unidade</Button>}
         </div>
       )}

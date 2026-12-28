@@ -3,7 +3,7 @@ import { api, rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { toCsv, download } from '../../lib/format';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Spinner, toast, useAction } from '../../components/ui';
-import { PageTitle } from './atlantico/context';
+import { PageHead } from '../../components/desk';
 import { useSensitive } from '../../components/Reauth';
 
 type AuditData = {
@@ -50,10 +50,7 @@ export function PorterAuditPage() {
   };
 
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <PageTitle>Auditoria de acesso da portaria</PageTitle>
-      <Button variant="secondary" onClick={exportAttempts}>Exportar tentativas (CSV)</Button>
-    </div>
+    <PageHead title="Auditoria de acesso da portaria" sub="Quem entrou no sistema pela portaria, como e quando." actions={<Button variant="secondary" onClick={exportAttempts}>Exportar tentativas (CSV)</Button>} />
 
     <Card className="space-y-3">
       <h2 className="font-semibold">Porteiros cadastrados</h2>
@@ -75,16 +72,16 @@ export function PorterAuditPage() {
     <Card className="space-y-3">
       <h2 className="font-semibold">Tentativas recentes de acesso</h2>
       <p className="text-xs text-muted">Fotos de login são retidas por 90 dias. Acesso à foto gera registro de auditoria.</p>
-      {data.attempts.length === 0 ? <Empty title="Nenhuma tentativa recente" /> : <div className="overflow-x-auto"><table className="w-full text-sm">
+      {data.attempts.length === 0 ? <Empty title="Nenhuma tentativa recente" /> : <div className="overflow-x-auto"><table className="dk-stack w-full text-sm">
         <thead><tr className="text-left border-b border-line text-muted"><th className="py-2">Data/Hora</th><th>Porteiro</th><th>Método</th><th>Resultado</th><th>Distância</th><th>Foto</th></tr></thead>
         <tbody className="divide-y divide-line">
           {data.attempts.map((a) => <tr key={a.id}>
-            <td className="py-2 whitespace-nowrap">{new Date(a.created_at).toLocaleString('pt-BR')}</td>
-            <td>{a.full_name || 'Desconhecido'}</td>
-            <td><Badge tone={a.method === 'face' ? 'neutral' : 'warning'}>{a.method === 'face' ? 'rosto' : 'sem câmera'}</Badge></td>
-            <td><Badge tone={a.result === 'ok' || a.result === 'accepted' ? 'success' : a.result === 'blocked' ? 'danger' : 'warning'}>{a.result}</Badge></td>
-            <td>{a.distance != null ? a.distance.toFixed(3) : '—'}</td>
-            <td>{a.has_photo && a.user_id ? <button className="underline text-xs" onClick={() => viewPhoto(a.user_id!, a.full_name || 'Porteiro', a.id)}>Ver foto</button> : '—'}</td>
+            <td data-label="Data/Hora" className="py-2 whitespace-nowrap">{new Date(a.created_at).toLocaleString('pt-BR')}</td>
+            <td data-label="Porteiro">{a.full_name || 'Desconhecido'}</td>
+            <td data-label="Método"><Badge tone={a.method === 'face' ? 'neutral' : 'warning'}>{a.method === 'face' ? 'rosto' : 'sem câmera'}</Badge></td>
+            <td data-label="Resultado"><Badge tone={a.result === 'ok' || a.result === 'accepted' ? 'success' : a.result === 'blocked' ? 'danger' : 'warning'}>{a.result}</Badge></td>
+            <td data-label="Distância">{a.distance != null ? a.distance.toFixed(3) : '—'}</td>
+            <td data-label="Foto">{a.has_photo && a.user_id ? <button className="underline text-xs" onClick={() => viewPhoto(a.user_id!, a.full_name || 'Porteiro', a.id)}>Ver foto</button> : '—'}</td>
           </tr>)}
         </tbody>
       </table></div>}

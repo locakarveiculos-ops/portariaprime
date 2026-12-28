@@ -3,8 +3,9 @@
  * só por ops_view / ops_do. O banco decide módulo, papel, vínculo e repetição: a tela apenas mostra o que ele devolve.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleHelp, Printer, RefreshCw } from 'lucide-react';
-import { Alert, Badge, Button, Card, Empty, Field, Input, inputCls, Modal, Select, Spinner, toast } from '../components/ui';
+import { CircleHelp, Inbox, Printer, RefreshCw } from 'lucide-react';
+import { Alert, Badge, Button, Card, Field, Input, inputCls, Modal, Select, Spinner, toast } from '../components/ui';
+import { EmptyState, NoResults, PageHead, Panel, SearchBox } from '../components/desk';
 import { useSensitive } from '../components/Reauth';
 import { QRCodeDisplay } from '../components/VisualCodes';
 import { friendly, newKey, rpc } from '../lib/api';
@@ -30,6 +31,8 @@ export interface ActionSpec {
 export interface ListSpec {
   k: string; l: string; rows: (v: Row) => Row[]; title: (r: Row, v: Row) => React.ReactNode; sub?: (r: Row, x: Tools) => (string | null | undefined | false)[];
   badge?: (r: Row, x: Tools) => [string, Tone?][]; actions?: ActionSpec[]; add?: ActionSpec[]; empty: string; more?: (r: Row, x: Tools, v: Row) => React.ReactNode; when?: (v: Row) => boolean; intro?: string; search?: boolean;
+  /** Separa a lista em blocos: ordem e título. Sem isso, a lista é uma só. A ordem dentro do bloco é a do servidor. */
+  group?: (r: Row, x: Tools) => [number, string];
 }
 export interface AreaSpec {
   key: string; area: string; module: string; group: string; title: string; info: string; who: ('admin' | 'porteiro' | 'morador')[]; perm?: 'settings' | 'approve' | 'team';
@@ -164,7 +167,7 @@ function ActionForm({ spec, action, row, ops, onClose, guard }: { spec: { area: 
           ? <label key={f.n} className="flex items-start gap-3 min-h-11 text-sm"><input type="checkbox" className="mt-1" checked={!!values[f.n]} onChange={(e) => setValues((x) => ({ ...x, [f.n]: e.target.checked }))} /><span>{f.l}{f.h && <span className="block text-xs text-muted">{f.h}</span>}</span></label>
           : <Field key={f.n} label={f.l + (f.r ? '' : ' (opcional)')} hint={f.h}><Input1 f={f} view={view} row={row} values={values} value={values[f.n]} set={(v) => setValues((x) => ({ ...x, [f.n]: v }))} /></Field>)}
         {error && <Alert tone="danger">{error}</Alert>}
-        <div className="flex flex-wrap gap-2"><Button type="submit" loading={busy} variant={action.tone === 'danger' ? 'danger' : 'primary'}>{label}</Button><Button type="button" variant="ghost" onClick={onClose}>{/^Cancelar/.test(label) ? 'Voltar' : 'Cancelar'}</Button></div>
+        <div className="dk-form-foot"><Button type="button" variant="secondary" onClick={onClose}>{/^Cancelar/.test(label) ? 'Voltar' : 'Cancelar'}</Button><Button type="submit" loading={busy} variant={action.tone === 'danger' ? 'danger' : 'primary'}>{label}</Button></div>
       </form>
     </Modal>
   );
@@ -199,50 +202,56 @@ export function useDialog(spec: { area: string; title: string }, ops: Omit<Ops, 
 }
 
 export function Actions({ list, row, view, open, small = true }: { list?: ActionSpec[]; row?: Row; view: Row; open: (a: ActionSpec, row?: Row) => void; small?: boolean }) {
-  const shown = (list || []).filter((a) => !a.when || a.when(row || {}, view));
+  // A ação principal vem primeiro; as demais seguem a ordem da área.
+  const shown = (list || []).filter((a) => !a.when || a.when(row || {}, view)).sort((a, b) => Number(b.tone === 'primary') - Number(a.tone === 'primary'));
   if (!shown.length) return null;
   return <div className="flex flex-wrap gap-2">{shown.map((a) => <Button key={a.a + (typeof a.l === 'string' ? a.l : '')} variant={a.tone === 'danger' ? 'ghost' : a.tone || 'secondary'} className={a.tone === 'danger' ? 'text-danger' : small ? 'px-3' : ''} onClick={() => open(a, row)}>{typeof a.l === 'function' ? a.l(row || {}) : a.l}</Button>)}</div>;
 }
 
 const norm = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-function List({ spec, view, x, open }: { spec: ListSpec; view: Row; x: Tools; open: (a: ActionSpec, row?: Row) => void }) {
+/** Lista de uma seção: quem ou o quê, situação, detalhes e ações na mesma linha; no celular, um cartão por registro. */
+export function List({ spec, view, x, open }: { spec: ListSpec; view: Row; x: Tools; open: (a: ActionSpec, row?: Row) => void }) {
   const [q, setQ] = useState(''), [all, setAll] = useState(false);
   const rows = spec.rows(view) || [], hit = q ? rows.filter((r) => norm(JSON.stringify(r)).includes(norm(q))) : rows, shown = all ? hit : hit.slice(0, 30);
-  return <div className="space-y-3">
-    {spec.intro && <p className="text-sm text-muted">{spec.intro}</p>}
-    <div className="flex flex-wrap gap-2 items-center justify-between"><Actions list={spec.add} view={view} open={open} small={false} />{(spec.search || rows.length > 8) && <Input type="search" aria-label={`Buscar em ${spec.l}`} placeholder="Buscar" className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} />}</div>
-    {!shown.length ? <Card><Empty title={q ? 'Nada encontrado' : spec.empty} /></Card> : <ul className="grid gap-3 lg:grid-cols-2">{shown.map((r, i) => {
-      const sub = (spec.sub?.(r, x) || []).filter(Boolean) as string[], tags = spec.badge?.(r, x) || [];
-      return <li key={r.id || i}><Card className="h-full space-y-2"><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold min-w-0 break-words">{spec.title(r, view)}</h3><span className="flex flex-wrap gap-1">{tags.map(([l, tone]) => <Badge key={l} tone={tone}>{l}</Badge>)}</span></div>
-        {sub.map((s, j) => <p key={j} className="text-sm text-muted break-words">{s}</p>)}{spec.more?.(r, x, view)}<Actions list={spec.actions} row={r} view={view} open={open} /></Card></li>;
-    })}</ul>}
-    {hit.length > shown.length && <Button variant="ghost" onClick={() => setAll(true)}>Mostrar todos ({hit.length})</Button>}
-  </div>;
+  const find = spec.search || rows.length > 8, add = (spec.add || []).some((a) => !a.when || a.when({}, view)), blocks = new Map<string, { at: number; rows: Row[] }>();
+  for (const r of shown) { const [at, name] = spec.group?.(r, x) || [0, '']; const b = blocks.get(name) || { at, rows: [] }; b.rows.push(r); blocks.set(name, b); }
+  const line = (r: Row, i: number) => {
+    const sub = (spec.sub?.(r, x) || []).filter(Boolean) as string[], tags = spec.badge?.(r, x) || [], more = spec.more?.(r, x, view);
+    return <li key={r.id || i} className="dk-item" data-wide={sub.length > 4 || undefined}>
+      <div><h3>{spec.title(r, view)}</h3>{tags.length > 0 && <span className="dk-tags">{tags.map(([l, tone]) => <Badge key={l} tone={tone}>{l}</Badge>)}</span>}</div>
+      <div className="dk-lines">{sub.map((s, j) => <p key={j}>{s}</p>)}</div><div className="dk-item-do"><Actions list={spec.actions} row={r} view={view} open={open} /></div>{more && <div className="dk-item-more">{more}</div>}</li>;
+  };
+  return <Panel title={spec.l} count={q ? `${hit.length} de ${rows.length}` : rows.length} tools={(find || add) && <>{find && <SearchBox label={`Buscar em ${spec.l}`} placeholder="Buscar" value={q} onChange={setQ} />}<Actions list={spec.add} view={view} open={open} small={false} /></>}>
+    {spec.intro && <p className="dk-pad text-sm text-muted">{spec.intro}</p>}
+    {!shown.length ? (q ? <NoResults text="Tente outra palavra." onClear={() => setQ('')} /> : <EmptyState icon={Inbox} title={spec.empty} />)
+      : [...blocks].sort(([, a], [, b]) => a.at - b.at).map(([name, b]) => <React.Fragment key={name}>{name && <p className="dk-group">{name} <span className="font-normal">({b.rows.length})</span></p>}<ul className="dk-rows" aria-label={name || spec.l}>{b.rows.map(line)}</ul></React.Fragment>)}
+    {hit.length > shown.length && <div className="dk-line"><Button variant="ghost" onClick={() => setAll(true)}>Mostrar todos ({hit.length})</Button></div>}
+  </Panel>;
 }
 
 export function Header({ spec, ops }: { spec: AreaSpec; ops?: Omit<Ops, 'open'> }) {
   const t = useTenant(), [help, setHelp] = useState(false), age = ops?.at ? Math.round((Date.now() - ops.at) / 1000) : null;
   const [, tick] = useState(0); useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 15000); return () => clearInterval(i); }, []);
   const train = async () => { try { if (!DEMO && t.hasModule('setup_guide') && t.isStaff) await rpc('ops_do', { p_tenant: t.tenant.id, p_area: 'setup', p_action: 'train', p_request: newKey(), p_data: { topic: spec.title.slice(0, 60) } }); toast.success('Treinamento marcado como concluído.'); setHelp(false); } catch (e) { toast.error(friendly(e)); } };
-  return <header className="space-y-2">
-    <div className="flex flex-wrap items-start justify-between gap-3"><p className="text-sm text-muted max-w-2xl">{spec.info}</p>
-      <div className="flex gap-2"><Button variant="ghost" onClick={() => setHelp(true)}><CircleHelp className="w-4 h-4" aria-hidden /> Como usar</Button>{ops && <Button variant="ghost" onClick={() => void ops.reload()} aria-label="Atualizar agora"><RefreshCw className="w-4 h-4" aria-hidden /></Button>}</div></div>
-    {DEMO && <Alert>Demonstração com dados fictícios. Nenhum equipamento, mensagem ou cobrança real.</Alert>}
+  return <>
+    <PageHead title={spec.title} sub={spec.info} back={{ href: `/c/${t.tenant.slug}/areas`, label: t.isStaff ? 'Todas as áreas' : 'Serviços' }}
+      actions={<><Button variant="ghost" onClick={() => setHelp(true)}><CircleHelp className="w-4 h-4" aria-hidden /> Como usar</Button>{ops && <Button variant="ghost" onClick={() => void ops.reload()} aria-label="Atualizar agora" title={ops.at ? `Atualizado ${age! < 60 ? 'agora' : `há ${Math.round(age! / 60)} min`}` : undefined}><RefreshCw className="w-4 h-4" aria-hidden /></Button>}</>} />
+    {DEMO && <p className="text-sm text-muted" role="note">Demonstração com dados fictícios. Nenhum equipamento, mensagem ou cobrança real.</p>}
     {age != null && age > 60 && <Alert tone="warning">Dados de {Math.round(age / 60)} min atrás. Confira a conexão antes de decidir.</Alert>}
     {help && <Modal title={`Como usar: ${spec.title}`} onClose={() => setHelp(false)}><div className="space-y-4 text-sm"><section><h3 className="font-semibold">Passo a passo</h3><ol className="list-decimal pl-5 space-y-1 mt-1">{spec.help.how.map((s) => <li key={s}>{s}</li>)}</ol></section><section><h3 className="font-semibold">Exemplo</h3><p className="mt-1">{spec.help.example}</p></section><section><h3 className="font-semibold">Treinamento</h3><ul className="list-disc pl-5 space-y-1 mt-1">{spec.help.train.map((s) => <li key={s}>{s}</li>)}</ul></section><Button onClick={train}>Concluí o treinamento</Button></div></Modal>}
-  </header>;
+  </>;
 }
 
 export function Tabs({ list, value, set }: { list: Opt[]; value: string; set: (k: string) => void }) {
   if (list.length < 2) return null;
   const move = (e: React.KeyboardEvent) => { const i = list.findIndex(([k]) => k === value), n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -9; if (n === -9) return; e.preventDefault(); const k = list[(n + list.length) % list.length][0]; set(k); document.getElementById('ops-tab-' + k)?.focus(); };
-  return <div role="tablist" aria-label="Seções" onKeyDown={move} className="flex gap-1 overflow-x-auto border-b border-line">{list.map(([k, l]) => <button key={k} id={'ops-tab-' + k} role="tab" aria-selected={k === value} tabIndex={k === value ? 0 : -1} aria-controls="ops-panel" onClick={() => set(k)} className={`min-h-11 px-3 text-sm whitespace-nowrap border-b-2 ${k === value ? 'border-primary font-semibold' : 'border-transparent text-muted'}`}>{l}</button>)}</div>;
+  return <div role="tablist" aria-label="Seções" onKeyDown={move} className="dk-seg dk-sections">{list.map(([k, l]) => <button key={k} id={'ops-tab-' + k} role="tab" aria-selected={k === value} tabIndex={k === value ? 0 : -1} aria-controls="ops-panel" onClick={() => set(k)}>{l}</button>)}</div>;
 }
 
 export function OpsPage({ spec }: { spec: AreaSpec }) {
   const t = useTenant(), x = useMemo(() => tools(t.tenant.timezone), [t.tenant.timezone]), base = useOps(spec.area), dlg = useDialog(spec, base), ops: Ops = { ...base, open: dlg.open };
   const lists = (spec.lists || []).filter((l) => !l.when || (base.view && l.when(base.view))), [tab, setTab] = useState(lists[0]?.k || ''), cur = lists.find((l) => l.k === tab) || lists[0];
-  return <div className="space-y-4"><Header spec={spec} ops={base} />
+  return <div className="dk-page"><Header spec={spec} ops={base} />
     {base.error ? <Alert tone="danger">{base.error} <button className="underline min-h-11" onClick={() => void base.reload()}>Tentar novamente</button></Alert> : !base.view ? <Spinner /> : <>
       {spec.top?.(base.view, x, ops)}<Tabs list={lists.map((l) => [l.k, l.l])} value={cur?.k || ''} set={setTab} />{cur && <div id="ops-panel" role={lists.length > 1 ? 'tabpanel' : undefined} aria-labelledby={lists.length > 1 ? 'ops-tab-' + cur.k : undefined}><List key={cur.k} spec={cur} view={base.view} x={x} open={dlg.open} /></div>}</>}
     {dlg.node}</div>;
@@ -253,7 +262,7 @@ export function saveFile(name: string, body: BlobPart, type: string) { const a =
 /** Métrica sem fonte é "Indisponível", nunca zero. */
 const M: Record<string, [string, Tone]> = { ok: ['Normal', 'success'], atencao: ['Atenção', 'warning'], critico: ['Crítico', 'danger'], indisponivel: ['Indisponível', 'neutral'] };
 export function Metrics({ list, x }: { list: Row[]; x: Tools }) {
-  return <ul className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">{list.map((m) => <li key={m.key}><Card className="h-full space-y-1"><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{m.label}</h3><Badge tone={M[m.state][1]}>{M[m.state][0]}</Badge></div>{m.value == null ? <p className="text-lg text-muted">Sem informação</p> : <p className="text-2xl font-semibold">{Number(m.value).toLocaleString('pt-BR')} <span className="text-sm font-normal text-muted">{m.unit}</span></p>}<p className="text-xs text-muted">{m.source}{m.at ? ` · ${x.when(m.at)}` : ''}</p></Card></li>)}</ul>;
+  return <ul className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">{list.map((m) => <li key={m.key}><Card className="h-full space-y-1"><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{m.label}</h3><Badge tone={M[m.state][1]}>{M[m.state][0]}</Badge></div>{m.value == null ? <p className="text-lg text-muted">Sem informação</p> : <p className="text-2xl font-semibold">{Number(m.value).toLocaleString('pt-BR')} <span className="text-sm font-normal text-muted">{m.unit}</span></p>}<p className="text-xs text-muted">{m.source}{m.at ? ` · ${x.when(m.at)}` : ''}</p></Card></li>)}</ul>;
 }
 
 /* Atalhos usados pelas áreas ----------------------------------------------------------------------------------------- */

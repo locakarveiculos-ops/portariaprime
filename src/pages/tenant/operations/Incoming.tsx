@@ -26,7 +26,7 @@ export function Incoming({ area }: { area: string }) {
       href={'/c/' + t.tenant.slug + '/interfonia'}
       onClick={onLink}
       role="alert"
-      className="block bg-primary text-primary-fg rounded-xl p-3 mb-3 font-semibold"
+      className="flex items-center justify-center min-h-12 bg-primary text-primary-fg rounded-2xl px-4 py-3 font-semibold"
     >
       Chamada recebida · Abrir interfone
     </a>
