@@ -25,7 +25,7 @@ item('PP-32', 'recepção vê só a própria empresa; duas empresas na mesma sal
 item('PP-34', 'temporada só com regra do condomínio; hóspede não vira morador; cancelar, sair ou mudar datas mata a credencial antiga', async () => {
   const w = await world(); const { db, A, uA, sindA, porA, morA, morA2, view, act } = w; const day = (n) => new Date(Date.now() + n * 24 * H).toISOString().slice(0, 10);
   const open = (extra = {}, who = morA) => act(who, 'lodging', 'open', { unit_id: uA, checkin: day(-1), checkout: day(3), guests: ['Hugo Hóspede', 'Iara Acompanhante'], ...extra });
-  await denied(open(), /não habilitou/); await denied(act(morA, 'lodging', 'rules_save', { allowed: true })); await act(sindA, 'lodging', 'rules_save', { allowed: true, max_guests: 3, max_nights: 10 });
+  await denied(open(), /não habilitou/); await denied(act(morA, 'lodging', 'rules_save', { allowed: true })); await act(sindA, 'lodging', 'rules_save', { allowed: true, max_guests: 3, max_nights: 10, checkin: '14:00', checkout: '12:00' });
   await denied(open({ guests: ['A1', 'B2', 'C3', 'D4'] }), /1 a 3/); await denied(open({}, morA2), /unidade/);
   const s = await open(); assert.equal(s.state, 'pendente'); assert.deepEqual(s.secret, []); await denied(open(), /já tem estadia/); await denied(act(morA, 'lodging', 'approve', { id: s.id }));
   await act(sindA, 'lodging', 'approve', { id: s.id }); const q1 = (await act(morA, 'lodging', 'issue', { id: s.id })).secret; assert.equal(q1.length, 2);

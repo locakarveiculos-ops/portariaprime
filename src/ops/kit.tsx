@@ -164,7 +164,7 @@ function ActionForm({ spec, action, row, ops, onClose, guard }: { spec: { area: 
           ? <label key={f.n} className="flex items-start gap-3 min-h-11 text-sm"><input type="checkbox" className="mt-1" checked={!!values[f.n]} onChange={(e) => setValues((x) => ({ ...x, [f.n]: e.target.checked }))} /><span>{f.l}{f.h && <span className="block text-xs text-muted">{f.h}</span>}</span></label>
           : <Field key={f.n} label={f.l + (f.r ? '' : ' (opcional)')} hint={f.h}><Input1 f={f} view={view} row={row} values={values} value={values[f.n]} set={(v) => setValues((x) => ({ ...x, [f.n]: v }))} /></Field>)}
         {error && <Alert tone="danger">{error}</Alert>}
-        <div className="flex flex-wrap gap-2"><Button type="submit" loading={busy} variant={action.tone === 'danger' ? 'danger' : 'primary'}>{label}</Button><Button type="button" variant="ghost" onClick={onClose}>Cancelar</Button></div>
+        <div className="flex flex-wrap gap-2"><Button type="submit" loading={busy} variant={action.tone === 'danger' ? 'danger' : 'primary'}>{label}</Button><Button type="button" variant="ghost" onClick={onClose}>{/^Cancelar/.test(label) ? 'Voltar' : 'Cancelar'}</Button></div>
       </form>
     </Modal>
   );

@@ -150,7 +150,7 @@ begin
       from (select * from public.stays x where x.tenant_id = p_tenant and (st or app.acts_for(p_tenant, x.unit_id, 'reservas')) and (st or app.resident_sees(p_tenant, x.unit_id, x.created_at)) order by starts_at desc limit 80) s));
 end $$;
 create function app.lodging_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare z text := (select timezone from public.tenants where id = p_tenant); g public.lodging_rules; s public.stays; u uuid; a date := app.ops_day(d, 'checkin'); b date := app.ops_day(d, 'checkout'); names text[]; n int; qr jsonb := '[]'::jsonb;
+declare z text := (select timezone from public.tenants where id = p_tenant); g public.lodging_rules; s public.stays; u uuid; a date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkin') end; b date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkout') end; names text[]; n int; qr jsonb := '[]'::jsonb;
 begin
   if p_action = 'rules_save' then
     perform app.require(app.has_perm(p_tenant, 'settings'));
