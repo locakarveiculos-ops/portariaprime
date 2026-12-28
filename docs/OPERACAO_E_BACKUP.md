@@ -23,11 +23,11 @@ BACKUP_PASSPHRASE=... node scripts/verify-backup.mjs <arquivo>.encrypted.json
 ```
 
 - Guardar cópia externa criptografada (a senha fica em cofre separado do arquivo).
-- Retenção sugerida: diária 7 dias, semanal 4 semanas, mensal 12 meses — ajustar à política jurídica.
+- Retenção: 7 cópias diárias, 4 semanais e 3 mensais. É a mesma regra de `BANCO_E_RESTAURACAO.md`; ajustar só com o responsável jurídico e nos dois documentos.
 - Agendar fora do horário de pico; alerta em caso de saída ≠ 0.
 - Nunca salvar backup no Git (`backups/` está no `.gitignore`).
 
-Limitações e restore: ver `BANCO_E_RESTAURACAO.md`. **Restore ainda não ensaiado.**
+Restauração: ver `BANCO_E_RESTAURACAO.md`. Ensaiada na bancada local em 21/10/2026 e refeita em 28/12/2026 com permissões, arquivos privados, login e tempos medidos. **No projeto hospedado ainda não foi ensaiada**, e o agendamento, a cópia externa e o alerta seguem sem prova.
 
 ## Incidentes
 

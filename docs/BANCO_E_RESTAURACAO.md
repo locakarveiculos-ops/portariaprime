@@ -34,6 +34,28 @@ Verificado após aplicar: `funnel_events` existe e recebe eventos de `/api/funne
 
 Achado do ensaio, já tratado no script: restaurar com `--no-owner` deixa as tabelas do `auth` com dono `postgres`; como elas têm RLS sem policies, o serviço Auth passa a ver **zero usuários** e ninguém entra, mesmo com os dados presentes. É preciso devolver a posse a `supabase_auth_admin` (e as do `storage` a `supabase_storage_admin`).
 
+### Ensaio de 28/12/2026 (entrega 51)
+
+`scripts/restore-drill.mjs` e `scripts/restore-drill-verify.mjs`, origem e destino criados para o ensaio, só nesta máquina, dados fictícios:
+
+| Medida | Valor observado |
+|---|---|
+| Conteúdo | 316 tabelas, 11.266 linhas, 146 arquivos com checksum igual, 329 identidades |
+| Permissões conferidas (tabela, função e policy por papel) | 4.063, idênticas |
+| Backup criptografado | 32,1 s, 5.362 KiB |
+| Restauração | 15,8 s |
+| RTO (restauração, serviços no ar e login) | 59 s |
+| RPO (idade do backup no momento da falha simulada) | 32 s (o registro gravado depois do backup não voltou, como esperado) |
+
+Provado no destino: login com a senha original, senha errada recusada, comprovante com o mesmo protocolo, arquivo privado com o mesmo conteúdo, outro condomínio e conta sem vínculo sem acesso, funções de serviço negadas a síndico e anônimo.
+
+Achados corrigidos no script:
+
+1. O dump usava `--no-acl`. Toda função voltava executável por qualquer papel, inclusive as que só o servidor pode chamar. Agora a permissão vai no dump e é comparada.
+2. Papéis criados por migration (`ocr_eval`) são globais e não vão no dump. Sem recriá-los, a restauração para. Eles voltam sem login; a senha precisa ser redefinida.
+
+Sem prova: agendamento diário, cópia externa, alerta de falha, tempo no projeto hospedado e volume real. Responsável pelo ensaio: execução automatizada desta entrega; a conferência do dono do projeto continua pendente.
+
 ### Em produção (Supabase hospedado)
 
 - Banco: `supabase db dump` (schema e dados) ou backups diários do plano; os hashes de senha estão em `auth.users` e voltam com o dump.
@@ -45,7 +67,7 @@ Achado do ensaio, já tratado no script: restaurar com `--no-owner` deixa as tab
 
 ## Retenção e alerta
 
-Pendente de configuração no ambiente do proprietário: agendar o dump diário (GitHub Actions com secret ou máquina do operador), reter 7 diários + 4 semanais + 3 mensais fora do repositório, e alertar falha pelo próprio job (e-mail do Actions). Sem isso, o critério "job verificável com alerta" não está fechado.
+Pendente de configuração no ambiente do proprietário: agendar o dump diário (GitHub Actions com secret ou máquina do operador), reter 7 diários + 4 semanais + 3 mensais fora do repositório (mesma regra de `OPERACAO_E_BACKUP.md`), e alertar falha pelo próprio job (e-mail do Actions). Sem isso, o critério "job verificável com alerta" não está fechado.
 
 ## Rollback
 

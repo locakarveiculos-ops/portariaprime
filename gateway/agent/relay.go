@@ -185,6 +185,30 @@ func (p *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(res.StatusCode)
 	io.Copy(w, res.Body)
 }
+// mediaPaths aceita só os canais do inventário e o fluxo de detalhe de quem o declarou.
+func mediaPaths(c Config, st State, configured map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	allowed := map[string]json.RawMessage{}
+	add := func(path string) {
+		if _, ok := configured[path]; ok {
+			allowed[path] = nil
+		}
+	}
+	for _, d := range c.Devices {
+		if d.Video == nil {
+			continue
+		}
+		path := "prime/" + st.TenantID + "/" + d.ID
+		add(path)
+		if d.Video.Detail != nil {
+			add(path + "/hd")
+		}
+	}
+	if len(allowed) == 0 || len(allowed) != len(configured) {
+		return nil, errors.New("canais divergentes")
+	}
+	return allowed, nil
+}
+
 func serveMedia(c Config, st State, config string, port int) error {
 	if port < 1024 || port > 65535 || !privateFile(config) {
 		return errors.New("confira arquivo de mídia e porta local")
@@ -206,17 +230,9 @@ func serveMedia(c Config, st State, config string, port int) error {
 	if e != nil || dest.Host != v.HLSAddress {
 		return errors.New("destino interno inválido")
 	}
-	allowed := map[string]json.RawMessage{}
-	for _, d := range c.Devices {
-		if d.Video != nil {
-			path := "prime/" + st.TenantID + "/" + d.ID
-			if _, ok := v.Paths[path]; ok {
-				allowed[path] = nil
-			}
-		}
-	}
-	if len(allowed) == 0 || len(allowed) != len(v.Paths) {
-		return errors.New("canais divergentes")
+	allowed, e := mediaPaths(c, st, v.Paths)
+	if e != nil {
+		return e
 	}
 	p := &relay{archive: c.ArchiveDir, motors: newPTZGuard(c, st),
 		cloud: st.Cloud, paths: allowed, keys: &publicCache{endpoint: v.AuthJWTJWKS}, upstream: dest.String(), secret: v.HLSCDNSecret, client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 12}}}

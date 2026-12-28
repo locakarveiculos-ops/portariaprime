@@ -594,3 +594,30 @@ func TestPP22FluxoDeDetalhe(t *testing.T) {
 		t.Error("detalhe de outro canal precisa ser recusado")
 	}
 }
+
+// O leitor precisa abrir com o fluxo de detalhe na configuração, e recusar caminho que o inventário não declara.
+func TestPP22ReaderAcceptsDetailPath(t *testing.T) {
+	const id, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	st := State{TenantID: "33333333-3333-4333-8333-333333333333"}
+	base := "prime/" + st.TenantID + "/"
+	c := Config{Devices: []DeviceConfig{
+		{ID: id, Video: &VideoConfig{Mode: "rtsp", Path: "/a", Detail: &VideoConfig{Mode: "rtsp", Path: "/b"}}},
+		{ID: other, Video: &VideoConfig{Mode: "rtsp", Path: "/c"}},
+	}}
+	paths := func(names ...string) map[string]json.RawMessage {
+		m := map[string]json.RawMessage{}
+		for _, n := range names {
+			m[base+n] = nil
+		}
+		return m
+	}
+	got, e := mediaPaths(c, st, paths(id, id+"/hd", other))
+	if e != nil || len(got) != 3 {
+		t.Fatal("o detalhe declarado deveria ser aceito", got, e)
+	}
+	for _, bad := range []map[string]json.RawMessage{paths(), paths(id, other+"/hd"), paths(id, "44444444-4444-4444-8444-444444444444"), paths(id, id+"/hd/x")} {
+		if _, e := mediaPaths(c, st, bad); e == nil {
+			t.Fatal("caminho fora do inventário aceito", bad)
+		}
+	}
+}
