@@ -25,9 +25,12 @@ begin
   return upper(lpad(to_hex(c), 4, '0')) = upper(right(p, 4));
 end $$;
 -- Quem vê cobrança: pagador indicado; senão, responsável da unidade (quando há papéis) ou moradores da unidade; ou delegado no escopo financeiro.
+create function app.sees_bill_as(p_tenant uuid, p_unit uuid, p_payer uuid, p_at timestamptz, p_user uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select app.resident_sees_as(p_tenant, p_unit, p_at, p_user) and case when p_payer is not null then p_payer = p_user
+    when exists (select 1 from public.unit_occupancies o where o.unit_id = p_unit and o.status = 'active' and o.responsible) then exists (select 1 from public.unit_occupancies o where o.unit_id = p_unit and o.user_id = p_user and o.status = 'active' and (o.responsible or o.role = 'procurador')) else true end
+$$;
 create function app.sees_bill(p_tenant uuid, p_unit uuid, p_payer uuid, p_at timestamptz) returns boolean language sql stable security definer set search_path = '' as $$
-  select app.delegated(p_tenant, p_unit, 'financeiro') or (app.is_unit_member(p_tenant, p_unit) and app.resident_sees(p_tenant, p_unit, p_at) and case when p_payer is not null then p_payer = auth.uid()
-    when exists (select 1 from public.unit_occupancies o where o.unit_id = p_unit and o.status = 'active' and o.responsible) then exists (select 1 from public.unit_occupancies o where o.unit_id = p_unit and o.user_id = auth.uid() and o.status = 'active' and (o.responsible or o.role = 'procurador')) else true end)
+  select (app.is_unit_member(p_tenant, p_unit) and app.sees_bill_as(p_tenant, p_unit, p_payer, p_at, auth.uid())) or exists (select 1 from app.delegators(p_tenant, p_unit, 'financeiro') f where app.sees_bill_as(p_tenant, p_unit, p_payer, p_at, f))
 $$;
 create function app.fin_unit(p_tenant uuid, r jsonb) returns uuid language sql stable security definer set search_path = '' as $$
   select min(u.id::text)::uuid from public.units u where u.tenant_id = p_tenant and u.active and app.norm_unit(u.label) = app.norm_unit(r->>'unit') and coalesce(app.norm_block(u.block), '') = coalesce(app.norm_block(r->>'block'), '') having count(*) = 1
@@ -75,7 +78,7 @@ begin
     'periods', (select coalesce(jsonb_agg(app.period_json(p, mgr or co) order by p.competence desc, p.version desc), '[]'::jsonb) from public.fin_periods p where p.tenant_id = p_tenant and (mgr or (co and p.state in ('conferido', 'publicado', 'divergente')) or (p.state = 'publicado' and p.audience = 'moradores'))));
 end $$;
 create function app.finance_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare mgr boolean := app.has_perm(p_tenant, 'settings'); s public.fin_sources; c public.fin_charges; p public.fin_periods; f public.fin_disputes; r jsonb; out jsonb := '[]'::jsonb; u uuid; i int := 0; k text; inc bigint; ex bigint; n int; at_unit uuid; vis boolean;
+declare mgr boolean := app.has_perm(p_tenant, 'settings'); s public.fin_sources; c public.fin_charges; p public.fin_periods; f public.fin_disputes; r jsonb; out jsonb := '[]'::jsonb; u uuid; i int := 0; k text; inc bigint; ex bigint; n int; at_unit uuid; vis boolean; pay text; dg text;
 begin
   if p_action = 'dispute' then
     k := app.ops_in(d, 'ref_type', array['charge', 'reading']); u := app.ops_id(d, 'ref_id');
@@ -100,13 +103,14 @@ begin
     if s.kind <> 'laboratorio' then perform app.ops_fail('Retorno manual só na fonte de laboratório.'); end if; return jsonb_build_object('id', null, 'state', app.fin_callback(p_tenant, s.id, app.ops_s(d, 'event_id', 4, 100, 'Evento'), d->>'external_ref', app.ops_n(d, 'amount_cents', 0, 1e9)::int, app.now()));
   elsif p_action = 'charges_import' then
     for r in select * from jsonb_array_elements(d->'rows') loop
-      i := i + 1; u := app.fin_unit(p_tenant, r); k := null;
-      if coalesce(r->>'amount_cents', '') !~ '^\d{1,9}$' or (r->>'amount_cents')::int = 0 then k := 'valor_invalido'; elsif u is null then k := 'unidade_incorreta'; elsif coalesce(r->>'competence', '') !~ '^\d{4}-(0[1-9]|1[0-2])$' or coalesce(r->>'due_on', '') !~ '^\d{4}-\d\d-\d\d$' or length(coalesce(r->>'external_ref', '')) not between 1 and 80 then k := 'linha_incompleta'; elsif nullif(r->>'pix', '') is not null and not app.pix_ok(r->>'pix') then k := 'pix_invalido'; end if;
+      i := i + 1; u := app.fin_unit(p_tenant, r); k := null; at_unit := null; pay := nullif(lower(btrim(coalesce(r->>'payer_email', ''))), ''); dg := nullif(regexp_replace(coalesce(r->>'digitable', ''), '\D', '', 'g'), '');
+      if pay is not null then select x.id into at_unit from auth.users x join public.unit_memberships m on m.user_id = x.id and m.tenant_id = p_tenant and m.unit_id = u and m.status = 'active' where lower(x.email) = pay; end if;
+      if coalesce(r->>'amount_cents', '') !~ '^\d{1,9}$' or (r->>'amount_cents')::int = 0 then k := 'valor_invalido'; elsif u is null then k := 'unidade_incorreta'; elsif coalesce(r->>'competence', '') !~ '^\d{4}-(0[1-9]|1[0-2])$' or coalesce(r->>'due_on', '') !~ '^\d{4}-\d\d-\d\d$' or length(coalesce(r->>'external_ref', '')) not between 1 and 80 then k := 'linha_incompleta'; elsif nullif(r->>'pix', '') is not null and not app.pix_ok(r->>'pix') then k := 'pix_invalido'; elsif pay is not null and at_unit is null then k := 'pagador_desconhecido'; elsif dg is not null and dg !~ '^\d{44,48}$' then k := 'linha_digitavel_invalida'; end if;
       if k is null then
         select * into c from public.fin_charges where source_id = s.id and external_ref = r->>'external_ref' for update;
-        if not found then insert into public.fin_charges (tenant_id, source_id, external_ref, unit_id, competence, description, due_on, amount_cents, pix, digitable) values (p_tenant, s.id, r->>'external_ref', u, r->>'competence', left(coalesce(nullif(btrim(r->>'description'), ''), 'Cota condominial'), 160), (r->>'due_on')::date, (r->>'amount_cents')::int, nullif(r->>'pix', ''), nullif(regexp_replace(coalesce(r->>'digitable', ''), '\D', '', 'g'), '')); k := 'nova';
+        if not found then insert into public.fin_charges (tenant_id, source_id, external_ref, unit_id, payer, competence, description, due_on, amount_cents, pix, digitable) values (p_tenant, s.id, r->>'external_ref', u, at_unit, r->>'competence', left(coalesce(nullif(btrim(r->>'description'), ''), 'Cota condominial'), 160), (r->>'due_on')::date, (r->>'amount_cents')::int, nullif(r->>'pix', ''), dg); k := 'nova';
         elsif c.unit_id <> u then k := 'unidade_divergente'; elsif c.state <> 'aberta' then k := case when c.amount_cents = (r->>'amount_cents')::int then 'igual' else 'divergente_paga' end;
-        elsif c.amount_cents = (r->>'amount_cents')::int and c.due_on = (r->>'due_on')::date and c.pix is not distinct from nullif(r->>'pix', '') then k := 'igual'; else update public.fin_charges set amount_cents = (r->>'amount_cents')::int, due_on = (r->>'due_on')::date, pix = nullif(r->>'pix', ''), digitable = nullif(regexp_replace(coalesce(r->>'digitable', ''), '\D', '', 'g'), '') where id = c.id; k := 'atualizada'; end if;
+        elsif c.amount_cents = (r->>'amount_cents')::int and c.due_on = (r->>'due_on')::date and c.pix is not distinct from nullif(r->>'pix', '') and c.digitable is not distinct from dg and c.payer is not distinct from at_unit then k := 'igual'; else update public.fin_charges set amount_cents = (r->>'amount_cents')::int, due_on = (r->>'due_on')::date, pix = nullif(r->>'pix', ''), digitable = dg, payer = at_unit where id = c.id; k := 'atualizada'; end if;
       end if;
       out := out || jsonb_build_object('line', i, 'result', k);
     end loop;
@@ -122,7 +126,7 @@ begin
     k := case when inc = p.income_cents and ex = p.expense_cents and p.opening_cents + p.income_cents - p.expense_cents = p.closing_cents and s.reference then 'conferido' else 'divergente' end; update public.fin_periods set state = k, report = r where id = p.id;
     if k = 'divergente' then perform app.ops_task(p_tenant, 'Conferir demonstrativo ' || p.competence, 'Os lançamentos não fecham com o total informado pela fonte.', 'fin_period', p.id, 'period:' || p.id, 'urgente'); end if; return jsonb_build_object('id', p.id, 'state', k, 'version', n, 'report', r);
   elsif p_action = 'publish' then
-    select * into p from public.fin_periods where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update; if not found then perform app.ops_fail('Período não encontrado.'); end if; if p.state <> 'conferido' then perform app.ops_fail('Só um período conferido, sem divergência, pode ser publicado.'); end if; if exists (select 1 from public.fin_periods x where x.tenant_id = p_tenant and x.source_id = p.source_id and x.competence = p.competence and x.version > p.version) then perform app.ops_fail('Há uma versão mais nova deste período.'); end if;
+    perform app.mdm_require_recent_auth(); select * into p from public.fin_periods where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update; if not found then perform app.ops_fail('Período não encontrado.'); end if; if p.state <> 'conferido' then perform app.ops_fail('Só um período conferido, sem divergência, pode ser publicado.'); end if; if exists (select 1 from public.fin_periods x where x.tenant_id = p_tenant and x.source_id = p.source_id and x.competence = p.competence and x.version > p.version) then perform app.ops_fail('Há uma versão mais nova deste período.'); end if;
     if not exists (select 1 from public.fin_council where tenant_id = p_tenant and active and (until_at is null or until_at > app.now())) or exists (select 1 from public.fin_council m where m.tenant_id = p_tenant and m.active and (m.until_at is null or m.until_at > app.now()) and not exists (select 1 from public.fin_reviews v where v.period_id = p.id and v.user_id = m.user_id and v.ok)) then perform app.ops_fail('Publicação depende da aprovação de todo o conselho vigente.'); end if;
     update public.fin_periods set state = 'substituido' where tenant_id = p_tenant and source_id = p.source_id and competence = p.competence and state = 'publicado'; update public.fin_periods set state = 'publicado', audience = app.ops_in(d, 'audience', array['conselho', 'moradores'], 'moradores'), published_at = app.now() where id = p.id; return jsonb_build_object('id', p.id, 'state', 'publicado');
   end if;

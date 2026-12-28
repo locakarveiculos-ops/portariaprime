@@ -16,6 +16,7 @@ import (
 var (
 	errRevoked   = errors.New("gateway revogado")
 	errPermanent = errors.New("recusa definitiva")
+	errMissing   = fmt.Errorf("%w: rota ausente", errPermanent)
 )
 
 type Cloud struct {
@@ -63,6 +64,8 @@ func (c *Cloud) post(path string, body any, out any) error {
 	switch {
 	case res.StatusCode == 401:
 		return errRevoked
+	case res.StatusCode == 404:
+		return errMissing
 	case res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 429:
 		return fmt.Errorf("%w: HTTP %d", errPermanent, res.StatusCode)
 	case res.StatusCode >= 300:
@@ -103,6 +106,7 @@ type DeviceTelemetry struct {
 	Power       string         `json:"power,omitempty"`
 	Battery     *int           `json:"battery_pct,omitempty"`
 	Storage     *int           `json:"storage_pct,omitempty"`
+	Detail      bool           `json:"detail,omitempty"`
 	Archive     []ArchiveRange `json:"archive,omitempty"`
 }
 type ArchiveRange struct {

@@ -20,7 +20,7 @@ export async function seedOps({ act, recent = act, u, p, emails, parcels, camera
     const g1 = (await sind('sites', 'post_save', { name: 'Guarita Norte', kind: 'guarita', phone: '1130000001' })).id, g2 = (await sind('sites', 'post_save', { name: 'Guarita Sul', kind: 'guarita', phone: '1130000002' })).id;
     await sind('sites', 'link_units', { sector_id: norte, units: [u.a101, u.a102] }); await sind('sites', 'link_units', { sector_id: sul, units: [u.b101] });
     await sind('sites', 'link_post', { sector_id: norte, post_id: g1 }); await sind('sites', 'link_post', { sector_id: sul, post_id: g2 });
-    await sind('sites', 'route_save', { post_id: g1, sector_id: sul, allow: true, reason: 'Obra na guarita sul', valid_until: at(5, 18) });
+    await sind('sites', 'route_save', { post_id: g1, sector_id: sul, allow: true, reason: 'Obra na guarita sul', valid_until: at(5, 18) }); for (const who of [por, por2, sind]) await who('sites', 'my_post', { post_id: g1 });
     return { norte, sul, lazer, g1, g2 };
   });
   await step('ocupantes', async () => { await sind('occupancy', 'assign', { unit_id: u.a101, user_id: p.mor, role: 'proprietario', responsible: true, starts_at: ago(24 * 200) }); await sind('occupancy', 'assign', { unit_id: u.b101, user_id: p.mor2, role: 'inquilino', responsible: true, starts_at: ago(24 * 90), ends_at: at(270, 12) }); await mor('occupancy', 'delegate', { unit_id: u.a101, email: emails.mor2, scopes: ['encomendas', 'visitas'], ends_at: at(20, 20) }); });

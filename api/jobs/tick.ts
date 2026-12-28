@@ -24,6 +24,7 @@ import { labelReader, newPathsOn } from '../ocr/analyze-label.js';
 import { runShadow } from '../_lib/ocr/shadow-worker.js';
 import { ocrProbe } from '../_lib/ocr/probe.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
+import { purgeOpsFiles } from '../_lib/ops-purge.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
 const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
@@ -171,13 +172,8 @@ async function run(request: Request) {
   try {
     const { data, error } = await svc.rpc('ops_tick');
     report.ops = error ? { error: error.code } : data;
-    const { data: gone } = await svc.rpc('ops_purge_take', { p_limit: 100 });
-    if (Array.isArray(gone) && gone.length) {
-      const paths = gone.map((x: any) => x.path);
-      const { error: pe } = await svc.storage.from('ops-files').remove(paths);
-      if (!pe) await svc.rpc('ops_purge_done', { p_bucket: 'ops-files', p_paths: paths });
-      report.ops_purge = pe ? { error: pe.message } : { removed: paths.length };
-    }
+    const purged = await purgeOpsFiles(svc);
+    if (purged) report.ops_purge = purged;
   } catch { report.ops = { error: 'unavailable' }; }
   const { data: swept, error: gse } = await svc.rpc('gateway_sweep');
   const { data: evRet, error: ere } = await svc.rpc('event_retention', { p_limit: 5000 });

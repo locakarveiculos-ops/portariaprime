@@ -28,13 +28,16 @@ const labels: Record<string, string> = {
   simulated: 'Simulador',
 };
 
-function Player({ device, close, ptz }: { device: Source; close: () => void; ptz?: boolean }) {
+function Player({ device, close, ptz, detail }: { device: Source; close: () => void; ptz?: boolean; detail?: boolean }) {
   const { tenant } = useTenant();
   const ref = useRef<HTMLVideoElement>(null);
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState('50% 50%');
   const [size, setSize] = useState('');
   const [attempt, retry] = useState(0);
+  const [full, setFull] = useState(false);
+  // Entrou outro canal no mosaico: volta ao subfluxo.
+  useEffect(() => { if (!detail) setFull(false); }, [detail]);
   const [error, setError] = useState(''),
     [live, setLive] = useState(false);
   useEffect(() => {
@@ -62,7 +65,7 @@ function Player({ device, close, ptz }: { device: Source; close: () => void; ptz
       try {
         const { default: Hls } = await import('hls.js');
         if (!Hls.isSupported()) return fail('Este navegador não oferece reprodução protegida por HLS.');
-        const issue = () => api<Ticket>('/api/totem/media-ticket', { tenant: tenant.id, device: device.id });
+        const issue = () => api<Ticket>('/api/totem/media-ticket', { tenant: tenant.id, device: device.id, ...(full ? { detail: true } : {}) });
         let pass = await issue();
         if (disposed) return;
         const origin = new URL(pass.url);
@@ -103,7 +106,7 @@ function Player({ device, close, ptz }: { device: Source; close: () => void; ptz
     }
     void connect();
     return terminate;
-  }, [device.id, tenant.id, attempt]);
+  }, [device.id, tenant.id, attempt, full]);
   return (
     <Card className="space-y-2">
       <div className="flex gap-2 items-center justify-between">
@@ -114,10 +117,11 @@ function Player({ device, close, ptz }: { device: Source; close: () => void; ptz
       </div>
       {error ? (
         <>
-          <Alert tone="danger">{error}</Alert>
+          <Alert tone="danger">{full ? 'A imagem em detalhe não abriu. Volte à qualidade do mosaico.' : error}</Alert>
           <Button
             variant="secondary"
             onClick={() => {
+              setFull(false);
               setError('');
               setSize('');
               retry((n) => n + 1);
@@ -186,6 +190,11 @@ function Player({ device, close, ptz }: { device: Source; close: () => void; ptz
               Zoom digital {zoom}×
             </Button>
           </div>
+          {detail && (
+            <Button variant="ghost" onClick={() => { setSize(''); setFull((x) => !x); }}>
+              {full ? 'Voltar à qualidade do mosaico' : 'Ver em detalhe'}
+            </Button>
+          )}
           {ptz && <PtzPad device={device.id} />}
         </>
       )}
@@ -285,7 +294,7 @@ export function Cameras() {
           {data
             .filter((d) => d.ready && selected.includes(d.id))
             .map((d) => (
-              <Player key={d.id} device={d} close={() => close(d.id)} ptz={wall.devices.find((x) => x.id === d.id)?.functions?.ptz === 'tested_field'} />
+              <Player key={d.id} device={d} close={() => close(d.id)} ptz={wall.devices.find((x) => x.id === d.id)?.functions?.ptz === 'tested_field'} detail={selected.length === 1 && !!wall.devices.find((x) => x.id === d.id)?.detail} />
             ))}
         </div>
       )}

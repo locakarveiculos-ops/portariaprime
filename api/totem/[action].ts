@@ -6,6 +6,7 @@
  *   POST /api/totem/context      header X-Device-Secret  -> unidades (bloco/unidade apenas)
  *   POST /api/totem/receive      header X-Device-Secret  -> recebimento direto + local + avisos
  *   POST /api/totem/preregister  header X-Device-Secret  -> legado, somente clientes antigos
+ *   POST /api/totem/help         header X-Device-Secret  -> chama uma pessoa (Entrada sem porteiro)
  *   POST /api/totem/kiosk-*      agente Android gerenciado (ver _kiosk.ts)
  *   POST /api/totem/gateway-*    gateway local do condomínio (ver _gateway.ts)
  *   POST /api/totem/events-*     consumidores de eventos com credencial própria (ver _events.ts)
@@ -88,6 +89,19 @@ export const POST = handler(async (request) => {
     // Só dados extraídos da foto, nunca busca de moradores ou contatos do cadastro.
     return json({ carrier: label.carrier, trackingCode: label.trackingCode, block: label.block,
       unit: label.unit, confidence: label.confidence });
+  }
+
+  // Visitante sozinho no guichê: chama uma pessoa. Nenhuma resposta libera passagem.
+  if (action === 'help') {
+    const hash = await secretHash(request);
+    limit(`help:${hash}`, 30);
+    const b = await readJson(request, 1024);
+    const step = ['plan', 'start', 'status'].includes(b.step) ? b.step : 'plan';
+    const { data, error } = await svc.rpc('unattended_device', { p_secret_hash: hash, p_action: step, p_data: {
+      visitor: typeof b.visitor === 'string' ? b.visitor.slice(0, 120) : null, unit_id: isUuid(b.unitId) ? b.unitId : null,
+      situation: typeof b.situation === 'string' ? b.situation.slice(0, 20) : null, id: isUuid(b.id) ? b.id : null } });
+    if (error) rpcError(error);
+    return json(data);
   }
 
   if (action === 'preregister' || action === 'receive') {

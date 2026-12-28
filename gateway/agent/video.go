@@ -25,6 +25,8 @@ type VideoConfig struct {
 	Profile  string `json:"profile,omitempty"`
 	Service  string `json:"service,omitempty"`
 	AllowPTZ bool   `json:"allow_ptz,omitempty"`
+	// Fluxo principal opcional para ver um canal sozinho. O mosaico continua no subfluxo acima.
+	Detail *VideoConfig `json:"detail,omitempty"`
 }
 
 var uuidRE = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -66,6 +68,18 @@ func validateInventory(c *Config, path string) error {
 		if v == nil {
 			continue
 		} // equipamento legado, apenas inventário
+		if v.Detail != nil {
+			if v.Detail.Detail != nil || v.Detail.Mode != v.Mode || v.Detail.Channel != v.Channel || v.Detail.AllowPTZ {
+				return errors.New("o fluxo de detalhe precisa ser do mesmo canal")
+			}
+			probe := d
+			probe.Video = v.Detail
+			if v.Detail.Mode != "onvif" {
+				if _, e := manualSource(probe); e != nil || v.Detail.Subtype < 0 || v.Detail.Subtype > 2 {
+					return errors.New("fluxo de detalhe inválido")
+				}
+			}
+		}
 		if !slices.Contains(d.Capabilities, "stream") || d.Name == "" || d.Model == "" || d.Firmware == "" || d.Vendor == "" || ((d.Username == "") != (d.Password == "")) {
 			return errors.New("confira credencial, fabricante, modelo, firmware, nome e capacidade stream")
 		}
@@ -164,7 +178,20 @@ func mediaConfig(c Config, st State, port int) (map[string]any, error) {
 			return nil, errors.New("dois canais apontam para o mesmo fluxo")
 		}
 		sources[u.String()] = true
-		paths["prime/"+st.TenantID+"/"+d.ID] = map[string]any{"source": src, "sourceOnDemand": true, "sourceOnDemandStartTimeout": "12s", "sourceOnDemandCloseAfter": "10s", "rtspTransport": "tcp", "record": false}
+		add := func(name, src string) {
+			paths[name] = map[string]any{"source": src, "sourceOnDemand": true, "sourceOnDemandStartTimeout": "12s", "sourceOnDemandCloseAfter": "10s", "rtspTransport": "tcp", "record": false}
+		}
+		add("prime/"+st.TenantID+"/"+d.ID, src)
+		if d.Video.Detail != nil {
+			main := d
+			main.Video = d.Video.Detail
+			full, e := resolveSource(main)
+			if e != nil || full == src {
+				log.Warn("fluxo de detalhe ignorado; o canal segue no subfluxo", "canal", d.ID)
+				continue
+			}
+			add("prime/"+st.TenantID+"/"+d.ID+"/hd", full)
+		}
 	}
 	if len(paths) == 0 {
 		return nil, errors.New("nenhum canal de vídeo configurado")

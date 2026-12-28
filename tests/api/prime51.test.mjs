@@ -47,6 +47,30 @@ test('PP-25 · toque imediato sem dado pessoal e chamada ao ramal assinada com t
   const m = render('ops_notice', { tenant_name: 'Cond', tenant_slug: 'pm', timezone: 'America/Sao_Paulo', resident: { name: 'Maria Teste', unit: '101' } }, {}, 'https://app.invalid'); assert.doesNotMatch(JSON.stringify(m), /Maria|101/); assert(m.push.url.endsWith('/c/pm/inicio')); assert.equal(signDials('g', [{ id: '1', target: '1', nonce: 'n', expires_at: '2027-01-01T00:00:00Z' }])[0].signature, null, 'sem chave não assina');
 });
 
+test('PP-25 · credencial TURN curta e assinada, só para quem está na chamada; configuração pela metade ou sem TLS é recusada', async () => {
+  const { createHmac } = await import('node:crypto'), set = (url, secret) => { for (const [k, v] of [['PRIME_TURN_URL', url], ['PRIME_TURN_SECRET', secret]]) if (v) process.env[k] = v; else delete process.env[k]; };
+  await withApi({ prime_call: (b) => (b.p_tenant === T ? [] : { code: '42501', message: 'Sem permissão.' }) }, async ({ post, auth }) => {
+    const ice = (tenant = T, h = auth) => post('intercom-ice', { tenant }, h); assert.equal((await ice(T, {})).status, 401); assert.deepEqual(await (await ice()).json(), { iceServers: [] }, 'sem TURN configurado');
+    set('turns:turn.invalid:5349?transport=tcp', 'segredo-ficticio'); const { iceServers: [s] } = await (await ice()).json(); const until = Number(s.username.split(':')[0]) - Date.now() / 1000; assert(until > 300 && until <= 421, 'vale no máximo 7 minutos'); assert.equal(s.credential, createHmac('sha1', 'segredo-ficticio').update(s.username).digest('base64')); assert.doesNotMatch(JSON.stringify(s), /segredo-ficticio/); assert((await ice(uuid())).status >= 400, 'outro condomínio não recebe credencial');
+    for (const [u, k] of [['turns:turn.invalid:5349', null], [null, 'x'], ['turn:turn.invalid:3478', 'x'], ['https://turn.invalid', 'x']]) { set(u, k); assert.equal((await ice()).status, 503, String(u)); }
+  });
+});
+
+test('PP-27 · totem pareado chama uma pessoa: credencial do dispositivo, só o hash vai ao banco e campos extras são descartados', async () => {
+  await withApi({ unattended_device: (b) => ({ enabled: true, state: 'chamando', released: false, echo: b.p_action }) }, async ({ post, calls }) => {
+    const h = { 'x-device-secret': 'd'.repeat(64) }; assert.equal((await post('help', { step: 'start' })).status, 401); assert.equal(calls.length, 0); const x = await (await post('help', { step: 'start', visitor: 'Leo', unitId: 'invalida', situation: 'sem_celular', tenant: T, released: true }, h)).json(); assert.equal(x.released, false); const [, b] = calls[0]; assert.notEqual(b.p_secret_hash, 'd'.repeat(64)); assert.deepEqual(b.p_data, { visitor: 'Leo', unit_id: null, situation: 'sem_celular', id: null }); assert.equal((await (await post('help', { step: 'liberar' }, h)).json()).echo, 'plan', 'passo desconhecido só consulta');
+  });
+});
+
+test('PP-22 · o detalhe tem caminho e ticket próprios: o do mosaico não abre o detalhe', async () => {
+  await withApi({ prime_cameras: { id: D, ready: true } }, async ({ post, auth }) => { const get = async (b) => (await post('media-ticket', { tenant: T, device: D, ...b }, auth)).json(); const a = await get({}), b = await get({ detail: true }); assert.equal(a.url, `https://midia.invalid/prime/${T}/${D}/index.m3u8`); assert.equal(b.url, `https://midia.invalid/prime/${T}/${D}/hd/index.m3u8`); const path = async (t) => (await readToken(t.token, 'prime-video')).mediamtx_permissions[0].path; assert.equal(await path(a), `prime/${T}/${D}`); assert.equal(await path(b), `prime/${T}/${D}/hd`); assert.equal((await get({ detail: 'sim' })).url, a.url); });
+});
+
+test('PP-45 · descarte apaga o arquivo e só confirma ao banco o que o serviço removeu; falha fica na fila', async () => {
+  const { purgeOpsFiles } = await import('../../api/_lib/ops-purge.ts'); const done = [], asked = []; const svc = (fail) => ({ rpc: async (fn, a) => { if (fn === 'ops_purge_take') return { data: [{ bucket: 'ops-files', path: 'a' }, { bucket: 'ops-files', path: 'b' }], error: null }; done.push(a); return { data: 1, error: null }; }, storage: { from: (b) => ({ remove: async (paths) => { asked.push([b, paths]); return fail ? { data: null, error: { message: 'fora do ar' } } : { data: paths.map((name) => ({ name })), error: null }; } }) } });
+  await purgeOpsFiles(svc(true)); assert.equal(done.length, 0, 'sem confirmação do serviço, nada é dado como apagado'); await purgeOpsFiles(svc(false)); assert.deepEqual(asked.at(-1), ['ops-files', ['a', 'b']]); assert.deepEqual(done, [{ p_bucket: 'ops-files', p_paths: ['a', 'b'] }]);
+});
+
 test('PP-48 · entrada de integração: chave obrigatória, só o hash vai ao banco, corpo não escolhe condomínio, erro não revela qual chave existe', async () => {
   await withApi({ integration_receive: (b) => (b.p_event.event_id === 'evt-ruim' ? { code: '42501', message: 'x' } : { state: 'processado', duplicate: false }) }, async ({ post, calls }) => {
     const key = 'b'.repeat(64), ev = { event_id: 'evt-0001', type: 'charge.settled', version: 1, subject: 'X', occurred_at: '2027-01-01T00:00:00Z', data: { a: 1 }, tenant_id: T, p_tenant: T }; assert.equal((await post('integration', ev)).status, 401); assert.equal(calls.length, 0); assert.equal((await post('integration', ev, { 'x-integration-key': key })).status, 200); const [, b] = calls[0]; assert.match(b.p_secret_hash, /^[0-9a-f]{64}$/); assert.notEqual(b.p_secret_hash, key); assert(!JSON.stringify(b).includes(T)); assert.equal((await post('integration', { ...ev, event_id: 'evt-ruim' }, { 'x-integration-key': key })).status, 401); assert.equal((await post('integration', { ...ev, data: { x: 'y'.repeat(20000) } }, { 'x-integration-key': key })).status, 413);

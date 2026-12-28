@@ -40,8 +40,14 @@ async function write(user: string, tenant: string, kept: Kept) {
     await p(db.transaction('dados', 'readwrite').objectStore('dados').put({ iv, data }, slot(user, tenant)));
   } finally { db.close(); }
 }
-/** Quantas anotações a última mesa deste aparelho ainda não enviou. Sem contingência usada: zero, sem criar nada. */
-export async function pendingNotes() { const d = await lastDesk(); return d ? (await readKept(d.user, d.tenant)).notes.length : 0; }
+/** Quantas anotações deste aparelho ainda não foram enviadas, em todas as mesas: sair da conta apaga todas. Sem contingência usada: zero, sem criar nada. */
+export async function pendingNotes() {
+  if (!(await lastDesk())) return 0;
+  const db = await open(); let keys: string[] = [];
+  try { keys = (await p(db.transaction('dados').objectStore('dados').getAllKeys())).map(String).filter((k) => k !== LAST); } finally { db.close(); }
+  let n = 0; for (const k of keys) { const [user, tenant] = k.split(':'); n += (await readKept(user, tenant)).notes.length; }
+  return n;
+}
 /** Só devolve mesa para quem abriu a contingência neste aparelho com a internet funcionando. */
 export function useOfflineDesk(check: boolean) {
   const [desk, set] = useState<Desk | null>(null);

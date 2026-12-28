@@ -146,8 +146,8 @@ end $$;
 
 insert into app.ops_areas values ('visit_desk', 'portaria_plus', 'staff', array['exit', 'provider_revoke', 'cancel']), ('visit_approval', 'portaria_plus', 'member', array['deny', 'provider_revoke']);
 create function app.providers_json(p_tenant uuid, p_units uuid[]) returns jsonb language sql stable security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', p.full_name, 'company', coalesce(g.company, p.company), 'unit_id', g.unit_id, 'unit', app.unit_name(p_tenant, g.unit_id), 'window', app.ops_window_text(g.weekdays, g.time_from, g.time_until),
-      'valid_from', g.valid_from, 'valid_until', g.valid_until, 'state', g.state, 'now', app.grant_check(g), 'blocked', p.blocked, 'inside', exists (select 1 from public.visitor_visits v where v.tenant_id = p_tenant and v.profile_id = p.id and v.checked_out_at is null and not v.denied)) order by p.full_name), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', p.full_name, 'company', case when p_units is null then coalesce(g.company, p.company) else g.company end, 'unit_id', g.unit_id, 'unit', app.unit_name(p_tenant, g.unit_id), 'window', app.ops_window_text(g.weekdays, g.time_from, g.time_until),
+      'valid_from', g.valid_from, 'valid_until', g.valid_until, 'state', g.state, 'now', app.grant_check(g), 'blocked', case when p_units is null then p.blocked end, 'inside', exists (select 1 from public.visitor_visits v where v.tenant_id = p_tenant and v.profile_id = p.id and v.checked_out_at is null and not v.denied and (p_units is null or v.unit_id = g.unit_id))) order by p.full_name), '[]'::jsonb)
     from public.service_grants g join public.visitor_profiles p on p.id = g.profile_id
    where g.tenant_id = p_tenant and (p_units is null or g.unit_id = any (p_units)) and (g.state = 'ativa' or g.revoked_at > app.now() - interval '30 days')
 $$;
@@ -155,7 +155,7 @@ create function app.posts_json(p_tenant uuid) returns jsonb language sql stable 
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name) order by name), '[]'::jsonb) from public.guard_posts where tenant_id = p_tenant and active and app.module_enabled(p_tenant, 'sites')
 $$;
 create function app.visit_desk_view(p_tenant uuid, p_args jsonb) returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('units', app.ops_units(p_tenant, false), 'posts', app.posts_json(p_tenant),
+  select jsonb_build_object('units', app.ops_units(p_tenant, false), 'posts', app.posts_json(p_tenant), 'my_post', app.ops_current_post(p_tenant),
     'requests', (select coalesce(jsonb_agg(app.visit_request_json(r) order by r.requested_at desc), '[]'::jsonb) from public.visit_requests r where r.tenant_id = p_tenant and r.requested_at > app.now() - interval '24 hours'),
     'providers', app.providers_json(p_tenant, null),
     'inside', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.visitor_name, 'unit', app.unit_name(p_tenant, v.unit_id), 'kind', v.kind, 'since', v.checked_in_at, 'post_in', (select name from public.guard_posts where id = v.post_in), 'plate', v.vehicle_plate,
@@ -167,7 +167,7 @@ create function app.provider_save(p_tenant uuid, d jsonb, p_id uuid, p_unit uuid
 declare pr public.visitor_profiles; ex date[];
 begin
   pr := app.visitor_profile_upsert(p_tenant, app.ops_s(d, 'name', 2, 120, 'Nome'), 'prestador', upper(nullif(btrim(coalesce(d->>'document_last4', '')), '')), app.ops_s(d, 'company', 0, 80, 'Empresa'), null);
-  if pr.blocked then perform app.ops_fail('Cadastro com entrada bloqueada. Fale com a administração.'); end if;
+  if pr.blocked then perform app.ops_fail(case when app.is_staff(p_tenant) then 'Cadastro com entrada bloqueada. Fale com a administração.' else 'Não foi possível autorizar por aqui. Fale com a administração.' end); end if;
   select coalesce(array_agg(x::date), '{}') into ex from jsonb_array_elements_text(case when jsonb_typeof(d->'exceptions') = 'array' then d->'exceptions' else '[]'::jsonb end) x;
   insert into public.service_grants (id, tenant_id, unit_id, profile_id, company, weekdays, time_from, time_until, valid_from, valid_until, block_holidays, exceptions, created_by)
   values (p_id, p_tenant, p_unit, pr.id, app.ops_s(d, 'company', 0, 80, 'Empresa'), app.ops_days(d, 'weekdays'), app.ops_hour(d, 'time_from'), app.ops_hour(d, 'time_until'), app.ops_day(d, 'valid_from'), app.ops_day(d, 'valid_until'), coalesce(d->>'block_holidays', 'true') <> 'false', ex, auth.uid());
@@ -178,6 +178,7 @@ create function app.visit_desk_do(p_tenant uuid, p_action text, d jsonb, p_id uu
 declare r public.visit_requests; g public.service_grants; c jsonb; u uuid; m record; post uuid := app.ops_id(d, 'post_id'); v public.visitor_visits; n int := 0;
 begin
   if post is not null and not exists (select 1 from public.guard_posts where tenant_id = p_tenant and id = post and active) then perform app.ops_fail('Posto não encontrado.'); end if;
+  post := coalesce(post, app.ops_current_post(p_tenant));
   if p_action = 'request' then
     u := app.ops_unit(p_tenant, d, 'unit_id'); c := app.route_check(p_tenant, post, (select sector_id from public.unit_sites where unit_id = u));
     if not (c->>'ok')::boolean then perform app.ops_fail(c->>'reason'); end if;

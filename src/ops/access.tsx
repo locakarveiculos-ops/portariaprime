@@ -16,7 +16,7 @@ export function ModulesCard() {
       <div className="flex flex-wrap gap-2"><Actions list={actions} row={m} view={v} open={dlg.open} />{t.can('team') && <Button variant="ghost" aria-expanded={open === m.key} onClick={() => setOpen(open === m.key ? '' : m.key)}>Pessoas</Button>}</div>{open === m.key && <ul className="space-y-1">{v.team.map((p: Row) => <li key={p.id}><label className="flex items-center gap-3 min-h-11 text-sm"><input type="checkbox" checked={!p.denied.includes(m.key)} onChange={(e) => void toggle(m.key, p.id, !e.target.checked)} />{p.name} · {p.role === 'admin' ? 'administração' : 'portaria'}</label></li>)}</ul>}</>}</li>)}</ul>}{dlg.node}</Card>;
 }
 
-const SCOPES: [string, string][] = [['prazos', 'Prazos e pendências (só números)'], ['indicadores', 'Indicadores agregados'], ['manutencao', 'Ordens de manutenção'], ['documentos', 'Documentos']];
+const SCOPES: [string, string][] = [['prazos', 'Prazos e pendências (só números)'], ['indicadores', 'Indicadores agregados'], ['manutencao', 'Ordens de manutenção'], ['documentos', 'Lista de documentos publicados para todos']];
 export function OutsideAccessCard() {
   const t = useTenant(), id = t.tenant.id, x = tools(t.tenant.timezone), ops = useRemote(() => rpc('tenant_access_view', { p_tenant: id }), (a, d, r) => rpc('tenant_access_do', { p_tenant: id, p_action: a, p_request: r, p_data: d }), [id]), dlg = useDialog({ area: 'access', title: 'Acessos' }, ops), v = ops.view;
   if (!t.can('team')) return null;

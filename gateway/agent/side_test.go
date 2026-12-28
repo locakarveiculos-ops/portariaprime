@@ -490,3 +490,107 @@ func TestPP25AssinaturaDaNuvem(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// Índice de gravação muito picotado não pode calar o gateway: vai em partes, só com o trecho recente, e 413 aparece como falha.
+func TestPP20PP18IndiceLongoEmPartes(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := OpenStore(dir)
+	st.S.GatewayID = "g"
+	cfg := Config{StateDir: dir, ArchiveDir: filepath.Join(dir, "arquivo")}
+	base := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 9; i++ {
+		d := fixtureCam()
+		d.ID = "1111111" + string(rune('1'+i)) + d.ID[8:]
+		cfg.Devices = append(cfg.Devices, d)
+		os.MkdirAll(filepath.Join(cfg.ArchiveDir, d.ID), 0o700)
+		for k := 0; k < 620; k++ {
+			os.WriteFile(filepath.Join(cfg.ArchiveDir, d.ID, base.Add(time.Duration(k)*time.Minute).Format("20060102T150405Z")+"_10.mp4"), []byte("x"), 0o600)
+		}
+	}
+	s := newSide(cfg, st)
+	sent, status, last := []int{}, 200, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var q SyncReq
+		json.Unmarshal(b, &q)
+		sent = append(sent, len(b))
+		for _, x := range q.Telemetry {
+			if len(x.Archive) != maxRanges {
+				t.Errorf("trechos por canal: %d", len(x.Archive))
+			}
+			last = x.Archive[len(x.Archive)-1].From
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, `{"suspended":false,"dials":[]}`)
+	}))
+	defer srv.Close()
+	c, no := &Cloud{Base: srv.URL, HTTP: srv.Client(), Secret: "x"}, func(string) bool { return false }
+	if e := s.sync(c, no); e != nil || len(sent) < 2 {
+		t.Fatal("deveria enviar em partes", e, len(sent))
+	}
+	for _, n := range sent {
+		if n > 256<<10 {
+			t.Error("envio acima do limite da nuvem", n)
+		}
+	}
+	if last != base.Add(619*time.Minute).Format(time.RFC3339) {
+		t.Error("perdeu o trecho mais recente", last)
+	}
+	status = 413
+	if s.sync(c, no) == nil {
+		t.Error("413 não pode ser confundido com nuvem antiga")
+	}
+	status = 404
+	if s.sync(c, no) != nil {
+		t.Error("nuvem antiga segue só com o heartbeat")
+	}
+}
+
+func TestPP18RotacaoComServicoLigado(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := OpenStore(dir)
+	st.S.Secret, st.S.GatewayID = "antigo", "g"
+	st.Save()
+	servico, _ := OpenStore(dir) // processo que já estava rodando
+	st.S.Secret = "novo"
+	st.Save()
+	servico.S.LastSeq = 9
+	if e := servico.Save(); e != nil {
+		t.Fatal(e)
+	}
+	fim, _ := OpenStore(dir)
+	if fim.S.Secret != "novo" || fim.S.LastSeq != 9 {
+		t.Error("o serviço em execução desfez a troca", fim.S.Secret, fim.S.LastSeq)
+	}
+}
+
+// Mosaico usa o subfluxo; o detalhe é outro caminho, com ticket próprio, e entra na avaliação do canal.
+func TestPP22FluxoDeDetalhe(t *testing.T) {
+	d := fixtureCam()
+	d.Video = &VideoConfig{Mode: "intelbras", Channel: 1, Subtype: 1, Detail: &VideoConfig{Mode: "intelbras", Channel: 1, Subtype: 0}}
+	st := State{TenantID: "22222222-2222-4222-8222-222222222222", Cloud: "https://prime.invalid", Secret: "x", GatewayID: "33333333-3333-4333-8333-333333333333"}
+	m, e := mediaConfig(Config{Cloud: st.Cloud, Devices: []DeviceConfig{d}}, st, 18888)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := m["paths"].(map[string]any)
+	id := "prime/" + st.TenantID + "/" + d.ID
+	low, hd := p[id].(map[string]any)["source"].(string), p[id+"/hd"].(map[string]any)["source"].(string)
+	if len(p) != 2 || !strings.Contains(low, "subtype=1") || !strings.Contains(hd, "subtype=0") {
+		t.Error("caminhos", len(p))
+	}
+	semDetalhe := d
+	semDetalhe.Video = &VideoConfig{Mode: "intelbras", Channel: 1, Subtype: 1}
+	if sourceRef("g", d) == sourceRef("g", semDetalhe) {
+		t.Error("incluir outro fluxo exige nova avaliação do canal")
+	}
+	d.Video.Detail = &VideoConfig{Mode: "intelbras", Channel: 2, Subtype: 0}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	os.WriteFile(path, []byte("{}"), 0o600)
+	c := Config{Devices: []DeviceConfig{d}}
+	c.Discovery.AllowedCIDRs = []string{"192.168.0.0/16", "10.0.0.0/8", "127.0.0.0/8"}
+	if validateInventory(&c, path) == nil {
+		t.Error("detalhe de outro canal precisa ser recusado")
+	}
+}

@@ -19,11 +19,12 @@ export async function publicKeys() {
   return json({ keys: [{ ...(await exportJWK(pub)), kid, alg: 'RS256', use: 'sig' }] });
 }
 // A permissão de leitura é restrita à câmera e ao condomínio validados, sem RTSP ou credencial do equipamento.
-export async function mediaTicket(tenant: string, device: string, subject: string) {
+export async function mediaTicket(tenant: string, device: string, subject: string, detail = false) {
   const origin = process.env.PRIME_MEDIA_ORIGIN || '';
   if (!isUuid(tenant) || !isUuid(device) || !/^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(origin))
     throw new HttpError(503, 'Servidor de vídeo pendente de configuração.');
-  const path = 'prime/' + tenant.toLowerCase() + '/' + device.toLowerCase();
+  // O fluxo de detalhe é outro caminho: ticket de um não abre o outro.
+  const path = 'prime/' + tenant.toLowerCase() + '/' + device.toLowerCase() + (detail ? '/hd' : '');
   const key = await importPKCS8(pem(), 'RS256');
   const token = await new SignJWT({ mediamtx_permissions: [{ action: 'read', path }] })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid })
@@ -80,7 +81,7 @@ export async function primeMedia(action: string, req: Request) {
     const { data, error } = await client.rpc('prime_cameras', { p_tenant: tenant, p_device: device });
     if (error) rpcError(error);
     if (!data?.ready || data?.id !== device) throw new HttpError(403, 'Vídeo não autorizado.');
-    return mediaTicket(tenant, device, user.id);
+    return mediaTicket(tenant, device, user.id, body.detail === true);
   }
   const { error } = await client.rpc('prime_call', { p_tenant: tenant, p_action: 'list' });
   if (error) rpcError(error);

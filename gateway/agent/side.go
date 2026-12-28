@@ -50,7 +50,11 @@ func sourceRef(gateway string, d DeviceConfig) string {
 	if v == nil {
 		v = &VideoConfig{}
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{gateway, d.ID, d.Address, v.Mode, strconv.Itoa(v.Channel), strconv.Itoa(v.Subtype), v.Path, v.Profile}, "\n")))
+	parts := []string{gateway, d.ID, d.Address, v.Mode, strconv.Itoa(v.Channel), strconv.Itoa(v.Subtype), v.Path, v.Profile}
+	if x := v.Detail; x != nil {
+		parts = append(parts, "detalhe", x.Mode, strconv.Itoa(x.Channel), strconv.Itoa(x.Subtype), x.Path, x.Profile)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -92,7 +96,7 @@ func (s *sideState) telemetry(probe func(string) bool, now time.Time) []DeviceTe
 		if d.Driver == "simulator" && d.Video == nil {
 			continue
 		}
-		t := DeviceTelemetry{ID: d.ID, Source: sourceRef(s.st.S.GatewayID, d), Power: power, Battery: battery}
+		t := DeviceTelemetry{ID: d.ID, Source: sourceRef(s.st.S.GatewayID, d), Power: power, Battery: battery, Detail: d.Video != nil && d.Video.Detail != nil}
 		start := time.Now()
 		ok := d.Address != "" && probe(d.Address)
 		t.RTSP = &ok
@@ -109,7 +113,9 @@ func (s *sideState) telemetry(probe func(string) bool, now time.Time) []DeviceTe
 		}
 		s.mu.Unlock()
 		if s.cfg.ArchiveDir != "" {
-			t.Archive = ranges(scanArchive(s.cfg.ArchiveDir, d.ID))
+			if t.Archive = ranges(scanArchive(s.cfg.ArchiveDir, d.ID)); len(t.Archive) > maxRanges {
+				t.Archive = t.Archive[len(t.Archive)-maxRanges:] // gravação muito picotada: o índice guarda o mais recente
+			}
 			t.Storage = diskUsed(s.cfg.ArchiveDir)
 		}
 		out = append(out, t)
@@ -148,17 +154,48 @@ func (s *sideState) events() ([]json.RawMessage, []string) {
 	return out, used
 }
 
+const (
+	maxRanges = 500       // trechos de gravação por canal no índice
+	maxBody   = 200 << 10 // a nuvem aceita 256 KiB por envio
+)
+
+// batches divide a telemetria em envios que cabem no limite da nuvem.
+func batches(all []DeviceTelemetry) [][]DeviceTelemetry {
+	out, size := [][]DeviceTelemetry{{}}, 0
+	for _, t := range all {
+		b, _ := json.Marshal(t)
+		if size > 0 && (size+len(b) > maxBody || len(out[len(out)-1]) == 40) {
+			out, size = append(out, []DeviceTelemetry{}), 0
+		}
+		out[len(out)-1] = append(out[len(out)-1], t)
+		size += len(b)
+	}
+	return out
+}
+
 func (s *sideState) sync(c *Cloud, probe func(string) bool) error {
 	ev, files := s.events()
 	s.mu.Lock()
 	results := append([]DialResult{}, s.dials...)
 	s.mu.Unlock()
-	r, e := c.Sync(SyncReq{Telemetry: s.telemetry(probe, time.Now()), Events: ev, Dials: results})
-	if e != nil {
-		if errors.Is(e, errPermanent) {
+	var r SyncResp
+	for i, part := range batches(s.telemetry(probe, time.Now())) {
+		req := SyncReq{Telemetry: part}
+		if i == 0 {
+			req.Events, req.Dials = ev, results
+		}
+		x, e := c.Sync(req)
+		if errors.Is(e, errMissing) {
 			return nil // nuvem anterior a esta versão: segue só com o heartbeat, eventos preservados
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		if i == 0 {
+			r = x
+		} else {
+			r.Dials = append(r.Dials, x.Dials...)
+		}
 	}
 	if !r.Suspended {
 		for _, f := range files {

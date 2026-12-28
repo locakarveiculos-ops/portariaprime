@@ -298,8 +298,11 @@ begin
   end if;
   execute format('select app.%I($1, $2, $3, $4)', a.area || '_do') into r using p_tenant, p_action, coalesce(p_data, '{}'::jsonb), p_request;
   if r is null then raise exception 'Ação indisponível nesta área.' using errcode = '22023'; end if;
-  update app.ops_requests set result = r - 'secret' where tenant_id = p_tenant and user_id = auth.uid() and request = p_request;
-  perform app.audit(p_tenant, 'ops.' || p_area || '.' || p_action, p_area, r->>'id', jsonb_strip_nulls(jsonb_build_object('state', r->>'state')));
+  update app.ops_requests set result = r - 'secret' - 'qr' where tenant_id = p_tenant and user_id = auth.uid() and request = p_request;
+  -- Relato com identidade protegida: a auditoria registra que houve um relato, sem autor nem identificador (a administração lê audit_logs).
+  if p_area = 'community' and p_action = 'complain' and not app.ops_yes(coalesce(p_data, '{}'::jsonb), 'identified') then
+    insert into public.audit_logs (tenant_id, action, target_type, data) values (p_tenant, 'ops.community.complain', p_area, jsonb_build_object('protegido', true));
+  else perform app.audit(p_tenant, 'ops.' || p_area || '.' || p_action, p_area, r->>'id', jsonb_strip_nulls(jsonb_build_object('state', r->>'state'))); end if;
   return r;
 exception
   when unique_violation then raise exception 'Já existe um registro igual ou em conflito.' using errcode = 'P0001';
@@ -434,6 +437,11 @@ begin
   end if;
   select * into a from public.ops_alerts where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update;
   if not found then perform app.ops_fail('Alerta não encontrado.'); end if;
+  if p_action = 'to_incident' then      -- o mesmo alerta gera uma ocorrência só, com a referência guardada nos dois lados
+    perform app.require_module(p_tenant, 'incident'); if a.data ? 'incident_id' then return jsonb_build_object('id', a.data->>'incident_id', 'state', 'aberta', 'repeated', true); end if;
+    insert into public.incidents (tenant_id, category, severity, title, description, created_by, idempotency_key, created_at) values (p_tenant, 'seguranca', case a.severity when 'urgente' then 'alta' when 'atencao' then 'media' else 'baixa' end, left(a.title, 120), 'Aberta a partir de um alerta operacional.', auth.uid(), 'alerta-' || a.id, app.now()) returning id into v;
+    update public.ops_alerts set data = data || jsonb_build_object('incident_id', v) where id = a.id; return jsonb_build_object('id', v, 'state', 'aberta');
+  end if;
   if a.resolved_at is not null then perform app.ops_fail('Alerta já encerrado.'); end if;
   if p_action = 'ack' then
     if a.acked_at is not null then perform app.ops_fail('Alerta já assumido por ' || coalesce(app.who(a.acked_by), 'outra pessoa') || '.'); end if;

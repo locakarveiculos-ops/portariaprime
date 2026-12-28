@@ -38,4 +38,8 @@ test('PP-39 PP-40 · dinheiro sempre em centavos exatos; linha incompleta é apo
   assert.equal(cents('1.234,56'), 123456); assert.equal(cents('0,10'), 10); assert.equal(cents('19,99'), 1999); assert.ok(Number.isNaN(cents('abc'))); assert.deepEqual(encode([{ n: 'v', l: 'Valor', t: 'money' }], { v: '10,00' }, 'America/Sao_Paulo'), { v: 1000 }); assert.throws(() => encode([{ n: 'v', l: 'Valor', t: 'money' }], { v: 'x' }, 'America/Sao_Paulo'), /Valor inválido/); assert.throws(() => encode([{ n: 'v', l: 'Motivo', r: true }], {}, 'America/Sao_Paulo'), /Preencha: Motivo/);
   assert.deepEqual(parseRows(['A;101;B1;2027-01;2027-01-10;84,25'], ['block', 'unit', 'external_ref', 'competence', 'due_on', 'amount']), [{ block: 'A', unit: '101', external_ref: 'B1', competence: '2027-01', due_on: '2027-01-10', amount_cents: '8425' }]); assert.throws(() => parseRows(['A;101', 'x'], ['a', 'b'], { b: 'a unidade' }), /Linha 2: falta a unidade/);
 });
+test('PP-05 PP-37 · editar um registro começa com o que já está salvo: nenhum campo volta em branco e apaga dado', () => {
+  const lost = []; let forms = 0; for (const s of AREAS) for (const l of s.lists || []) for (const a of l.actions || []) if ((l.add || []).some((x) => x.a === a.a)) { forms++; for (const f of a.f || []) if (f.t !== 'files' && f.d === undefined) lost.push(`${s.key}.${a.a}.${f.n}`); }
+  assert.ok(forms >= 4, 'formulários de edição não encontrados'); assert.deepEqual(lost, []);
+});
 test('demonstração traz todos os módulos novos', () => { const keys = [...sql.matchAll(/^\s*\('([a-z_]+)', '[^']+', '[^']+', 'P[123]', (?:true|false), false, true, \d+\)/gm)].map((x) => x[1]); assert.ok(keys.length >= 21); assert.deepEqual(OPS_CATALOG.map((c) => c[0]).sort(), keys.sort()); });

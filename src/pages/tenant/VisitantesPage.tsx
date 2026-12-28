@@ -7,6 +7,7 @@ import { loadUnits } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../components/ui';
 import { PageTitle } from './atlantico/context';
 import { Related } from '../../ops/Related';
+import { PostPicker } from '../../ops/PostPicker';
 import { QRCodeDisplay } from '../../components/VisualCodes';
 import { QrCodeScanner } from '../../components/QrCodeScanner';
 import { query } from '../../lib/router';
@@ -65,6 +66,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
         </div>
       </div>
       <Related keys={['entradas', 'autorizar-visitas']} />
+      <PostPicker />
       {staff && (
         <div role="tablist" aria-label="Seções da portaria" className="flex gap-1 border-b border-line overflow-x-auto">
           {([['agora', 'Agora'], ['convites', 'Convites'], ...(t.hasModule('incident') ? [['ocorrencias', 'Ocorrências']] : []),

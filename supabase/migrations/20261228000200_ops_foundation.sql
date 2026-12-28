@@ -58,6 +58,8 @@ create table public.sector_routes (
   foreign key (tenant_id, sector_id) references public.sectors (tenant_id, id) on delete cascade
 );
 create index sector_routes_idx on public.sector_routes (tenant_id, sector_id, post_id) where active;
+-- Posto em que a pessoa da equipe está agora. Vale para todas as telas, inclusive as que já existiam.
+create table public.staff_posts (tenant_id uuid not null, user_id uuid not null references auth.users(id) on delete cascade, post_id uuid not null, at timestamptz not null default now(), primary key (tenant_id, user_id), foreign key (tenant_id, post_id) references public.guard_posts (tenant_id, id) on delete cascade);
 
 -- Trajeto posto -> setor. Sem setores configurados não há restrição (comportamento de sempre). Com setores: nega por padrão.
 -- O motivo nunca cita morador nem lista de unidades. Não comanda porta, elevador ou saída de emergência.
@@ -65,8 +67,12 @@ create function app.route_check(p_tenant uuid, p_post uuid, p_sector uuid) retur
 language plpgsql stable security definer set search_path = '' as $$
 declare s public.sectors; r public.sector_routes; v_local timestamp := app.tenant_local(p_tenant);
 begin
-  if p_sector is null or p_post is null or not app.module_enabled(p_tenant, 'sites') then return '{"ok":true}'; end if;
+  if p_sector is null or not app.module_enabled(p_tenant, 'sites') then return '{"ok":true}'; end if;
   select * into s from public.sectors where tenant_id = p_tenant and id = p_sector;
+  if p_post is null then       -- sem saber por onde a pessoa entra não há trajeto autorizado; só passa em área comum ou se ainda não há postos
+    if s.shared or not exists (select 1 from public.guard_posts where tenant_id = p_tenant and active) then return '{"ok":true}'; end if;
+    return '{"ok":false,"reason":"Escolha o posto de entrada: este setor só é atendido por postos definidos."}';
+  end if;
   select * into r from public.sector_routes where tenant_id = p_tenant and sector_id = p_sector and post_id = p_post and active
      and (valid_until is null or valid_until > app.now()) and app.ops_window_ok(weekdays, time_from, time_until, v_local)
    order by allow, created_at desc limit 1;      -- negativa vigente vence
@@ -80,6 +86,7 @@ insert into app.ops_areas values ('sites', 'sites', 'staff', '{}');
 create function app.sites_view(p_tenant uuid, p_args jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare u uuid := app.ops_id(p_args, 'unit_id'); s public.sectors;
 begin
+  if app.ops_yes(p_args, 'mine') then return jsonb_build_object('my_post', app.ops_current_post(p_tenant), 'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name) order by name), '[]'::jsonb) from public.guard_posts where tenant_id = p_tenant and active)); end if;
   if u is not null then       -- destino de uma unidade: setor, responsável e postos na ordem certa
     select x.* into s from public.sectors x join public.unit_sites l on l.sector_id = x.id where l.tenant_id = p_tenant and l.unit_id = u;
     return jsonb_build_object('unit', app.unit_name(p_tenant, u), 'sector_id', s.id, 'sector', s.name, 'kind', s.kind, 'responsible', app.who(s.responsible),
@@ -88,7 +95,7 @@ begin
       'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'phone', g.phone) order by sp.position), '[]'::jsonb) from public.sector_posts sp join public.guard_posts g on g.id = sp.post_id and g.active where sp.sector_id = s.id));
   end if;
   return jsonb_build_object('can_manage', app.has_perm(p_tenant, 'settings'), 'team', app.ops_team(p_tenant), 'units', app.ops_units(p_tenant, false),
-    'sectors', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'kind', x.kind, 'parent_id', x.parent_id, 'shared', x.shared, 'responsible', app.who(x.responsible),
+    'sectors', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'kind', x.kind, 'parent_id', x.parent_id, 'shared', x.shared, 'responsible', app.who(x.responsible), 'responsible_id', x.responsible,
         'units', (select count(*) from public.unit_sites l where l.sector_id = x.id), 'vacant', (select count(*) from public.unit_sites l where l.sector_id = x.id and l.situation = 'vaga'),
         'works', (select count(*) from public.unit_sites l where l.sector_id = x.id and l.situation = 'obra'),
         'posts', (select coalesce(jsonb_agg(g.name order by sp.position), '[]'::jsonb) from public.sector_posts sp join public.guard_posts g on g.id = sp.post_id where sp.sector_id = x.id)) order by x.kind, x.name), '[]'::jsonb)
@@ -100,6 +107,11 @@ end $$;
 create function app.sites_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v uuid := coalesce(app.ops_id(d, 'id'), p_id); n int;
 begin
+  if p_action = 'my_post' then
+    if app.ops_id(d, 'post_id') is null then delete from public.staff_posts where tenant_id = p_tenant and user_id = auth.uid(); return jsonb_build_object('id', null, 'state', 'sem posto'); end if;
+    if not exists (select 1 from public.guard_posts where tenant_id = p_tenant and id = app.ops_id(d, 'post_id') and active) then perform app.ops_fail('Posto não encontrado.'); end if;
+    insert into public.staff_posts values (p_tenant, auth.uid(), app.ops_id(d, 'post_id'), app.now()) on conflict (tenant_id, user_id) do update set post_id = excluded.post_id, at = excluded.at; return jsonb_build_object('id', app.ops_id(d, 'post_id'), 'state', 'definido');
+  end if;
   perform app.require(app.has_perm(p_tenant, 'settings'), 'Requer permissão de configurações.');
   if p_action = 'sector_save' then
     if app.ops_id(d, 'parent_id') = v then perform app.ops_fail('Um setor não pode conter a si mesmo.'); end if;
@@ -111,7 +123,7 @@ begin
   elsif p_action = 'post_save' then
     insert into public.guard_posts as g (id, tenant_id, name, kind, concierge_location_id, phone)
     values (v, p_tenant, app.ops_s(d, 'name', 2, 60, 'Nome'), app.ops_in(d, 'kind', array['guarita','recepcao','doca','totem','remota'], 'guarita'), app.ops_id(d, 'concierge_location_id'), app.digits(d->>'phone'))
-    on conflict (id) do update set name = excluded.name, kind = excluded.kind, phone = excluded.phone, concierge_location_id = excluded.concierge_location_id where g.tenant_id = p_tenant returning id into v;
+    on conflict (id) do update set name = excluded.name, kind = excluded.kind, phone = excluded.phone, concierge_location_id = coalesce(excluded.concierge_location_id, g.concierge_location_id) where g.tenant_id = p_tenant returning id into v;
   elsif p_action = 'link_units' then
     insert into public.unit_sites (tenant_id, unit_id, sector_id, situation)
     select p_tenant, u.id, app.ops_id(d, 'sector_id'), app.ops_in(d, 'situation', array['ocupada','vaga','obra'], 'ocupada') from public.units u where u.tenant_id = p_tenant and u.id = any (app.ops_ids(d, 'units', 5000))
@@ -153,15 +165,24 @@ create function app.ops_current_post(p_tenant uuid) returns uuid language plpgsq
 declare v uuid := nullif(current_setting('app.ops_post', true), '')::uuid;
 begin
   if v is not null and exists (select 1 from public.guard_posts where tenant_id = p_tenant and id = v and active) then return v; end if;
-  return null;
+  if not app.module_enabled(p_tenant, 'sites') then return null; end if;
+  select p.post_id into v from public.staff_posts p join public.guard_posts g on g.id = p.post_id and g.active where p.tenant_id = p_tenant and p.user_id = auth.uid() and p.at > app.now() - interval '16 hours';
+  if v is null then select min(id::text)::uuid into v from public.guard_posts where tenant_id = p_tenant and active having count(*) = 1; end if;       -- um posto só: não há o que escolher
+  return v;
 exception when others then return null; end $$;
 -- Vale também para o caminho antigo (visitor_entry direto): o trajeto é conferido no banco, não na tela.
 create function app.visit_route_guard() returns trigger language plpgsql security definer set search_path = '' as $$
-declare r jsonb;
+declare r jsonb; dest uuid;
 begin
   new.post_in := coalesce(new.post_in, app.ops_current_post(new.tenant_id));
-  if new.denied or new.post_in is null then return new; end if;
-  r := app.route_check(new.tenant_id, new.post_in, (select sector_id from public.unit_sites where tenant_id = new.tenant_id and unit_id = new.unit_id));
+  if new.denied then return new; end if;
+  -- Destino real: o espaço reservado ou o equipamento da ordem de serviço, quando têm setor; senão, o setor da unidade.
+  if new.pass_id is not null then
+    select coalesce(q.sector_id, a.sector_id) into dest from public.pass_origins o left join public.bookings b on o.origin_type = 'booking' and b.id = o.origin_id left join public.booking_resources q on q.id = b.resource_id
+      left join public.work_orders w on o.origin_type = 'work_order' and w.id = o.origin_id left join public.assets a on a.id = w.asset_id where o.pass_id = new.pass_id and o.ended_at is null and coalesce(q.sector_id, a.sector_id) is not null limit 1;
+  end if;
+  dest := coalesce(dest, (select sector_id from public.unit_sites where tenant_id = new.tenant_id and unit_id = new.unit_id));
+  r := app.route_check(new.tenant_id, new.post_in, dest);
   if not (r->>'ok')::boolean then raise exception '%', r->>'reason' using errcode = 'P0001', hint = 'route'; end if;
   return new;
 end $$;
@@ -227,24 +248,29 @@ create table public.unit_delegations (
 );
 create index unit_delegations_to_idx on public.unit_delegations (tenant_id, to_user) where revoked_at is null;
 
-create function app.delegated(p_tenant uuid, p_unit uuid, p_scope text) returns boolean language sql stable security definer set search_path = '' as $$
-  select app.module_enabled(p_tenant, 'occupancy') and app.is_member(p_tenant) and exists (select 1 from public.unit_delegations g join public.unit_memberships m
-      on m.tenant_id = g.tenant_id and m.unit_id = g.unit_id and m.user_id = g.from_user and m.status = 'active'
-    where g.tenant_id = p_tenant and g.unit_id = p_unit and g.to_user = auth.uid() and p_scope = any (g.scopes) and g.revoked_at is null and g.starts_at <= app.now() and g.ends_at > app.now())
+-- Quem delegou este escopo à pessoa da sessão. O direito exercido é sempre o de quem delegou, nunca maior.
+create function app.delegators(p_tenant uuid, p_unit uuid, p_scope text) returns setof uuid language sql stable security definer set search_path = '' as $$
+  select g.from_user from public.unit_delegations g join public.unit_memberships m on m.tenant_id = g.tenant_id and m.unit_id = g.unit_id and m.user_id = g.from_user and m.status = 'active'
+   where app.module_enabled(p_tenant, 'occupancy') and app.is_member(p_tenant) and g.tenant_id = p_tenant and g.unit_id = p_unit and g.to_user = auth.uid() and (p_scope is null or p_scope = any (g.scopes)) and g.revoked_at is null and g.starts_at <= app.now() and g.ends_at > app.now()
 $$;
+create function app.delegated(p_tenant uuid, p_unit uuid, p_scope text) returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from app.delegators(p_tenant, p_unit, p_scope)) $$;
 -- Pessoa da unidade ou delegado no escopo. Usada só pelas áreas novas.
 create function app.acts_for(p_tenant uuid, p_unit uuid, p_scope text) returns boolean language sql stable security definer set search_path = '' as $$
   select app.is_unit_member(p_tenant, p_unit) or app.delegated(p_tenant, p_unit, p_scope)
 $$;
--- Histórico anterior à troca de ocupante fica fora da visão de quem chegou depois. Sem o módulo ou sem troca registrada: tudo como hoje.
-create function app.resident_sees(p_tenant uuid, p_unit uuid, p_at timestamptz) returns boolean language sql stable security definer set search_path = '' as $$
+-- Histórico anterior à troca de ocupante fica fora da visão de quem chegou depois. Sem troca registrada: tudo como hoje. Pausar o módulo não reabre o histórico alheio.
+create function app.resident_sees_as(p_tenant uuid, p_unit uuid, p_at timestamptz, p_user uuid) returns boolean language sql stable security definer set search_path = '' as $$
   select not exists (select 1 from public.unit_turnovers t where t.tenant_id = p_tenant and t.unit_id = p_unit and t.at > p_at
-      and t.at <= coalesce((select o.starts_at from public.unit_occupancies o where o.unit_id = p_unit and o.user_id = auth.uid() and o.status = 'active'),
-                           (select m.created_at from public.unit_memberships m where m.unit_id = p_unit and m.user_id = auth.uid() and m.status = 'active')))
-    or not app.module_enabled(p_tenant, 'occupancy')
+      and t.at <= coalesce((select o.starts_at from public.unit_occupancies o where o.unit_id = p_unit and o.user_id = p_user and o.status = 'active'),
+                           (select m.created_at from public.unit_memberships m where m.unit_id = p_unit and m.user_id = p_user and m.status = 'active')))
+$$;
+create function app.resident_sees(p_tenant uuid, p_unit uuid, p_at timestamptz) returns boolean language sql stable security definer set search_path = '' as $$
+  select case when not exists (select 1 from public.unit_turnovers t where t.tenant_id = p_tenant and t.unit_id = p_unit and t.at > p_at) then true
+    when exists (select 1 from public.unit_memberships m where m.unit_id = p_unit and m.user_id = auth.uid() and m.status = 'active') then app.resident_sees_as(p_tenant, p_unit, p_at, auth.uid())
+    else coalesce((select bool_or(app.resident_sees_as(p_tenant, p_unit, p_at, u)) from app.delegators(p_tenant, p_unit, null) u), false) end
 $$;
 create function app.end_occupancy(p_tenant uuid, p_unit uuid, p_user uuid, p_reason text) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare o public.unit_occupancies; n int; g int;
+declare o public.unit_occupancies; n int; g int; s int; k int := 0; c record; last boolean;
 begin
   update public.unit_occupancies set status = 'ended', ended_at = app.now(), ended_by = auth.uid(), end_reason = left(p_reason, 300)
    where tenant_id = p_tenant and unit_id = p_unit and user_id = p_user and status = 'active' returning * into o;
@@ -253,6 +279,9 @@ begin
   update public.resident_contacts set active = false where tenant_id = p_tenant and unit_id = p_unit and user_id = p_user;
   update public.visitor_passes set status = 'revoked', revoked_at = now() where tenant_id = p_tenant and unit_id = p_unit and created_by = p_user and status = 'active';
   get diagnostics n = row_count;
+  update public.service_grants set state = 'revogada', revoked_at = app.now() where tenant_id = p_tenant and unit_id = p_unit and created_by = p_user and state = 'ativa'; get diagnostics s = row_count;
+  for c in update public.stays set state = 'cancelada', note = 'Vínculo do anfitrião encerrado' where tenant_id = p_tenant and unit_id = p_unit and host = p_user and state in ('pendente', 'aprovada') and ends_at > app.now() returning id loop n := n + app.end_origin(p_tenant, 'stay', c.id); end loop;
+  for c in select b from public.bookings b where b.tenant_id = p_tenant and b.unit_id = p_unit and b.requested_by = p_user and b.parent_id is null and b.state in ('pendente', 'confirmada', 'fila') and b.starts_at > app.now() loop n := n + app.booking_close(c.b, 'cancelada', 'Vínculo encerrado'); end loop;
   update public.unit_delegations set revoked_at = app.now() where tenant_id = p_tenant and unit_id = p_unit and (from_user = p_user or to_user = p_user) and revoked_at is null;
   get diagnostics g = row_count;
   update public.notification_jobs j set status = 'disabled', last_error = 'Vínculo encerrado' where j.tenant_id = p_tenant and j.status in ('queued', 'hold') and j.recipient = p_user::text
@@ -262,10 +291,16 @@ begin
     update public.tenant_memberships set status = 'revoked', updated_at = now() where tenant_id = p_tenant and user_id = p_user and role = 'morador' and status = 'active';
     delete from public.push_subscriptions s where s.tenant_id = p_tenant and s.user_id = p_user and not exists (select 1 from public.tenant_memberships m where m.tenant_id = p_tenant and m.user_id = p_user and m.status = 'active');
   end if;
-  if o.responsible or not exists (select 1 from public.unit_memberships where unit_id = p_unit and status = 'active') then
-    insert into public.unit_turnovers values (p_tenant, p_unit, app.now(), auth.uid()) on conflict do nothing;
+  last := not exists (select 1 from public.unit_memberships where unit_id = p_unit and status = 'active');
+  if o.responsible or last then insert into public.unit_turnovers values (p_tenant, p_unit, app.now(), auth.uid()) on conflict do nothing; end if;
+  -- TAG e cartão são da unidade, não da pessoa: unidade vazia perde todos; com gente morando, uma pessoa confere quais ficam.
+  if last then
+    for c in update public.access_credentials set state = 'revogada', state_reason = 'Unidade desocupada', version = version + 1, changed_at = app.now() where tenant_id = p_tenant and unit_id = p_unit and state <> 'revogada' returning id, version loop
+      k := k + 1; perform app.emit_event(p_tenant, 'credential.revoked.v1', 'grant', c.id, jsonb_build_object('credential_id', c.id, 'version', c.version), 'credential.revoked.v1:' || c.id || ':' || c.version); end loop;
+  elsif exists (select 1 from public.access_credentials where tenant_id = p_tenant and unit_id = p_unit and state = 'ativa') then
+    perform app.ops_task(p_tenant, 'Conferir credenciais da unidade', 'Uma pessoa deixou a unidade e ainda há TAG ou cartão ativo. Recolha ou revogue o que era dela.', 'occupancy', p_unit, 'credenciais:' || p_unit || ':' || p_user, 'urgente', interval '1 day');
   end if;
-  return jsonb_build_object('id', coalesce(o.id, p_unit), 'state', 'ended', 'passes_revoked', n, 'delegations_revoked', g);
+  return jsonb_build_object('id', coalesce(o.id, p_unit), 'state', 'ended', 'passes_revoked', n, 'delegations_revoked', g, 'providers_revoked', s, 'credentials_revoked', k);
 end $$;
 
 insert into app.ops_areas values ('occupancy', 'occupancy', 'member', array['end', 'revoke_delegation']);
@@ -288,7 +323,7 @@ begin
   if p_action in ('assign', 'end') then
     perform app.require(v_manage, 'Somente quem aprova cadastros altera ocupantes.');
     u := app.ops_unit(p_tenant, d, 'unit_id');
-    if p_action = 'end' then return app.end_occupancy(p_tenant, u, who, app.ops_s(d, 'reason', 4, 300, 'Motivo')); end if;
+    if p_action = 'end' then perform app.mdm_require_recent_auth(); return app.end_occupancy(p_tenant, u, who, app.ops_s(d, 'reason', 4, 300, 'Motivo')); end if;
     if not exists (select 1 from public.unit_memberships where tenant_id = p_tenant and unit_id = u and user_id = who and status = 'active') then perform app.ops_fail('A pessoa precisa ter cadastro aprovado nesta unidade.'); end if;
     if app.ops_yes(d, 'responsible') then update public.unit_occupancies set responsible = false where unit_id = u and status = 'active' and responsible and user_id <> who; end if;
     insert into public.unit_occupancies as o (id, tenant_id, unit_id, user_id, role, responsible, starts_at, ends_at, created_by)
@@ -431,7 +466,7 @@ begin
   return null;
 end $$;
 
-select app.ops_seal('sectors', 'guard_posts', 'unit_sites', 'sector_posts', 'sector_routes', 'pass_origins', 'unit_occupancies', 'unit_turnovers', 'unit_delegations', 'resident_import_changes');
-revoke all on function app.route_check(uuid, uuid, uuid), app.visit_route_guard(), app.grant_pass(uuid, uuid, text, text, timestamptz, timestamptz, int, text, uuid, smallint[], time, time, text), app.end_origin(uuid, text, uuid),
+select app.ops_seal('sectors', 'guard_posts', 'unit_sites', 'sector_posts', 'sector_routes', 'staff_posts', 'pass_origins', 'unit_occupancies', 'unit_turnovers', 'unit_delegations', 'resident_import_changes');
+revoke all on function app.delegators(uuid, uuid, text), app.resident_sees_as(uuid, uuid, timestamptz, uuid), app.route_check(uuid, uuid, uuid), app.visit_route_guard(), app.grant_pass(uuid, uuid, text, text, timestamptz, timestamptz, int, text, uuid, smallint[], time, time, text), app.end_origin(uuid, text, uuid),
   app.delegated(uuid, uuid, text), app.acts_for(uuid, uuid, text), app.resident_sees(uuid, uuid, timestamptz), app.end_occupancy(uuid, uuid, uuid, text), app.import_lines(uuid, jsonb) from public, anon, authenticated;
 grant execute on function app.resident_sees(uuid, uuid, timestamptz) to authenticated;   -- usada nas policies de leitura

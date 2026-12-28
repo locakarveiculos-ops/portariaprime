@@ -4,6 +4,7 @@ import { PortariaPrimeLogo } from '../components/Brand';
 import { CARRIERS, DEFAULT_UNIT_LABELS, unitName, type UnitLabels } from '../lib/format';
 import { CameraCapture } from '../components/CameraCapture';
 import { blobToDataUrl, reencode } from '../lib/files';
+import { TotemHelp } from '../ops/TotemHelp';
 
 // Credencial restrita ao dispositivo; nunca uma sessão Auth de funcionário.
 export default function TotemPage({ slug }: { slug: string }) {
@@ -95,6 +96,7 @@ export default function TotemPage({ slug }: { slug: string }) {
         <Button type="submit" className="w-full min-h-12 text-base" loading={busy} disabled={ocrBusy}>{secret ? 'Registrar encomenda e avisar moradores' : 'Parear dispositivo'}</Button>
       </div>
     </form>}
+    {secret && <TotemHelp call={call} units={units.map(u => ({ id: u.id, name: unitName(u.block, u.label, labels) }))} />}
     <p className="text-xs text-muted">Sem acesso a moradores, telefones ou histórico. Operações administrativas exigem autenticação na área do condomínio.</p>
     <p className="text-xs text-muted">O leitor de etiqueta funciona neste dispositivo pareado, sem conta de porteiro ou administrador.</p>
   </Card></main>;

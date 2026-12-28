@@ -28,7 +28,7 @@ create table public.lockers (
 );
 create table public.locker_doors (
   id uuid primary key default gen_random_uuid(), tenant_id uuid not null, locker_id uuid not null, code text not null check (length(code) between 1 and 12), size text not null default 'M' check (size in ('P', 'M', 'G')),
-  state text not null default 'livre' check (state in ('livre', 'reservado', 'ocupado', 'conferir', 'manutencao')), sensor text not null default 'sem_sinal' check (sensor in ('aberta', 'fechada', 'sem_sinal')), sensor_at timestamptz, package_id uuid,
+  state text not null default 'livre' check (state in ('livre', 'reservado', 'ocupado', 'conferir', 'manutencao')), sensor text not null default 'sem_sinal' check (sensor in ('aberta', 'fechada', 'sem_sinal')), sensor_at timestamptz, lock text not null default 'sem_sinal' check (lock in ('travada', 'destravada', 'sem_sinal')), lock_at timestamptz, package_id uuid,
   unique (locker_id, code), unique (tenant_id, id), foreign key (tenant_id, locker_id) references public.lockers (tenant_id, id) on delete cascade,
   foreign key (tenant_id, package_id) references public.packages (tenant_id, id) on delete set null (package_id)
 );
@@ -48,6 +48,7 @@ begin
   select * into o from public.locker_ops where tenant_id = p_tenant and id = p_op for update;
   if not found then return 'desconhecido'; end if;
   if o.state <> 'pendente' or o.expires_at <= app.now() then return 'descartado'; end if;
+  if p_signal in ('travada', 'destravada') then update public.locker_doors set lock = p_signal, lock_at = app.now() where id = o.door_id; return p_signal; end if;       -- a trava é informada à parte: porta fechada não quer dizer travada
   if p_signal = 'aberta' then
     update public.locker_ops set opened_at = coalesce(opened_at, app.now()) where id = o.id; update public.locker_doors set sensor = 'aberta', sensor_at = app.now() where id = o.door_id; return 'aberta';
   elsif p_signal = 'fechada' then
@@ -60,7 +61,7 @@ begin
   return 'invalido';
 end $$;
 
-insert into app.ops_areas values ('inventory', 'parcel_inventory', 'staff', array['locker_assist', 'count_close']);
+insert into app.ops_areas values ('inventory', 'parcel_inventory', 'staff', array['locker_assist', 'locker_release', 'count_close']);
 create function app.inventory_view(p_tenant uuid, p_args jsonb) returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'shelves', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', coalesce(s.rack || ' › ' || s.shelf, s.code), 'registered', case when c.id is null then (select count(*) from public.packages p where p.tenant_id = p_tenant and p.storage_location_id = s.id and app.occupies_space(p.status)) end,
@@ -71,7 +72,7 @@ create function app.inventory_view(p_tenant uuid, p_args jsonb) returns jsonb la
       from (select * from public.parcel_counts where tenant_id = p_tenant order by started_at desc limit 20) c join public.storage_locations s on s.id = c.storage_location_id),
     'parcels', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', app.package_ref(p.id) || ' · ' || p.carrier, 'unit', app.unit_name(p_tenant, p.unit_id), 'shelf', (select coalesce(s.rack || ' › ' || s.shelf, s.code) from public.storage_locations s where s.id = p.storage_location_id), 'label', l.code, 'prints', l.prints, 'door', d.code) order by p.received_at desc), '[]'::jsonb)
       from (select * from public.packages where tenant_id = p_tenant and app.occupies_space(status) order by received_at desc limit 200) p left join public.parcel_labels l on l.package_id = p.id left join public.locker_doors d on d.package_id = p.id),
-    'lockers', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'name', k.name, 'driver', k.driver, 'doors', (select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'code', d.code, 'size', d.size, 'state', d.state, 'sensor', d.sensor, 'sensor_at', d.sensor_at, 'parcel', app.package_ref(d.package_id)) order by d.code), '[]'::jsonb) from public.locker_doors d where d.locker_id = k.id))), '[]'::jsonb) from public.lockers k where k.tenant_id = p_tenant and k.active),
+    'lockers', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'name', k.name, 'driver', k.driver, 'doors', (select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'code', d.code, 'size', d.size, 'state', d.state, 'sensor', d.sensor, 'sensor_at', d.sensor_at, 'lock', d.lock, 'parcel', app.package_ref(d.package_id), 'stuck', d.state = 'ocupado' and not exists (select 1 from public.packages p where p.id = d.package_id and app.occupies_space(p.status))) order by d.code), '[]'::jsonb) from public.locker_doors d where d.locker_id = k.id))), '[]'::jsonb) from public.lockers k where k.tenant_id = p_tenant and k.active),
     'ops', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'door', d.code, 'parcel', app.package_ref(o.package_id), 'package_id', o.package_id, 'kind', o.kind, 'state', case when o.state = 'pendente' and o.expires_at <= app.now() then 'sem_confirmacao' else o.state end, 'simulated', k.driver = 'simulator', 'at', o.created_at, 'expires_at', o.expires_at) order by o.created_at desc), '[]'::jsonb)
       from (select * from public.locker_ops where tenant_id = p_tenant order by created_at desc limit 30) o join public.locker_doors d on d.id = o.door_id join public.lockers k on k.id = d.locker_id),
     'can_manage', app.has_perm(p_tenant, 'settings'))
@@ -114,9 +115,10 @@ begin
     return r || jsonb_build_object('id', c.id, 'state', k);
   elsif p_action = 'locker_save' then
     perform app.require(app.has_perm(p_tenant, 'settings')); n := app.ops_n(d, 'doors', 1, 60, 6)::int;
-    insert into public.lockers (id, tenant_id, name) values (p_id, p_tenant, app.ops_s(d, 'name', 2, 60, 'Nome'));
+    k := app.ops_in(d, 'driver', array['simulator', 'external'], 'simulator'); if k = 'external' and not exists (select 1 from public.integrations where tenant_id = p_tenant and kind = 'armario' and active) then perform app.ops_fail('Crie antes a integração do tipo Armários: é por ela que o equipamento responde.'); end if;
+    insert into public.lockers (id, tenant_id, name, driver) values (p_id, p_tenant, app.ops_s(d, 'name', 2, 60, 'Nome'), k);
     insert into public.locker_doors (tenant_id, locker_id, code) select p_tenant, p_id, lpad(g::text, 2, '0') from generate_series(1, n) g;
-    return jsonb_build_object('id', p_id, 'state', 'simulado');
+    return jsonb_build_object('id', p_id, 'state', case k when 'external' then 'externo' else 'simulado' end);
   elsif p_action in ('locker_store', 'locker_open') then
     if p_action = 'locker_store' then
       if exists (select 1 from public.locker_doors where package_id = p.id) then perform app.ops_fail('Esta encomenda já está em um compartimento.'); end if;
@@ -128,11 +130,15 @@ begin
       if not found or dr.state <> 'ocupado' then perform app.ops_fail('Compartimento em conferência: use a retirada assistida.'); end if;
     end if;
     insert into public.locker_ops (id, tenant_id, door_id, package_id, kind, expires_at, by_user, created_at) values (p_id, p_tenant, dr.id, p.id, case p_action when 'locker_store' then 'guardar' else 'retirar' end, app.now() + interval '2 minutes', auth.uid(), app.now());
+    if (select driver from public.lockers where id = dr.locker_id) = 'external' then perform app.emit_event(p_tenant, 'locker.requested.v1', 'locker', p_id, jsonb_build_object('operation_id', p_id, 'door', dr.code, 'kind', case p_action when 'locker_store' then 'guardar' else 'retirar' end), 'locker.requested.v1:' || p_id); end if;     -- pedido ao adaptador; expira em 2 minutos e nunca é repetido
     return jsonb_build_object('id', p_id, 'state', 'pendente', 'door', dr.code, 'note', 'Aguardando o armário confirmar abertura e fechamento.');
   elsif p_action = 'locker_simulate' then      -- só o simulador aceita retorno digitado; equipamento real responde pelo gateway autenticado
     select x.id into v from public.locker_ops x join public.locker_doors y on y.id = x.door_id join public.lockers z on z.id = y.locker_id where x.tenant_id = p_tenant and x.id = app.ops_id(d, 'id') and z.driver = 'simulator';
     if v is null then perform app.ops_fail('Retorno manual disponível apenas no armário simulado.'); end if;
-    return jsonb_build_object('id', v, 'state', app.locker_signal(p_tenant, v, app.ops_in(d, 'signal', array['aberta', 'fechada'])));
+    return jsonb_build_object('id', v, 'state', app.locker_signal(p_tenant, v, app.ops_in(d, 'signal', array['aberta', 'fechada', 'travada', 'destravada'])));
+  elsif p_action = 'locker_release' then       -- a encomenda já saiu e o compartimento ficou marcado: uma pessoa confere e libera
+    select * into dr from public.locker_doors where tenant_id = p_tenant and id = app.ops_id(d, 'door_id') for update; if not found or dr.state <> 'ocupado' or exists (select 1 from public.packages q where q.id = dr.package_id and app.occupies_space(q.status)) then perform app.ops_fail('Este compartimento não precisa de conferência.'); end if;
+    perform app.ops_s(d, 'note', 4, 300, 'O que foi conferido'); update public.locker_doors set state = 'livre', package_id = null where id = dr.id; return jsonb_build_object('id', dr.id, 'state', 'livre');
   elsif p_action = 'locker_assist' then        -- sem confirmação: pessoa confere o compartimento e registra
     select * into o from public.locker_ops where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update;
     if not found or o.state in ('confirmada', 'assistida') then perform app.ops_fail('Operação não aguarda atendimento assistido.'); end if;
@@ -381,8 +387,32 @@ begin
   end if;
   return r;
 end $$;
+create function app.unattended_start(p_tenant uuid, d jsonb, p_id uuid) returns public.unattended_calls language plpgsql security definer set search_path = '' as $$
+declare c public.unattended_calls; u uuid := app.ops_unit(p_tenant, d, 'unit_id', false); s jsonb;
+begin
+  s := app.unattended_steps(p_tenant, u, app.ops_in(d, 'situation', array['sem_resposta', 'sem_internet', 'sem_celular', 'equipamento', 'entrega', 'outro'], 'sem_resposta'));
+  insert into public.unattended_calls (id, tenant_id, unit_id, visitor, situation, steps, next_at, created_by, created_at) values (p_id, p_tenant, u, app.ops_s(d, 'visitor', 2, 120, 'Nome'), coalesce(nullif(d->>'situation', ''), 'sem_resposta'), s, app.now() + make_interval(secs => coalesce((select step_seconds from public.unattended_plans where tenant_id = p_tenant), 60)), auth.uid(), app.now()) returning * into c;
+  if s->0->>'kind' = 'morador' then perform app.ops_notify_unit(p_tenant, u, 'Chamado da entrada', 'Alguém aguarda sua resposta na entrada. Abra o aplicativo.'); elsif s->0->>'kind' = 'plantao' then perform app.ops_notify(p_tenant, (s->0->>'user_id')::uuid, 'Chamado na entrada', 'Alguém aguarda atendimento na entrada do condomínio.'); end if;
+  return c;
+end $$;
+-- Totem pareado (mesma credencial do dispositivo). Só o servidor chama. Resposta sem nome de equipe, morador ou acesso local.
+create function public.unattended_device(p_secret_hash text, p_action text, p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare d public.device_enrollments; c public.unattended_calls; f public.unattended_plans; k text; d2 jsonb := coalesce(p_data, '{}'::jsonb);
+begin
+  select * into d from public.device_enrollments where secret_hash = p_secret_hash and status = 'active'; if not found then raise exception 'Totem não pareado ou revogado.' using errcode = '42501'; end if;
+  if not app.module_enabled(d.tenant_id, 'unattended') or not app.has_feature(d.tenant_id, 'totem') then return '{"enabled":false}'; end if; select * into f from public.unattended_plans where tenant_id = d.tenant_id;
+  if p_action = 'plan' then return jsonb_build_object('enabled', true, 'phone', f.fallback_phone, 'human_hours', f.human_hours, 'accessible', f.accessible_instructions, 'parcels', f.parcel_instructions); end if;
+  if p_action = 'start' then
+    if (select count(*) from public.unattended_calls where tenant_id = d.tenant_id and created_by is null and state = 'chamando') >= 3 then perform app.ops_fail('Já há chamados em andamento. Aguarde ou use o telefone.'); end if;
+    c := app.unattended_start(d.tenant_id, jsonb_build_object('visitor', d2->>'visitor', 'unit_id', d2->>'unit_id', 'situation', d2->>'situation'), gen_random_uuid()); perform app.audit(d.tenant_id, 'ops.unattended.device', 'unattended', c.id::text, jsonb_build_object('device', d.id));
+  elsif p_action = 'status' then select * into c from public.unattended_calls where tenant_id = d.tenant_id and id = app.ops_id(d2, 'id') and created_by is null; if not found then perform app.ops_fail('Chamado não encontrado.'); end if;
+  else raise exception 'Ação inválida.' using errcode = '22023'; end if;
+  k := c.steps->(c.step - 1)->>'kind';
+  return jsonb_build_object('enabled', true, 'id', c.id, 'state', c.state, 'released', false, 'phone', f.fallback_phone, 'message', case c.state when 'atendido' then 'Uma pessoa atendeu. Aguarde a orientação.' when 'chamando' then case k when 'morador' then 'Chamando a unidade.' when 'plantao' then 'Chamando a equipe de plantão.' else 'Ligue para o telefone de contingência.' end else 'Ninguém respondeu. Ligue para o telefone de contingência. A entrada continua fechada.' end);
+end $$;
+revoke all on function public.unattended_device(text, text, jsonb) from public, anon, authenticated; grant execute on function public.unattended_device(text, text, jsonb) to service_role;
 create function app.unattended_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare c public.unattended_calls; u uuid; s jsonb;
+declare c public.unattended_calls;
 begin
   if p_action = 'plan_save' then
     perform app.require(app.has_perm(p_tenant, 'settings'));
@@ -390,10 +420,7 @@ begin
     on conflict (tenant_id) do update set fallback_phone = excluded.fallback_phone, local_instructions = excluded.local_instructions, parcel_instructions = excluded.parcel_instructions, accessible_instructions = excluded.accessible_instructions, step_seconds = excluded.step_seconds, human_hours = excluded.human_hours, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
     return jsonb_build_object('id', p_tenant, 'state', case when app.unattended_gaps(p_tenant) = '[]'::jsonb then 'pronto' else 'incompleto' end, 'gaps', app.unattended_gaps(p_tenant));
   elsif p_action = 'start' then
-    u := app.ops_unit(p_tenant, d, 'unit_id', false); s := app.unattended_steps(p_tenant, u, app.ops_in(d, 'situation', array['sem_resposta', 'sem_internet', 'sem_celular', 'equipamento', 'entrega', 'outro'], 'sem_resposta'));
-    insert into public.unattended_calls (id, tenant_id, unit_id, visitor, situation, steps, next_at, created_by, created_at) values (p_id, p_tenant, u, app.ops_s(d, 'visitor', 2, 120, 'Nome'), coalesce(nullif(d->>'situation', ''), 'sem_resposta'), s, app.now() + make_interval(secs => coalesce((select step_seconds from public.unattended_plans where tenant_id = p_tenant), 60)), auth.uid(), app.now()) returning * into c;
-    if s->0->>'kind' = 'morador' then perform app.ops_notify_unit(p_tenant, u, 'Chamado da entrada', 'Alguém aguarda sua resposta na entrada. Abra o aplicativo.'); elsif s->0->>'kind' = 'plantao' then perform app.ops_notify(p_tenant, (s->0->>'user_id')::uuid, 'Chamado na entrada', 'Alguém aguarda atendimento na entrada do condomínio.'); end if;
-    return app.unattended_json(c);
+    return app.unattended_json(app.unattended_start(p_tenant, d, p_id));
   end if;
   select * into c from public.unattended_calls where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update; if not found then perform app.ops_fail('Chamado não encontrado.'); end if;
   if p_action = 'advance' then if c.state <> 'chamando' then perform app.ops_fail('Chamado já encerrado.'); end if; return app.unattended_json(app.unattended_next(c, 'Nenhuma etapa respondeu.'));
@@ -410,4 +437,4 @@ begin for c in select * from public.unattended_calls where state = 'chamando' an
 insert into app.ops_ticks values ('tick_unattended', 15);
 
 select app.ops_seal('parcel_labels', 'parcel_counts', 'parcel_count_items', 'lockers', 'locker_doors', 'locker_ops', 'custody_items', 'custody_loans', 'patrol_routes', 'patrol_points', 'patrol_rounds', 'patrol_checks', 'local_procedures', 'unattended_plans', 'unattended_calls');
-revoke all on function app.locker_signal(uuid, uuid, text), app.pend_custody(uuid), app.procedures_json(uuid), app.patrol_day(public.patrol_routes), app.unattended_gaps(uuid), app.unattended_steps(uuid, uuid, text), app.unattended_json(public.unattended_calls), app.unattended_next(public.unattended_calls, text) from public, anon, authenticated;
+revoke all on function app.locker_signal(uuid, uuid, text), app.pend_custody(uuid), app.procedures_json(uuid), app.patrol_day(public.patrol_routes), app.unattended_gaps(uuid), app.unattended_steps(uuid, uuid, text), app.unattended_json(public.unattended_calls), app.unattended_next(public.unattended_calls, text), app.unattended_start(uuid, jsonb, uuid) from public, anon, authenticated;

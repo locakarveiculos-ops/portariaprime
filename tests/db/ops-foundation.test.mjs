@@ -97,7 +97,7 @@ item('PP-04', 'troca de ocupante: encerra só o vínculo afetado e o novo não v
     values ($1,$2,'RETIRADA','Correios','antiga-0001', now()-interval '3 days', now()-interval '2 days','Inquilino','qr')`, [A, uA]);
   assert.equal((await db.rpc(inq, 'resident_history', { p_tenant: A })).length, 1);
   await denied(w.act(porA, 'occupancy', 'end', { unit_id: uA, user_id: inq, reason: 'Fim' }));
-  const r = await w.act(sindA, 'occupancy', 'end', { unit_id: uA, user_id: inq, reason: 'Fim do contrato' });
+  const r = await w.recent(sindA, 'occupancy', 'end', { unit_id: uA, user_id: inq, reason: 'Fim do contrato' });
   assert.equal(r.passes_revoked, 1); assert.equal(r.delegations_revoked, 1);
   assert.equal((await w.one('select status s from visitor_passes where id=$1', [pass.id])).s, 'revoked'); assert.equal((await w.one('select status s from visitor_passes where id=$1', [own.id])).s, 'active', 'convite do proprietário continua');
   assert.equal((await w.one('select active a from resident_contacts where user_id=$1', [inq])).a, false); await denied(db.rpc(inq, 'resident_home', { p_tenant: A }));

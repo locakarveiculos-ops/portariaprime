@@ -26,6 +26,7 @@ type State struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	read string // credencial lida ou gravada por último por este processo
 	S    State
 }
 
@@ -47,6 +48,7 @@ func OpenStore(dir string) (*Store, error) {
 	if st.S.Nonces == nil {
 		st.S.Nonces = map[string]time.Time{}
 	}
+	st.read = st.S.Secret
 	return st, nil
 }
 
@@ -54,7 +56,16 @@ func OpenStore(dir string) (*Store, error) {
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeAtomic(s.path, s.S)
+	var disk State
+	// O comando rotate roda em outro processo: se a credencial em disco já é outra e esta não foi trocada aqui, vale a do disco.
+	if b, e := os.ReadFile(s.path); e == nil && json.Unmarshal(b, &disk) == nil && disk.Secret != "" && disk.Secret != s.read && s.S.Secret == s.read {
+		s.S.Secret, s.S.NextSecret = disk.Secret, disk.NextSecret
+	}
+	if e := writeAtomic(s.path, s.S); e != nil {
+		return e
+	}
+	s.read = s.S.Secret
+	return nil
 }
 
 func writeAtomic(path string, v any) error {

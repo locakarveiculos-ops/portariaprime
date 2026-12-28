@@ -107,7 +107,7 @@ begin
     insert into public.badges (id, tenant_id, company_id, code, holder, kind, visit_id, issued_at, issued_by, valid_until) values (p_id, p_tenant, c.id, app.ops_code('B'), app.ops_s(d, 'holder', 2, 120, 'Nome'), app.ops_in(d, 'kind', array['visitante', 'temporario', 'funcionario'], 'visitante'), app.ops_id(d, 'visit_id'), app.now(), auth.uid(), dt) returning * into b;
     return jsonb_build_object('id', b.id, 'code', b.code, 'state', 'ativo', 'valid_until', b.valid_until);
   elsif p_action = 'company_end' then
-    perform app.require(app.has_perm(p_tenant, 'settings'));
+    perform app.require(app.has_perm(p_tenant, 'settings')); perform app.mdm_require_recent_auth();
     update public.companies set state = 'encerrada', ended_at = app.now(), end_reason = app.ops_s(d, 'reason', 4, 300, 'Motivo') where id = c.id; n := app.end_origin(p_tenant, 'company', c.id);
     update public.badges set state = 'revogado', closed_at = app.now() where company_id = c.id and state = 'ativo'; get diagnostics m = row_count;
     update public.company_people set active = false, ended_at = app.now() where company_id = c.id and active; update public.company_rooms set active = false where company_id = c.id;
@@ -150,7 +150,7 @@ begin
       from (select * from public.stays x where x.tenant_id = p_tenant and (st or app.acts_for(p_tenant, x.unit_id, 'reservas')) and (st or app.resident_sees(p_tenant, x.unit_id, x.created_at)) order by starts_at desc limit 80) s));
 end $$;
 create function app.lodging_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare z text := (select timezone from public.tenants where id = p_tenant); g public.lodging_rules; s public.stays; u uuid; a date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkin') end; b date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkout') end; names text[]; n int; qr jsonb := '[]'::jsonb;
+declare z text := (select timezone from public.tenants where id = p_tenant); g public.lodging_rules; s public.stays; u uuid; a date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkin') end; b date := case when p_action <> 'rules_save' then app.ops_day(d, 'checkout') end; names text[]; n int; k text; qr jsonb := '[]'::jsonb;
 begin
   if p_action = 'rules_save' then
     perform app.require(app.has_perm(p_tenant, 'settings'));
@@ -172,6 +172,7 @@ begin
   select * into s from public.stays where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update;
   if not found or not (app.has_perm(p_tenant, 'approve') or app.is_unit_member(p_tenant, s.unit_id)) then raise exception 'Estadia não encontrada.' using errcode = 'P0002'; end if;
   if s.state not in ('pendente', 'aprovada') or s.ends_at <= app.now() then perform app.ops_fail('Estadia já encerrada.'); end if;
+  if p_action in ('approve', 'change', 'issue') and not coalesce(g.allowed, false) then perform app.ops_fail('Este condomínio não habilitou hospedagem por temporada.'); end if;
   if p_action in ('approve', 'refuse') then
     perform app.require(app.has_perm(p_tenant, 'approve')); if s.state <> 'pendente' then perform app.ops_fail('Estadia já respondida.'); end if;
     update public.stays set state = case p_action when 'approve' then 'aprovada' else 'recusada' end, note = app.ops_s(d, 'note', case p_action when 'refuse' then 4 else 0 end, 300, 'Motivo'), decided_by = auth.uid() where id = s.id returning * into s;
@@ -181,7 +182,8 @@ begin
   elsif p_action = 'change' then
     a := coalesce(a, s.checkin_day); b := coalesce(b, s.checkout_day); if b <= a or b - a > g.max_nights then perform app.ops_fail(format('Estadia de 1 a %s noites.', g.max_nights)); end if;
     perform 1 from public.units where id = s.unit_id for update; if exists (select 1 from public.stays x where x.unit_id = s.unit_id and x.id <> s.id and x.state in ('pendente', 'aprovada') and x.starts_at < (b + g.checkout) at time zone z and x.ends_at > (a + g.checkin) at time zone z) then perform app.ops_fail('A unidade já tem estadia neste período.'); end if;
-    update public.stays set checkin_day = a, checkout_day = b, starts_at = (a + g.checkin) at time zone z, ends_at = (b + g.checkout) at time zone z where id = s.id returning * into s;
+    k := case when g.needs_approval and not app.has_perm(p_tenant, 'approve') and (a, b) is distinct from (s.checkin_day, s.checkout_day) then 'pendente' else s.state end;
+    update public.stays set checkin_day = a, checkout_day = b, starts_at = (a + g.checkin) at time zone z, ends_at = (b + g.checkout) at time zone z, state = k where id = s.id returning * into s; if k = 'pendente' then perform app.end_origin(p_tenant, 'stay', s.id); end if;
     if s.state = 'aprovada' then qr := app.stay_issue(p_tenant, s); end if; return jsonb_build_object('id', s.id, 'state', s.state, 'secret', qr);
   elsif p_action = 'issue' then if s.state <> 'aprovada' then perform app.ops_fail('A estadia aguarda aprovação.'); end if; return jsonb_build_object('id', s.id, 'state', s.state, 'secret', app.stay_issue(p_tenant, s));
   elsif p_action = 'guest_remove' then
