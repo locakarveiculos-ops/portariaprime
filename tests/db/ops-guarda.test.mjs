@@ -55,11 +55,12 @@ item('PP-16', 'chave emprestada fica indisponível; plantão mostra quem recebeu
 item('PP-17', 'ronda atrasada escala do supervisor ao substituto; QR de outra rota recusado; emergência não chama serviço externo; procedimento versionado', async () => {
   const w = await world(); const { db, porA, porA2, sindA, view, act, tick } = w;
   await act(sindA, 'alerts', 'duty_add', { user_id: porA, position: 1 }); await act(sindA, 'alerts', 'duty_add', { user_id: porA2, position: 2 });
-  db.setNow('2026-12-29T04:30:00Z');      // 01h30 de terça: a janela 22h–6h começou na segunda
+  const tue = new Date(Date.now() + 7 * 864e5); tue.setUTCDate(tue.getUTCDate() + ((2 - tue.getUTCDay() + 7) % 7)); const tueAt = (h) => `${tue.toISOString().slice(0, 10)}T${h}:00Z`;
+  db.setNow(tueAt('04:30'));      // 01h30 de uma terça futura: a janela 22h–6h começou na segunda
   const mk = (name) => act(sindA, 'patrol', 'route_save', { name, weekdays: [1], time_from: '22:00', time_until: '06:00', tolerance: 30, supervisor: porA2, points: [{ name: 'Garagem' }, { name: 'Cobertura', instruction: 'Conferir porta corta-fogo' }] });
   const r = await mk('Ronda noturna'), other = await mk('Ronda externa'); assert.equal(r.secret.length, 2); await denied(act(porA, 'patrol', 'route_save', { name: 'X' }));
   assert.equal((await tick()).tick_patrol, 2); assert.equal((await tick()).tick_patrol, 0); const a = await w.one("select * from ops_alerts where title like '%noturna%'"); assert.equal(a.assignee, porA2);
-  db.setNow('2026-12-29T04:45:00Z'); assert((await tick()).escalated >= 1); assert((await w.one('select escalated_at from ops_alerts where id=$1', [a.id])).escalated_at, 'sem aceite: escala'); assert((await db.sql("select 1 from notifications where user_id=$1 and title='Alerta sem aceite'", [porA])).length >= 1);
+  db.setNow(tueAt('04:45')); assert((await tick()).escalated >= 1); assert((await w.one('select escalated_at from ops_alerts where id=$1', [a.id])).escalated_at, 'sem aceite: escala'); assert((await db.sql("select 1 from notifications where user_id=$1 and title='Alerta sem aceite'", [porA])).length >= 1);
   const x = await act(porA, 'patrol', 'start', { id: r.id }); assert((await w.one('select resolved_at from ops_alerts where id=$1', [a.id])).resolved_at); await denied(act(porA2, 'patrol', 'start', { id: r.id }), /já foi iniciada/);
   await denied(act(porA, 'patrol', 'check', { id: x.id, qr: other.secret[0].qr }), /não pertence/); await act(porA, 'patrol', 'check', { id: x.id, qr: r.secret[0].qr }); await denied(act(porA, 'patrol', 'check', { id: x.id, qr: r.secret[0].qr }), /conflito/);
   await denied(act(porA, 'patrol', 'finish', { id: x.id }), /não verificados/); const cob = (await view(porA, 'patrol')).routes.find((q) => q.id === r.id).points[1].id; await denied(act(porA, 'patrol', 'check', { id: x.id, point_id: cob }), /descreva/);

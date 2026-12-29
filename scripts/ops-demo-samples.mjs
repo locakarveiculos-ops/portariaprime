@@ -6,6 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { gateway, parcels, uuid, world } from '../tests/db/ops-fixture.mjs';
 import { seedOps } from '../tests/lab/ops-seed.mjs';
+import { seed75 } from '../tests/lab/e75/index.mjs';
 
 const w = await world(), { db, A } = w;
 const people = { sind: ['sindA', 'Carla Mendes', '00000000-0000-4000-8000-000000000010'], por: ['porA', 'José Santos', '00000000-0000-4000-8000-000000000011'], por2: ['porA2', 'Rita Nunes', null], mor: ['morA', 'João Silva', '00000000-0000-4000-8000-000000000020'], mor2: ['morA2', 'Luciana Prado', null] };
@@ -14,7 +15,9 @@ await db.sql("update tenants set name = 'Residencial Demonstração' where id = 
 const id = (k) => w[people[k][0]], act = (who, area, action, data) => w.act(id(who), area, action, data), recent = (who, area, action, data) => w.recent(id(who), area, action, data);
 const g = await gateway(w), cams = [];
 const camera = async (name) => { const d = uuid(); cams.push(g.cam(d, { name })); await g.hb(cams); await g.field(d); await g.sync({ telemetry: [{ id: d, archive: [[20, 9], [8.5, 0.2]].map(([a, b]) => ({ from: new Date(Date.now() - a * 3600e3).toISOString(), until: new Date(Date.now() - b * 3600e3).toISOString() })), rtsp_ok: true, decoded_at: new Date().toISOString(), bitrate_kbps: 1400, latency_ms: 180, power: 'rede', battery_pct: 96, storage_pct: 41, sampled_at: new Date().toISOString() }] }); return d; };
-const { failed } = await seedOps({ act, recent, u: { a101: w.uA, a102: w.uA3, b101: w.uA2 }, p: Object.fromEntries(Object.keys(people).map((k) => [k, id(k)])), emails: { mor2: 'ma2@pm.invalid' }, parcels: await parcels(w), camera });
+const ctx = { act, recent, u: { a101: w.uA, a102: w.uA3, b101: w.uA2 }, p: Object.fromEntries(Object.keys(people).map((k) => [k, id(k)])), emails: { mor2: 'ma2@pm.invalid' }, parcels: await parcels(w), camera, db };
+const { failed, out: done } = await seedOps(ctx); ctx.done = done;
+await seed75(ctx, async (name, fn) => { try { ctx.done[name] = await fn(); } catch (e) { failed.push(`${name}: ${e.message}`); } });
 if (failed.length) { console.error(failed.join('\n')); if (process.argv[2] !== '--parcial') process.exit(1); }
 await w.tick();
 

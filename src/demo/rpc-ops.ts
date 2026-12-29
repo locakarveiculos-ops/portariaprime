@@ -1,5 +1,7 @@
 import { store, uid } from './store';
 import { fail, tenant, type Handler } from './rpc';
+import { E75_DO, E75_RPC } from './e75';
+import type { Role } from './e75/types';
 
 /**
  * Áreas da entrega 51 na /demonstracao. As amostras saem do banco real em memória (scripts/ops-demo-samples.mjs) com dados
@@ -11,6 +13,26 @@ export const OPS_CATALOG = [
   ['unattended', 'Entrada sem porteiro', 'P1', false, true], ['booking', 'Agenda e reservas', 'P2', false, true], ['business', 'Empresas e crachás', 'P2', false, true], ['lodging', 'Temporada e hospedagem', 'P2', false, true],
   ['documents', 'Documentos', 'P2', false, true], ['maintenance', 'Manutenção e ativos', 'P2', false, true], ['condo_finance', 'Financeiro do condomínio', 'P2', false, true], ['assembly', 'Assembleias e enquetes', 'P3', false, true],
   ['community', 'Convivência', 'P3', false, true], ['continuity', 'Continuidade e saúde', 'P1', false, true], ['privacy_desk', 'Pedidos de privacidade', 'P1', false, true], ['integrations', 'Integrações', 'P2', false, true], ['biometrics', 'Biometria opcional', 'P3', true, true],
+  ['batch_receipt', 'Recibo de lote com ressalvas', 'P1', false, true],
+  ['pickup_eta', 'Estou chegando para retirar', 'P1', false, true],
+  ['label_check', 'Etiqueta conferida antes do envio', 'P1', false, true],
+  ['pre_alert', 'Pré-aviso de encomenda', 'P1', false, true],
+  ['shift_digest', 'Resumo do turno', 'P1', false, true],
+  ['my_day', 'Meu dia no condomínio', 'P1', false, true],
+  ['capacity_forecast', 'Previsão de lotação da guarita', 'P2', false, true],
+  ['arrival_guide', 'Guia de chegada', 'P2', false, true],
+  ['meeting_desk', 'Recepção de reuniões', 'P2', false, true],
+  ['event_planner', 'Evento, vagas e mudança', 'P2', false, true],
+  ['calendar_review', 'Calendário de temporada', 'P2', false, true],
+  ['dock_queue', 'Fila de docas', 'P2', false, true],
+  ['assisted_help', 'Ajuda com retorno humano', 'P1', false, true],
+  ['task_credential', 'Credencial de tarefa', 'P2', false, true],
+  ['rule_simulator', 'Simulador de regras', 'P3', false, true],
+  ['rules_assistant', 'Consulta ao regimento', 'P3', false, true],
+  ['site_survey', 'Diagnóstico de instalação', 'P3', false, true],
+  ['continuity_board', 'Painel de continuidade', 'P3', false, true],
+  ['consumption_watch', 'Desvio de consumo', 'P3', false, true],
+  ['rollout_results', 'Implantação e resultado', 'P3', false, true],
 ] as const;
 
 type Sample = { at: string; views: Record<string, Record<string, any>>; sites: Record<string, any>; diagnostics: any; access: any };
@@ -39,6 +61,8 @@ export const OPS_HANDLERS: Record<string, Handler> = {
   ops_do: async (a) => {
     tenant(a); const s = await load(); if (!s.views[a.p_area]?.[role()] && a.p_area !== 'setup') fail('Sem permissão para esta área.');
     const id = a.p_data?.id || a.p_request, state = NEXT[a.p_action];
+    const own = E75_DO[a.p_area]?.(a.p_action, a.p_data || {}, { id: a.p_request, role: role() as Role, view: s.views[a.p_area]?.[role()], views: s.views[a.p_area] || {} });
+    if (own !== undefined) return structuredClone(own);
     if (state) for (const v of Object.values(s.views[a.p_area] || {})) touch(v, id, { state });
     if (a.p_action === 'preview' || a.p_action === 'commit') { const lines = (a.p_data.rows || []).map((r: any, i: number) => ({ line: r.line ?? i + 1, name: r.full_name, unit: '', result: 'nova' })); return { id: a.p_action === 'commit' ? a.p_request : null, changed: lines.length, counts: { nova: lines.length }, lines }; }
     return { id, state: state || 'registrado', results: (a.p_data?.notes || []).map((n: any) => ({ id: n.id, state: 'conferir' })) };
@@ -48,4 +72,5 @@ export const OPS_HANDLERS: Record<string, Handler> = {
   tenant_access_view: async (a) => { tenant(a); if (role() !== 'admin') fail('Sem permissão.'); return structuredClone((await load()).access); },
   tenant_access_do: (a) => { tenant(a); return { id: a.p_request, state: 'registrado' }; },
   ptz_control: () => fail('Sem movimento real na demonstração.'),
+  ...(E75_RPC as Record<string, Handler>),
 };

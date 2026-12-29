@@ -2,7 +2,9 @@
 // helpers para agir como um usuário comum (papel authenticated + JWT sub),
 // exatamente como o PostgREST faz. Sem service role nos testes de isolamento.
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, openAsBlob, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,21 +13,36 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** skip: deixa de fora as migrations que casam com a expressão (simula ambiente que recebeu outras, mais novas, antes delas). */
 /** before: aplica só as migrations anteriores a esse nome (simula dados criados antes dela; use applyMigration depois). */
 export async function createDb({ seed = false, before = null, skip = null, legacyPlans = true } = {}) {
-  const db = new PGlite();
-  await db.exec(readFileSync(join(root, 'tests/db/supabase-shim.sql'), 'utf8').replace(/\r\n/g, '\n'));
   const dir = join(root, 'supabase/migrations');
-  for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql') && (!before || f < before) && !skip?.test(f)).sort()) {
-    try {
-      await db.exec(readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n'));
-    } catch (e) {
-      throw new Error(`Migration ${f} falhou: ${e.message}`);
-    }
-  }
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql') && (!before || f < before) && !skip?.test(f)).sort();
+  const db = await migrated([['supabase-shim', join(root, 'tests/db/supabase-shim.sql')], ...files.map((f) => [f, join(dir, f)])]);
   await db.exec(`insert into app.config values ('test_clock', 'on')`);
   // Cenários antigos provisionam nos planos legados (fora da venda desde 20261216000100); legacyPlans:false testa a regra real.
   if (legacyPlans) await db.exec(`insert into app.config values ('test_legacy_plans', 'on') on conflict do nothing`);
   if (seed) await db.exec(readFileSync(join(root, 'supabase/seed/demo.sql'), 'utf8'));
   return wrap(db);
+}
+
+/**
+ * Banco com as migrations aplicadas. A primeira vez aplica tudo de verdade e guarda uma cópia na pasta temporária; as próximas
+ * abrem a cópia. A chave é o conteúdo exato dos arquivos: mudou uma vírgula, aplica de novo. PP_DB_CACHE=0 desliga.
+ */
+async function migrated(list) {
+  const sql = list.map(([name, path]) => [name, readFileSync(path, 'utf8').replace(/\r\n/g, '\n')]);
+  const hash = createHash('sha256').update(JSON.stringify(sql)).digest('hex').slice(0, 32), dir = join(tmpdir(), 'pp-db-cache'), file = join(dir, `${hash}.tar`);
+  const cache = process.env.PP_DB_CACHE !== '0';
+  if (cache && existsSync(file)) return PGlite.create({ loadDataDir: await openAsBlob(file) });
+  const db = new PGlite();
+  for (const [name, text] of sql) {
+    try { await db.exec(text); } catch (e) { throw new Error(`Migration ${name} falhou: ${e.message}`); }
+  }
+  if (cache) {
+    mkdirSync(dir, { recursive: true });
+    const part = `${file}.${process.pid}.${Date.now()}`;
+    writeFileSync(part, Buffer.from(await (await db.dumpDataDir('none')).arrayBuffer()));
+    try { renameSync(part, file); } catch { rmSync(part, { force: true }); /* outro processo gravou primeiro */ }
+  }
+  return db;
 }
 
 function wrap(db) {

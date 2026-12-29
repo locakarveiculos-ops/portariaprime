@@ -48,6 +48,27 @@ export const AREA_LINKS: AreaLink[] = [
   { key: 'setores', module: 'sites', who: 'ap', title: 'Setores e guaritas', group: 'apoio' },
   { key: 'integracoes', module: 'integrations', who: 'a', perm: 'settings', title: 'Integrações', group: 'apoio' },
   { key: 'saude', module: 'continuity', who: 'ap', title: 'Saúde da operação', group: 'apoio' },
+  // Entrega 75
+  { key: 'recibo-lote', module: 'batch_receipt', who: 'ap', title: 'Recibo de lote', group: 'atendimento' },
+  { key: 'estou-chegando', module: 'pickup_eta', who: 'apm', title: 'Estou chegando', group: 'atendimento' },
+  { key: 'etiqueta-conferida', module: 'label_check', who: 'ap', title: 'Etiqueta conferida', group: 'atendimento' },
+  { key: 'pre-aviso', module: 'pre_alert', who: 'apm', title: 'Pré-aviso de encomenda', group: 'atendimento' },
+  { key: 'reunioes', module: 'meeting_desk', who: 'apm', title: 'Recepção de reuniões', group: 'atendimento' },
+  { key: 'fila-docas', module: 'dock_queue', who: 'ap', title: 'Fila de docas', group: 'atendimento' },
+  { key: 'ajuda-humana', module: 'assisted_help', who: 'apm', title: 'Ajuda com retorno', group: 'atendimento' },
+  { key: 'resumo-turno', module: 'shift_digest', who: 'ap', title: 'Resumo do turno', group: 'plantao' },
+  { key: 'credencial-tarefa', module: 'task_credential', who: 'ap', title: 'Credencial de tarefa', group: 'seguranca' },
+  { key: 'meu-dia', module: 'my_day', who: 'm', title: 'Meu dia', group: 'comunidade' },
+  { key: 'guia-chegada', module: 'arrival_guide', who: 'apm', title: 'Guia de chegada', group: 'comunidade' },
+  { key: 'eventos', module: 'event_planner', who: 'apm', title: 'Evento, vagas e mudança', group: 'comunidade' },
+  { key: 'calendario-temporada', module: 'calendar_review', who: 'apm', title: 'Calendário de temporada', group: 'comunidade' },
+  { key: 'regimento', module: 'rules_assistant', who: 'apm', title: 'Consulta ao regimento', group: 'comunidade' },
+  { key: 'previsao-lotacao', module: 'capacity_forecast', who: 'a', title: 'Previsão de lotação', group: 'gestao' },
+  { key: 'simulador-regras', module: 'rule_simulator', who: 'a', title: 'Simulador de regras', group: 'gestao' },
+  { key: 'desvio-consumo', module: 'consumption_watch', who: 'ap', title: 'Desvio de consumo', group: 'gestao' },
+  { key: 'resultado', module: 'rollout_results', who: 'a', title: 'Implantação e resultado', group: 'gestao' },
+  { key: 'laudo-instalacao', module: 'site_survey', who: 'a', title: 'Diagnóstico de instalação', group: 'apoio' },
+  { key: 'painel-continuidade', module: 'continuity_board', who: 'a', title: 'Painel de continuidade', group: 'apoio' },
 ];
 type Who = Pick<TenantState, 'hasModule' | 'link'> & Partial<Pick<TenantState, 'can'>>;
 export const areaLinksFor = (t: Who) => AREA_LINKS.filter((l) => l.who.includes(t.link.role[0]) && t.hasModule(l.module) && (!l.perm || !!t.can?.(l.perm)));

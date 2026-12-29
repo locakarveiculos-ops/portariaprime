@@ -8,8 +8,9 @@ export const uuid = () => crypto.randomUUID();
 export const BASE = ['visitors', 'concierge', 'incident', 'garage', 'cctv', 'access_control', 'intercom', 'remote_operations', 'analytics_ai'];
 export const NEW = ['sites', 'setup_guide', 'occupancy', 'portaria_plus', 'notice_recovery', 'parcel_inventory', 'custody', 'patrol', 'unattended', 'booking', 'business',
   'lodging', 'documents', 'maintenance', 'condo_finance', 'assembly', 'community', 'continuity', 'privacy_desk', 'integrations', 'biometrics'];
+export const E75 = ['batch_receipt', 'pickup_eta', 'label_check', 'pre_alert', 'shift_digest', 'my_day', 'capacity_forecast', 'arrival_guide', 'meeting_desk', 'event_planner', 'calendar_review', 'dock_queue', 'assisted_help', 'task_credential', 'rule_simulator', 'rules_assistant', 'site_survey', 'continuity_board', 'consumption_watch', 'rollout_results'];
 
-export async function world({ modules = [...BASE, ...NEW] } = {}) {
+export async function world({ modules = [...BASE, ...NEW, ...E75] } = {}) {
   const x = await setup();
   const { db, A, B, uA } = x;
   // PGlite tem uma única conexão: chamadas "ao mesmo tempo" são enfileiradas aqui. A disputa real entre conexões

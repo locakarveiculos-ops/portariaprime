@@ -7,7 +7,8 @@ const URL_ = process.env.SUPABASE_URL, ANON = process.env.SUPABASE_ANON_KEY, SER
 assertLocalSupabase(URL_); if (process.env.PP_E2E_ALLOW !== '1') throw new Error('Defina PP_E2E_ALLOW=1 para a stack descartável.');
 const opts = { auth: { persistSession: false, autoRefreshToken: false } };
 export const svc = createClient(URL_, SERVICE, opts), PASS = 'Senha-Ficticia-51!', uuid = () => crypto.randomUUID();
-export const MODULES = ['visitors', 'concierge', 'incident', 'garage', 'cctv', 'access_control', 'intercom', 'remote_operations', 'analytics_ai', 'sites', 'setup_guide', 'occupancy', 'portaria_plus', 'notice_recovery', 'parcel_inventory', 'custody', 'patrol', 'unattended', 'booking', 'business', 'lodging', 'documents', 'maintenance', 'condo_finance', 'assembly', 'community', 'continuity', 'privacy_desk', 'integrations', 'biometrics'];
+export const MODULES = ['visitors', 'concierge', 'incident', 'garage', 'cctv', 'access_control', 'intercom', 'remote_operations', 'analytics_ai', 'sites', 'setup_guide', 'occupancy', 'portaria_plus', 'notice_recovery', 'parcel_inventory', 'custody', 'patrol', 'unattended', 'booking', 'business', 'lodging', 'documents', 'maintenance', 'condo_finance', 'assembly', 'community', 'continuity', 'privacy_desk', 'integrations', 'biometrics',
+  'batch_receipt', 'pickup_eta', 'label_check', 'pre_alert', 'shift_digest', 'my_day', 'capacity_forecast', 'arrival_guide', 'meeting_desk', 'event_planner', 'calendar_review', 'dock_queue', 'assisted_help', 'task_credential', 'rule_simulator', 'rules_assistant', 'site_survey', 'continuity_board', 'consumption_watch', 'rollout_results'];
 const fail = (error, what) => { if (error) throw Object.assign(new Error(`${what}: ${error.message}`), { code: error.code }); };
 
 export async function account(name, tag) {

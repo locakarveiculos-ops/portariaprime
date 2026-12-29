@@ -12,9 +12,15 @@ import { GESTAO } from './gestao';
 import { EQUIPAMENTOS } from './equipamentos';
 import { CONTINUIDADE } from './continuidade';
 import { IMPLANTACAO } from './implantacao';
+import { ENCOMENDAS } from './e75/encomendas';
+import { ROTINA } from './e75/rotina';
+import { CHEGADAS } from './e75/chegadas';
+import { DECISAO } from './e75/decisao';
+import { PLATAFORMA } from './e75/plataforma';
 import { areaGroup, NAV_GROUPS } from './menu';
 
-export const AREAS: AreaSpec[] = [...OPERACAO, ...USOS, ...EQUIPAMENTOS, ...GESTAO, ...CONTINUIDADE, ...IMPLANTACAO];
+export const AREAS: AreaSpec[] = [...OPERACAO, ...USOS, ...EQUIPAMENTOS, ...GESTAO, ...CONTINUIDADE, ...IMPLANTACAO,
+  ...ENCOMENDAS, ...ROTINA, ...CHEGADAS, ...DECISAO, ...PLATAFORMA];
 const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const ICON: Record<string, React.ElementType> = { atendimento: ConciergeBell, plantao: ClipboardCheck, seguranca: ShieldCheck, comunidade: CalendarClock, gestao: FileText, apoio: Settings2 };
