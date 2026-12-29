@@ -183,7 +183,7 @@ try {
   await p.evaluate(() => document.activeElement?.blur());
   await shot(p, 'recebimento-desktop', '/c/:slug/portaria', 'Recebimento em etapas: etapa 2 preenchida, antes de salvar (sem etiqueta real)');
   await p.goto(`${APP}/c/${A.slug}/portaria`);
-  await p.getByRole('button', { name: 'Entregar', exact: true }).first().click();
+  await p.getByRole('button', { name: /^Entregar encomenda de/ }).first().click();
   await p.getByLabel('Quem está retirando').fill('Marina Costa');
   await p.getByRole('button', { name: 'Avançar', exact: true }).click();
   await p.getByLabel('Justificativa').fill('Demonstração: documento conferido na portaria');

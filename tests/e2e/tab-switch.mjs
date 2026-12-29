@@ -13,7 +13,7 @@ if (PP_E2E_ALLOW !== '1' || !APP) throw new Error('Defina PP_E2E_ALLOW=1 e APP.'
 assertLocalSupabase(SUPABASE_URL);
 const lab = JSON.parse(readFileSync('tests/evidence/kiosk-lab.json', 'utf8'));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {});
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 const contextCalls = [];
 page.on('request', (r) => { if (r.url().includes('/rpc/my_context')) contextCalls.push(r.url()); });

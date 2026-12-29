@@ -5,12 +5,12 @@ import { Download, FileSpreadsheet, FileText, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { useUnitLabels } from '../../hooks/useUnitLabels';
-import { onLink, query } from '../../lib/router';
+import { onLink, query, useQuery } from '../../lib/router';
 import { dateTime, download, STATUS_LABEL, toCsv, unitName } from '../../lib/format';
 import { RELATIONS, relationLabel } from '../../lib/resident-signup';
 import { parseReportQuery } from '../../lib/report-query';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Select, Spinner, toast } from '../../components/ui';
-import { PageTitle } from './atlantico/context';
+import { PageHead } from '../../components/desk';
 
 /**
  * Relatórios da administração: encomendas e moradores/unidades.
@@ -33,22 +33,23 @@ const clean = <T extends Record<string, string | undefined>>(f: T) => Object.fro
 export function RelatoriosPage() {
   const t = useTenant();
   const [kind, setKind] = useState<'encomendas' | 'moradores' | 'envios'>(() => { const q = query('tipo'); return q === 'moradores' || q === 'envios' ? q : 'encomendas'; });
+  // O atalho do painel e o "Limpar filtro" mudam só a URL: a lista acompanha sem sair da página.
+  const status = useQuery('status'), old = useQuery('antigas');
   const [opt, setOpt] = useState<Opt | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { rpc<Opt>('report_filter_options', { p_tenant: t.tenant.id }).then(setOpt).catch((e) => setError(e.message)); }, [t.tenant.id]);
   if (error) return <Alert tone="danger">{error}</Alert>;
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <PageTitle>Relatórios</PageTitle>
-        <div role="tablist" aria-label="Tipo de relatório" className="inline-flex rounded-xl border border-line p-1">
+      <PageHead title="Relatórios" sub="Consulte, filtre e exporte encomendas, moradores e mensagens." />
+      <div className="dk-page">
+        <div role="tablist" aria-label="Tipo de relatório" className="dk-seg dk-sections">
           {([['encomendas', 'Encomendas'], ['moradores', 'Moradores e unidades'], ['envios', 'Mensagens enviadas']] as const).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
-              className={`min-h-10 px-4 rounded-lg text-sm font-medium ${kind === k ? 'bg-primary text-primary-fg' : 'text-muted hover:text-text'}`}>{l}</button>
+            <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{l}</button>
           ))}
         </div>
       </div>
-      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
+      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport key={`${status}|${old}`} opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
     </div>
   );
 }
@@ -227,18 +228,18 @@ function PackagesReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhuma encomenda com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="w-full text-sm min-w-[760px]">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Unidade', 'Transportadora', 'Rastreio / protocolo', 'Recebida', 'Situação', 'Retirada por', 'Equipe'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((p) => (
                   <tr key={p.id} className="align-top">
-                    <td className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{unitName(p.unit_block, p.unit_label, labels)}</td>
-                    <td className="pr-3">{p.carrier}</td>
-                    <td className="pr-3 text-xs"><span className="font-mono">{p.tracking_code || '—'}</span>{manager && <span className="flex gap-3"><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(false); setEditing(p); }}>Foto e rastreio</button><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(true); setEditing(p); }}>Editar</button></span>}{p.protocol && <span className="block text-muted">{p.protocol}</span>}</td>
-                    <td className="pr-3 whitespace-nowrap">{dateTime(p.received_at, tz)}</td>
-                    <td className="pr-3">{STATUS_LABEL[p.status] || p.status}{manager && !p.rejected_at && <LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} />}</td>
-                    <td className="pr-3">{p.picked_up_by_name ? <>{p.picked_up_by_name}<span className="block text-xs text-muted">{dateTime(p.picked_up_at, tz)}</span></> : '—'}</td>
-                    <td className="text-xs text-muted">{p.received_by_name}{p.delivered_by_name && p.delivered_by_name !== p.received_by_name ? ` → ${p.delivered_by_name}` : ''}</td>
+                    <td data-label="Unidade" className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{unitName(p.unit_block, p.unit_label, labels)}</td>
+                    <td data-label="Transportadora" className="pr-3">{p.carrier}</td>
+                    <td data-label="Rastreio / protocolo" className="pr-3 text-xs"><span className="font-mono">{p.tracking_code || '—'}</span>{manager && <span className="flex gap-3"><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(false); setEditing(p); }}>Foto e rastreio</button><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(true); setEditing(p); }}>Editar</button></span>}{p.protocol && <span className="block text-muted">{p.protocol}</span>}</td>
+                    <td data-label="Recebida" className="pr-3 whitespace-nowrap">{dateTime(p.received_at, tz)}</td>
+                    <td data-label="Situação" className="pr-3">{STATUS_LABEL[p.status] || p.status}{manager && !p.rejected_at && <LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} />}</td>
+                    <td data-label="Retirada por" className="pr-3">{p.picked_up_by_name ? <>{p.picked_up_by_name}<span className="block text-xs text-muted">{dateTime(p.picked_up_at, tz)}</span></> : '—'}</td>
+                    <td data-label="Equipe" className="text-xs text-muted">{p.received_by_name}{p.delivered_by_name && p.delivered_by_name !== p.received_by_name ? ` → ${p.delivered_by_name}` : ''}</td>
                   </tr>
                 ))}
               </tbody>
@@ -353,17 +354,17 @@ function SendsReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhum envio com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="w-full text-sm min-w-[820px]">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Data', 'Unidade', 'Morador / destino', 'Canal', 'Mensagem', 'Situação'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r) => { const s = shape(r); const [label, tone] = sendState(r); return (
                   <tr key={r.id} className="align-top">
-                    <td className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{s.sent || s.created}{s.sent && s.sent !== s.created && <span className="block text-xs text-muted">gerado {s.created}</span>}</td>
-                    <td className="pr-3 whitespace-nowrap">{s.unit || '—'}</td>
-                    <td className="pr-3">{r.person || <span className="text-muted">—</span>}<span className="block text-xs text-muted break-all">{s.recipient}</span></td>
-                    <td className="pr-3">{s.channel_label}</td>
-                    <td className="pr-3">{s.event_label}{s.package && <span className="block text-xs text-muted">{s.package}</span>}</td>
-                    <td><Badge tone={tone}>{label}</Badge>{s.last_error && <span className="block text-xs text-muted">{s.last_error}</span>}
+                    <td data-label="Data" className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{s.sent || s.created}{s.sent && s.sent !== s.created && <span className="block text-xs text-muted">gerado {s.created}</span>}</td>
+                    <td data-label="Unidade" className="pr-3 whitespace-nowrap">{s.unit || '—'}</td>
+                    <td data-label="Morador / destino" className="pr-3">{r.person || <span className="text-muted">—</span>}<span className="block text-xs text-muted break-all">{s.recipient}</span></td>
+                    <td data-label="Canal" className="pr-3">{s.channel_label}</td>
+                    <td data-label="Mensagem" className="pr-3">{s.event_label}{s.package && <span className="block text-xs text-muted">{s.package}</span>}</td>
+                    <td data-label="Situação"><Badge tone={tone}>{label}</Badge>{s.last_error && <span className="block text-xs text-muted">{s.last_error}</span>}
                       {r.provider_ref && <span className="block text-xs text-muted font-mono" title="Identificador do envio no provedor">{r.provider_ref}</span>}</td>
                   </tr>
                 ); })}
@@ -445,16 +446,16 @@ function ResidentsReport({ opt }: { opt: Opt }) {
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nada com esses filtros" /> : (
           <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="w-full text-sm min-w-[620px]">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>{['Unidade', 'Morador', 'Situação', 'Contato', 'Desde'].map((h) => <th key={h} className="py-2 pr-3 first:pl-4 sm:first:pl-0 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r, i) => (
                   <tr key={`${r.unit_id}-${r.user_id || i}`}>
-                    <td className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{unitName(r.block, r.label, labels)}{!r.unit_active && <span className="text-xs text-muted"> (inativa)</span>}</td>
-                    <td className="pr-3">{r.full_name || <span className="text-muted">—</span>}{relationLabel(r.relation) && <span className="block text-xs text-muted">{relationLabel(r.relation)}</span>}</td>
-                    <td className="pr-3">{r.status ? <Badge tone={RES_STATUS[r.status][1]}>{RES_STATUS[r.status][0]}</Badge> : <span className="text-muted">Sem morador</span>}</td>
-                    <td className="pr-3 text-xs break-all">{r.email}{r.phone && <span className="block text-muted">{r.phone}</span>}</td>
-                    <td className="text-xs text-muted whitespace-nowrap">{r.since ? dateTime(r.since, t.tenant.timezone) : ''}</td>
+                    <td data-label="Unidade" className="py-2 pr-3 pl-4 sm:pl-0 whitespace-nowrap">{unitName(r.block, r.label, labels)}{!r.unit_active && <span className="text-xs text-muted"> (inativa)</span>}</td>
+                    <td data-label="Morador" className="pr-3">{r.full_name || <span className="text-muted">—</span>}{relationLabel(r.relation) && <span className="block text-xs text-muted">{relationLabel(r.relation)}</span>}</td>
+                    <td data-label="Situação" className="pr-3">{r.status ? <Badge tone={RES_STATUS[r.status][1]}>{RES_STATUS[r.status][0]}</Badge> : <span className="text-muted">Sem morador</span>}</td>
+                    <td data-label="Contato" className="pr-3 text-xs break-all">{r.email}{r.phone && <span className="block text-muted">{r.phone}</span>}</td>
+                    <td data-label="Desde" className="text-xs text-muted whitespace-nowrap">{r.since ? dateTime(r.since, t.tenant.timezone) : ''}</td>
                   </tr>
                 ))}
               </tbody>

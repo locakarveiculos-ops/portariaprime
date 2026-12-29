@@ -12,7 +12,7 @@ import { signedUrl } from '../../lib/files';
 import { distinctBlocks, naturalCompare, parseUnitQuery, textMatches, unitCode, unitScore } from '../../lib/unit-query';
 import { useUnitLabels } from '../../hooks/useUnitLabels';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast, useAction } from '../../components/ui';
-import { PageTitle } from './atlantico/context';
+import { PageHead } from '../../components/desk';
 import { AccessRequestEditModal, InvitationEditModal, ResidentDeleteModal, ResidentEditModal } from './ResidentManage';
 import { UNIDENTIFIED_REASONS } from './portaria/ReceiveForm';
 import { ImportResidents } from './ImportResidents';
@@ -133,18 +133,16 @@ export function PessoasPage({ tab }: { tab: string | null }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <PageTitle>Unidades e moradores</PageTitle>
+      <PageHead title="Unidades e moradores" sub="Destinos das encomendas e visitas, e quem responde por cada unidade.">
         {canTeam && (
           <a href={`/c/${t.tenant.slug}/configuracoes?m=equipe`} onClick={onLink} className="text-sm text-muted hover:text-text underline min-h-11 inline-flex items-center">
             Equipe da portaria e administradores › Configurações
           </a>
         )}
-      </div>
-      <div role="tablist" aria-label="Seções" className="flex gap-1 border-b border-line overflow-x-auto">
+      </PageHead>
+      <div role="tablist" aria-label="Seções" className="dk-seg dk-sections">
         {tabs.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={current === id} onClick={() => go(id)}
-            className={`min-h-11 px-4 -mb-px border-b-2 text-sm font-medium whitespace-nowrap ${current === id ? 'border-primary text-text' : 'border-transparent text-muted hover:text-text'}`}>{label}</button>
+          <button key={id} role="tab" aria-selected={current === id} onClick={() => go(id)}>{label}</button>
         ))}
       </div>
       {!units ? <Spinner /> : (

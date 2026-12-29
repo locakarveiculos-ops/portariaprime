@@ -1,13 +1,12 @@
 import { PushPermissionNotice } from '../../components/PushToggle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, ChartNoAxesCombined, CircleHelp, CircleUser, ConciergeBell, DoorOpen, Headset, HelpCircle, LayoutDashboard, LogOut, Megaphone, MessageCircleMore, PackageOpen, Settings2, Shield, ShieldCheck, Smartphone, Truck, UsersRound } from 'lucide-react';
+import { Building2, CircleUser, HelpCircle, LogOut, Shield, Smartphone } from 'lucide-react';
 import { AppearanceButton } from '../../components/Appearance';
 import { useSession } from '../../lib/session';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { supabase } from '../../lib/supabase';
-import { navigate, onLink } from '../../lib/router';
+import { navigate, onLink, useQuery } from '../../lib/router';
 import { publicLogoUrl } from '../../lib/theme';
-import { DEMO } from '../../demo/mode';
 import { Alert } from '../../components/ui';
 import { ContractNotice } from './ContractNotice';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -16,10 +15,8 @@ import { useTour } from '../../components/TourGuide';
 import { articleFor } from '../../lib/help';
 import { loadProgress, saveProgress, toursFor } from '../../lib/tours';
 import { AtlanticoShell } from './atlantico/AtlanticoShell';
-import { PrimeItem, PrimeShell } from '../prime/PrimeShell';
-
-const GROUPS = ['Operação', 'Comunidade', 'Gestão'];
-export interface NavItem { area: string; label: string; icon: React.ElementType; show: boolean; match?: string[]; badge?: number; group?: string }
+import { PrimeShell } from '../prime/PrimeShell';
+import { useNav, VISIT_SECTIONS, visitSection } from './nav';
 
 /** Solicitações de cadastro pendentes (só quem aprova); atualiza com o aviso em tempo real e ao voltar à tela. */
 function usePendingAccess(tenantId: string, enabled: boolean) {
@@ -56,17 +53,6 @@ function useScreenHelp(area: string, base: string) {
     accept: () => start(tour!, base, ctx!.user_id, t.tenant.id),
     dismiss: () => { saveProgress(ctx!.user_id, t.tenant.id, tour!.id, 'skipped'); setProgress(loadProgress(ctx!.user_id, t.tenant.id)); },
   };
-}
-
-function TutorialOffer({ help }: { help: ScreenHelpState }) {
-  if (!help.offer) return null;
-  return (
-    <div className="pr-offer">
-      <span>Primeira vez aqui?</span>
-      <button className="font-semibold underline min-h-9" onClick={help.accept}>Fazer o tutorial</button>
-      <button className="text-muted underline min-h-9" onClick={help.dismiss}>Agora não</button>
-    </div>
-  );
 }
 
 function loadCollapsed() { try { return localStorage.getItem('pp_nav_collapsed') === '1'; } catch { return false; } }
@@ -116,24 +102,8 @@ export function TenantShell({ area, children }: { area: string; children: React.
   const admin = role === 'admin';
   const pending = usePendingAccess(t.tenant.id, t.can('approve'));
   const help = useScreenHelp(area, base);
-  const items: NavItem[] = [
-    // Agrupado por tarefa: operação do dia a dia, comunidade (pessoas e comunicação) e gestão.
-    { area: 'painel', label: 'Visão geral', icon: LayoutDashboard, show: admin, group: 'Operação' },
-    { area: 'central', label: 'Central da portaria', icon: ConciergeBell, show: t.isStaff && t.hasModule('concierge'), group: 'Operação' },
-    { area: 'portaria', label: 'Encomendas', icon: PackageOpen, show: t.isStaff, match: ['portaria', 'totem-equipe'], group: 'Operação' },
-    { area: 'visitantes', label: 'Visitantes', icon: DoorOpen, show: t.isStaff && t.hasModule('visitors'), group: 'Operação' },
-    { area: 'pessoas', label: 'Unidades e moradores', icon: UsersRound, show: t.can('approve') || admin, badge: pending, group: 'Comunidade' },
-    { area: 'comunicados', label: 'Comunicados', icon: Megaphone, show: t.can('settings') || t.can('approve'), group: 'Comunidade' },
-    { area: 'conversas', label: 'Conversas do WhatsApp', icon: MessageCircleMore, show: t.can('settings') && (DEMO || !!t.overview?.entitlements?.feature_whatsapp), group: 'Comunidade' },
-    { area: 'relatorios', label: 'Relatórios', icon: ChartNoAxesCombined, show: admin, group: 'Gestão' },
-    { area: 'entregadores', label: 'Entregadores', icon: Truck, show: admin, group: 'Gestão' },
-    { area: 'auditoria-portaria', label: 'Auditoria da portaria', icon: ShieldCheck, show: t.can('team'), group: 'Gestão' },
-  ];
-  const bottom: NavItem[] = [
-    { area: 'configuracoes', label: 'Configurações', icon: Settings2, show: t.can('settings') || t.can('billing') || t.can('team'), match: ['configuracoes', 'assinatura'] },
-    { area: 'suporte', label: 'Suporte', icon: Headset, show: t.isStaff },
-    { area: 'ajuda', label: 'Ajuda', icon: CircleHelp, show: true },
-  ];
+  const { groups, tabs } = useNav(t, area, pending), section = visitSection(useQuery('aba'), t);
+  const title = area === 'visitantes' && section !== 'agora' ? VISIT_SECTIONS[section].title : TITLES[area];
   const name = t.branding?.display_name || t.tenant.name;
   const logo = publicLogoUrl(t.branding?.logo_path);
   const state = t.overview?.commercial_state ?? t.link.commercial_state;
@@ -160,31 +130,24 @@ export function TenantShell({ area, children }: { area: string; children: React.
     {t.isStaff && t.can('billing') && (area === 'painel' || area === 'configuracoes') && <ContractNotice tenantId={t.tenant.id} base={base} />}
   </>;
 
+  const menu = { open, onOpen: () => setOpen(true), onClose: (refocus: boolean) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }, button: menuBtn, drawer };
+  const actions = <>
+    {help.article && <a href={`${base}/ajuda?artigo=${help.article.slug}`} onClick={onLink} className={admin ? 'at-action' : 'pr-action'} aria-label="Ajuda desta tela" title="Ajuda desta tela"><HelpCircle aria-hidden /></a>}
+    <AppearanceButton /><NotificationBell /><AccountMenu base={base} />
+  </>;
+
   if (admin) return (
-    <AtlanticoShell area={area} base={base} name={name} subtitle="Administração" logo={logo} title={TITLES[area] || name}
-      groups={GROUPS.map((title) => ({ title, items: items.filter((i) => i.show && i.group === title) })).filter((g) => g.items.length)} bottom={bottom.filter((i) => i.show)}
-      open={open} onOpen={() => setOpen(true)} onClose={(refocus) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }} collapsed={collapsed} onToggle={toggleCollapsed}
-      menuBtn={menuBtn} drawer={drawer} help={help} push={push} notices={notices} actions={<><ShiftCountdown /><AppearanceButton /><NotificationBell /><AccountMenu base={base} /></>}>{children}</AtlanticoShell>
+    <AtlanticoShell name={name} logo={logo} title={title || name} groups={groups} tabs={tabs} menu={menu} collapsed={collapsed} onToggle={toggleCollapsed}
+      help={help} push={push} notices={notices} context={<><ShiftCountdown /><p>Painel do síndico</p></>} actions={actions}>{children}</AtlanticoShell>
   );
 
-  const entry = (i: NavItem): PrimeItem => ({ id: i.area, href: `${base}/${i.area}`, label: i.label, icon: i.icon, active: (i.match || [i.area]).includes(area), badge: i.badge,
-    name: i.badge ? `${i.label} (${i.badge} pendente${i.badge > 1 ? 's' : ''})` : undefined });
-  const groups = GROUPS.map((title) => ({ title, items: items.filter((i) => i.show && i.group === title).map(entry) })).filter((g) => g.items.length);
-  const more = bottom.filter((i) => i.show).map(entry);
-  const invites = <>{push}<TutorialOffer help={help} /></>;
   return (
-    <PrimeShell profile="porteiro" area={area} name={name} logo={logo} branding={t.branding} groups={groups} bottom={more}
-      // Celular: os quatro primeiros itens autorizados na barra; “Mais” abre o menu completo de sempre.
-      tabs={[...groups.flatMap((g) => g.items), ...more].slice(0, 4)}
-      menu={{ open, onOpen: () => setOpen(true), onClose: (refocus) => { setOpen(false); if (refocus) menuBtn.current?.focus(); }, button: menuBtn, drawer }}
+    <PrimeShell profile="porteiro" area={area} name={name} logo={logo} branding={t.branding} groups={groups} tabs={tabs} menu={menu}
       collapsed={collapsed} onToggle={toggleCollapsed} person={{ name: ctx?.email || name, role: role === 'porteiro' ? 'Portaria' : 'Morador' }}
-      context={<><ShiftCountdown /><p>{role === 'porteiro' ? 'Portaria' : 'Morador'} · <strong>{TITLES[area] || name}</strong></p></>}
-      actions={<>
-        {help.article && <a href={`${base}/ajuda?artigo=${help.article.slug}`} onClick={onLink} className="pr-action" aria-label="Ajuda desta tela" title="Ajuda desta tela"><HelpCircle aria-hidden /></a>}
-        <AppearanceButton /><NotificationBell /><AccountMenu base={base} />
-      </>} invites={area === 'portaria' && invites}>
+      tutorial={help.offer ? { accept: help.accept, dismiss: help.dismiss } : undefined}
+      context={<><ShiftCountdown /><p>{role === 'porteiro' ? 'Portaria' : 'Morador'} · <strong>{title || name}</strong></p></>}
+      actions={actions} invites={push}>
       {notices}
-      {area !== 'portaria' && invites}
       {children}
     </PrimeShell>
   );

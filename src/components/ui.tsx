@@ -108,6 +108,9 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
   const body = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // Controle que abriu o pop-up: lido antes de o foco entrar, para voltar a ele ao fechar.
+  const opener = useRef(document.activeElement as HTMLElement | null);
+  const filled = useRef(false);
   // Etapa nova começa do topo, com o foco no conteúdo (teclado e leitor de tela não ficam no botão que sumiu).
   const first = useRef(true);
   useEffect(() => {
@@ -115,14 +118,19 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
     if (body.current) { body.current.scrollTop = 0; body.current.focus(); }
   }, [step]);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    const prev = opener.current;
     const selector = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]';
-    ref.current?.querySelector<HTMLElement>(selector)?.focus();
+    // `data-autofocus` marca o campo que deve receber o foco (código do convite: o leitor USB digita ali).
+    (ref.current?.querySelector<HTMLElement>('[data-autofocus]') || ref.current?.querySelector<HTMLElement>(selector))?.focus();
     const onKey = (e: KeyboardEvent) => {
       // Pop-up aberto sobre outro (conferência da leitura dentro do passo a passo): só o de cima responde.
       const open = document.querySelectorAll('[role="dialog"]');
       if (open[open.length - 1] !== ref.current) return;
-      if (e.key === 'Escape') { e.preventDefault(); close.current(); }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        // Formulário preenchido não some em silêncio: o primeiro Esc avisa, o segundo descarta.
+        if (filled.current && ref.current?.querySelector('input,textarea,select')) { filled.current = false; toast.info('Há dados preenchidos. Pressione Esc de novo para descartar.'); } else close.current();
+      }
       if (e.key !== 'Tab') return;
       const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(selector) || []).filter(el => el.getClientRects().length);
       const first = items[0], last = items[items.length - 1];
@@ -134,9 +142,9 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
   }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-      // Passo a passo não fecha com toque fora: evita perder o que já foi preenchido.
-      onMouseDown={(e) => !footer && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
+      // Passo a passo e formulário já preenchido não fecham com toque fora: evita perder o que foi digitado.
+      onMouseDown={(e) => !footer && !filled.current && e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} onInput={() => { filled.current = true; }}
         className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} ${footer ? 'h-full sm:h-auto' : 'max-h-[92dvh] rounded-t-2xl'} sm:max-h-[92dvh] flex flex-col sm:rounded-2xl bg-surface border border-line shadow-float`}>
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <h2 className="font-semibold text-text">{title}{step && <span className="block text-xs font-normal text-muted" aria-live="polite">{step}</span>}</h2>

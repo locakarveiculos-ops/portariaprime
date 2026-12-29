@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft, BellRing, CalendarDays, FileText, MapPin, MoreVertical, PackageCheck, PackagePlus, PencilLine, Search, Tablet, Undo2 } from 'lucide-react';
-import { navigate, query } from '../../../lib/router';
+import { ArrowLeft, ArrowRightLeft, BellRing, FileText, MapPin, MoreVertical, PackageCheck, PackageOpen, PackagePlus, PencilLine, Tablet, Undo2 } from 'lucide-react';
+import { navigate, useQuery } from '../../../lib/router';
 import { useRealtime, useTenant } from '../../../lib/tenant';
 import { rpc } from '../../../lib/api';
 import { dateTime, STATUS_LABEL, unitName } from '../../../lib/format';
 import { listPackages, loadStorage, loadUnits, PackageRow, StorageLoc, UnitRow } from '../../../lib/packages';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
-import { PageTitle } from '../atlantico/context';
-import { PrimeHero, usePrime } from '../../prime/context';
+import { Alert, Badge, Button, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
+import { DeskAction, DeskActions, EmptyState, matches, NoResults, PageHead, Panel, SearchBox } from '../../../components/desk';
+import { usePrime } from '../../prime/context';
 import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
 import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
@@ -17,22 +17,22 @@ import { isLate, LateLine, NoticeModal, ReopenModal, useNotices } from '../Packa
 import { ReceiptModal } from '../Receipt';
 
 /**
- * Tela inicial da portaria: duas ações grandes (Receber, Entregar) que abrem o passo a passo em pop-up,
- * e embaixo só a lista do que aguarda retirada. Histórico fica numa aba à parte.
+ * Encomendas na portaria e no painel do síndico: três ações grandes (receber, entregar, receber em lote) que abrem o passo a
+ * passo em pop-up, e embaixo a lista do que aguarda retirada. Histórico fica numa aba à parte.
  * `totem` = balcão da equipe logada: mesmos fluxos, botões maiores, sem histórico.
  */
 export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const t = useTenant();
-  const prime = usePrime();
+  const prime = usePrime(), aba = useQuery('aba'), old = useQuery('antigas') === '1';
   const [view, setView] = useState<'aguardando' | 'historico'>('aguardando');
   const [units, setUnits] = useState<UnitRow[] | null>(null);
   const [storage, setStorage] = useState<StorageLoc[]>([]);
   const [pending, setPending] = useState<PackageRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [receive, setReceive] = useState(() => query('aba') === 'receber');
-  const [batch, setBatch] = useState(() => query('aba') === 'lote');
+  const [receive, setReceive] = useState(aba === 'receber');
+  const [batch, setBatch] = useState(aba === 'lote');
   const [batchOpen, setBatchOpen] = useState<string | null>(null);
-  const [pickup, setPickup] = useState<PickupStart | null>(() => (query('aba') === 'entregar' ? {} : null));
+  const [pickup, setPickup] = useState<PickupStart | null>(aba === 'entregar' ? {} : null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
   const [actions, setActions] = useState<PackageRow | null>(null);
@@ -42,7 +42,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [editing, setEditing] = useState<PackageRow | null>(null);
   const [notice, setNotice] = useState<PackageRow | null>(null);
   const [reopen, setReopen] = useState<PackageRow | null>(null);
-  const [lateOnly, setLateOnly] = useState(() => query('antigas') === '1');
+  const [only, setOnly] = useState<'' | 'late' | 'refused'>(old ? 'late' : '');
   const notices = useNotices(t.tenant.id, manager);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [move, setMove] = useState<PackageRow | null>(null);
@@ -68,147 +68,79 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
     refresh();
   }, [t.tenant.id, refresh]);
   useRealtime('packages', t.tenant.id, refresh);
+  // Endereço mudou com a tela aberta (menu, voltar, avançar): abre o passo a passo pedido. Nada é registrado por abrir.
+  useEffect(() => { if (aba === 'receber') setReceive(true); else if (aba === 'lote') setBatch(true); else if (aba === 'entregar') setPickup((p) => p || {}); }, [aba]);
+  useEffect(() => { setOnly(old ? 'late' : ''); }, [old]);
 
   const pre = (pending || []).filter((p) => p.status === 'PRE_REGISTRADA');
   const waiting = (pending || []).filter((p) => p.status !== 'PRE_REGISTRADA');
   const late = manager ? waiting.filter((p) => isLate(p) && !flags[p.id]?.rejected_at) : [];
-  const base = manager && lateOnly ? late : waiting;
-  const q = search.trim().toLowerCase();
+  const refused = waiting.filter((p) => flags[p.id]?.rejected_at);
+  const base = only === 'late' && manager ? late : only === 'refused' && refused.length ? refused : waiting;
   // Recusadas pelo morador primeiro (precisam de devolução).
-  const filtered = (q ? base.filter((p) => `${p.unit_block || ''} ${p.unit_label || ''} ${p.tracking_code || ''} ${p.recipient_name || ''}`.toLowerCase().includes(q)) : base)
+  const filtered = base.filter((p) => matches(search, unitName(p.unit_block, p.unit_label, t.unitLabels), `${p.unit_block || ''}${p.unit_label || ''}`, p.tracking_code, p.recipient_name))
     .slice().sort((a, b) => Number(!!flags[b.id]?.rejected_at) - Number(!!flags[a.id]?.rejected_at));
-  const noUnits = units?.length === 0;
-  const big = `${totem ? 'min-h-24 text-xl' : 'min-h-16 text-base'} rounded-2xl font-semibold flex items-center justify-center gap-2`;
-
-  const problems = <>
-    {error && <Alert tone="danger">{error}</Alert>}
-    {noUnits && <Alert tone="warning">Nenhuma unidade cadastrada ainda. O administrador cadastra em “Unidades e moradores”.</Alert>}
-  </>;
-  const searchBox = <Input aria-label="Buscar por unidade, rastreio ou nome" placeholder="Buscar por unidade, rastreio ou nome" value={search} onChange={(e) => setSearch(e.target.value)} />;
-  const rowActions = (p: PackageRow) => <>
-    {flags[p.id]?.rejected_at ? <Button variant="danger" onClick={() => setRejected(p)}><Undo2 className="w-4 h-4" /> Resolver recusa</Button>
-      : <Button variant="secondary" className={prime ? 'pr-soft' : ''} onClick={() => setPickup({ pkg: p })}>Entregar</Button>}
-    <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unitName(p.unit_block, p.unit_label, t.unitLabels)}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" /></Button>
-  </>;
+  const noUnits = units?.length === 0, home = `/c/${t.tenant.slug}`;
+  const filters: ['' | 'late' | 'refused', string][] = [['', `Todas (${waiting.length})`], ...(refused.length ? [['refused', `Recusadas (${refused.length})`] as ['refused', string]] : []), ...(manager && late.length ? [['late', `Há mais de 72 h (${late.length})`] as ['late', string]] : [])];
+  const clear = () => { setSearch(''); setOnly(''); };
+  const waitingList = !pending ? <Spinner /> : !filtered.length
+    ? (search || only ? <NoResults text="Tente outra unidade, rastreio ou nome." onClear={clear} /> : <EmptyState icon={PackageOpen} title="Nada aguardando retirada" text="As encomendas recebidas aparecem aqui até a retirada." />) : <>
+      <div className="dk-cols" aria-hidden><span>Encomenda</span><span>Destinatário</span><span>Recebida em</span><span>Local</span><span className="dk-end">Ações</span></div>
+      <ul className="dk-rows" aria-label="Aguardando retirada">{filtered.map((p) => { const f = flags[p.id], [day, time] = dateTime(p.received_at, t.tenant.timezone).split(', '), unit = unitName(p.unit_block, p.unit_label, t.unitLabels); return (
+        <li key={p.id} className="dk-row" data-rejected={!!f?.rejected_at || undefined}>
+          <div className="dk-parcel"><CarrierLogo name={p.carrier} /><div className="dk-who"><span className="dk-name">{p.carrier}</span><span className="dk-small">{p.tracking_code || 'sem rastreio'}</span></div></div>
+          <div className="dk-to"><span className="dk-name">{unit}</span>{p.recipient_name && <span className="dk-small">{p.recipient_name}</span>}{f?.unidentified_reason && <Badge tone="warning">Morador não identificado</Badge>}</div>
+          <p className="dk-time"><i>Recebida</i> <span>{day}</span>{time && <><i>às</i> <span className="dk-small">{time}</span></>}</p>
+          <p className="dk-where">{p.storage_code ? <span><MapPin aria-hidden />{p.storage_code}</span> : <span className="dk-none">Sem local</span>}</p>
+          <div className="dk-end">
+            {f?.rejected_at ? <Button variant="danger" onClick={() => setRejected(p)}><Undo2 className="w-4 h-4" aria-hidden /> Resolver recusa</Button> : <Button variant="secondary" aria-label={`Entregar encomenda de ${unit}`} onClick={() => setPickup({ pkg: p })}>Entregar</Button>}
+            <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unit}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" aria-hidden /></Button>
+          </div>
+          {f?.rejected_at && <p className="dk-refused">🚫 Recusada pelo morador: {REJECTION_TEXT[f.rejection_reason || 'other']}{f.rejection_note ? ` — ${f.rejection_note}` : ''}.</p>}
+          {manager && !f?.rejected_at && isLate(p) && <div className="dk-late"><LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} /></div>}
+        </li>); })}</ul>
+    </>;
 
   return (
-    <div className={prime ? 'pr-stack' : 'space-y-4'}>
-      {prime ? <>
-        {problems}
-        <PrimeHero eyebrow={<><CalendarDays aria-hidden /><span>{new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: t.tenant.timezone })}</span></>}
-          heading={<h1>{totem ? 'Totem da portaria' : 'Encomendas'}</h1>} data-totem={totem || undefined}>
-          <div className="pr-hero-main" data-tour="portaria-abas">
-            <button type="button" disabled={!units || noUnits} onClick={() => setReceive(true)} aria-label="Receber encomenda" className="pr-cta"><PackagePlus aria-hidden /><span>Receber<span className="pr-wide"> encomenda</span></span></button>
-            <button type="button" onClick={() => setPickup({})} aria-label="Entregar ao morador"><PackageCheck aria-hidden /><span>Entregar<span className="pr-wider"> ao morador</span></span></button>
-            <button type="button" disabled={!units || noUnits} onClick={() => setBatch(true)} aria-label="Receber várias de uma vez (fotos)"><BatchIcon aria-hidden /><span className="pr-narrow">Em lote</span><span className="pr-wider">Receber várias de uma vez (fotos)</span></button>
-          </div>
-          {totem ? <button type="button" className="pr-hero-link" onClick={() => navigate(`/c/${t.tenant.slug}/portaria`)}>Voltar às encomendas</button>
-            : <button type="button" className="pr-hero-link" onClick={() => navigate(`/c/${t.tenant.slug}/totem-equipe`)}><Tablet aria-hidden /> Abrir totem</button>}
-        </PrimeHero>
-        {prime.invites}
-      </> : <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageTitle>{totem ? 'Totem da portaria' : 'Encomendas'}</PageTitle>
-        {totem ? <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/portaria`)}>Voltar às encomendas</Button>
-          : <Button variant="ghost" onClick={() => navigate(`/c/${t.tenant.slug}/totem-equipe`)}><Tablet className="w-4 h-4" /> Abrir totem</Button>}
-      </div>
-      {problems}
-      <div className="grid grid-cols-2 gap-3" data-tour="portaria-abas">
-        <button type="button" disabled={!units || noUnits} onClick={() => setReceive(true)} className={`${big} bg-primary text-primary-fg disabled:opacity-50`}>
-          <PackagePlus className="w-6 h-6 shrink-0" aria-hidden /> Receber encomenda
-        </button>
-        <button type="button" onClick={() => setPickup({})} className={`${big} bg-surface border border-line`}>
-          <PackageCheck className="w-6 h-6 shrink-0" aria-hidden /> Entregar ao morador
-        </button>
-        <button type="button" disabled={!units || noUnits} onClick={() => setBatch(true)}
-          className={`col-span-2 ${totem ? 'min-h-16 text-lg' : 'min-h-12 text-sm'} rounded-2xl font-semibold flex items-center justify-center gap-2 border border-dashed border-line bg-surface disabled:opacity-50`}>
-          <BatchIcon className="w-5 h-5 shrink-0" aria-hidden /> Receber várias de uma vez (fotos)
-        </button>
-      </div>
-      </>}
-
+    <div className="dk-page" data-totem={totem || undefined}>
+      <PageHead title={totem ? 'Totem da portaria' : 'Encomendas'} sub={totem ? 'Balcão da equipe: receba e entregue por aqui.' : 'Receba, entregue e acompanhe o que aguarda retirada.'}
+        actions={totem ? <Button variant="secondary" onClick={() => navigate(`${home}/portaria`)}><ArrowLeft className="w-4 h-4" aria-hidden /> Voltar às encomendas</Button>
+          : <Button variant="secondary" onClick={() => navigate(`${home}/totem-equipe`)}><Tablet className="w-4 h-4" aria-hidden /> Abrir totem</Button>} />
+      {error && <Alert tone="danger">{error} <button className="underline" onClick={() => { setError(null); void refresh(); }}>Tentar novamente</button></Alert>}
+      {noUnits && <Alert tone="warning">Nenhuma unidade cadastrada ainda. O administrador cadastra em “Unidades e moradores”.</Alert>}
+      <DeskActions tour="portaria-abas">
+        <DeskAction lead icon={PackagePlus} title="Receber encomenda" name="Receber encomenda" hint="Passo a passo com foto" disabled={!units || noUnits} onClick={() => setReceive(true)} />
+        <DeskAction icon={PackageCheck} title="Entregar ao morador" name="Entregar ao morador" hint="QR, assinatura e comprovante" onClick={() => setPickup({})} />
+        <DeskAction icon={BatchIcon} tone="amber" title="Receber várias de uma vez" name="Receber várias de uma vez (fotos)" hint="Em lote, por fotos" disabled={!units || noUnits} onClick={() => setBatch(true)} />
+      </DeskActions>
+      {prime?.invites}
       <RecentBatches key={String(batch || batchOpen)} onOpen={setBatchOpen} />
-
       {!totem && pre.length > 0 && (
-        <Card className="space-y-2">
-          <p className="font-semibold">Deixadas no totem — confira antes de avisar ({pre.length})</p>
-          {pre.map((p) => (
-            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-              <span className="text-sm">{p.carrier} · {p.tracking_code || 'sem rastreio'} · {p.unit_label ? unitName(p.unit_block, p.unit_label, t.unitLabels) : 'unidade não informada'} · {p.courier_name || ''}</span>
+        <Panel title="Deixadas no totem: confira antes de avisar" count={pre.length} className="dk-alert">
+          <ul className="dk-rows">{pre.map((p) => (
+            <li key={p.id} className="dk-line">
+              <div><p className="font-semibold">{p.unit_label ? unitName(p.unit_block, p.unit_label, t.unitLabels) : 'unidade não informada'}</p><p className="text-sm text-muted">{[p.carrier, p.tracking_code || 'sem rastreio', p.courier_name].filter(Boolean).join(' · ')}</p></div>
               <Button variant="secondary" onClick={() => setConfirmPre(p)}>Conferir</Button>
+            </li>))}</ul>
+        </Panel>
+      )}
+
+      <section className="dk-panel dk-parcels" aria-label={totem ? 'Aguardando retirada' : 'Listas de encomendas'} data-tour={view === 'aguardando' ? 'aguardando-lista' : undefined}>
+        <div className="dk-bar">
+          {totem ? <h2>Aguardando retirada <span className="dk-count">{waiting.length}</span></h2> : (
+            <div role="tablist" aria-label="Listas de encomendas" className="dk-tabs">
+              <button type="button" role="tab" aria-selected={view === 'aguardando'} onClick={() => setView('aguardando')}>Aguardando retirada <span className="dk-count" data-loading={!pending || undefined}>{waiting.length}</span></button>
+              <button type="button" role="tab" aria-selected={view === 'historico'} onClick={() => setView('historico')} data-tour="historico-busca">Histórico</button>
             </div>
-          ))}
-        </Card>
-      )}
-
-      {prime && (
-        <section className="pr-panel" aria-label={totem ? 'Aguardando retirada' : 'Listas de encomendas'} data-tour={view === 'aguardando' ? 'aguardando-lista' : undefined}>
-          <div className="pr-panel-head">
-            {totem ? <p className="pr-panel-title">Aguardando retirada ({waiting.length})</p> : (
-              <div role="tablist" aria-label="Listas de encomendas" className="pr-panel-tabs">
-                <button type="button" role="tab" aria-selected={view === 'aguardando'} onClick={() => setView('aguardando')}>Aguardando retirada <span className="pr-count" data-loading={!pending || undefined}><i>(</i>{waiting.length}<i>)</i></span></button>
-                <button type="button" role="tab" aria-selected={view === 'historico'} onClick={() => setView('historico')} data-tour="historico-busca">Histórico</button>
-              </div>
-            )}
-            {view === 'aguardando' && <div className="pr-search"><Search aria-hidden />{searchBox}</div>}
-          </div>
-          {view === 'historico' ? <HistorySearch onReceipt={setReceipt} version={historyVersion} />
-            : !pending ? <Spinner /> : filtered.length === 0 ? <Empty title="Nada aguardando retirada" /> : <>
-              <div className="pr-columns" aria-hidden><span>Encomenda</span><span>Destinatário</span><span>Recebida em</span><span>Local</span><span>Ações</span></div>
-              <ul className="pr-rows">
-                {filtered.map((p) => { const f = flags[p.id], [day, time] = dateTime(p.received_at, t.tenant.timezone).split(', '); return (
-                  <li key={p.id} data-rejected={!!f?.rejected_at || undefined}>
-                    <CarrierLogo name={p.carrier} />
-                    <div className="pr-parcel"><p>{p.carrier}</p><p>{p.tracking_code || 'sem rastreio'}</p></div>
-                    <div className="pr-to"><p>{unitName(p.unit_block, p.unit_label, t.unitLabels)}{f?.unidentified_reason && <> <Badge tone="warning">Morador não identificado</Badge></>}</p>{p.recipient_name && <p>{p.recipient_name}</p>}</div>
-                    <div className="pr-meta"><p className="pr-when"><span>{day}</span>{time && <><i>, </i><span>{time}</span></>}</p>{p.storage_code ? <p className="pr-where"><span><MapPin aria-hidden />{p.storage_code}</span></p> : <p className="pr-none" aria-hidden>—</p>}</div>
-                    {f?.rejected_at && <p className="pr-refused">🚫 Recusada pelo morador: {REJECTION_TEXT[f.rejection_reason || 'other']}{f.rejection_note ? ` — ${f.rejection_note}` : ''}.</p>}
-                    <div className="pr-do">{rowActions(p)}</div>
-                  </li>
-                ); })}
-              </ul>
-            </>}
-        </section>
-      )}
-      {!prime && !totem && (
-        <div className="flex gap-1 border-b border-line" role="tablist" aria-label="Listas de encomendas">
-          {([['aguardando', `Aguardando retirada (${waiting.length})`], ['historico', 'Histórico']] as const).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} data-tour={id === 'historico' ? 'historico-busca' : undefined}
-              className={`min-h-11 px-3 text-sm font-semibold border-b-2 -mb-px ${view === id ? 'border-primary text-text' : 'border-transparent text-muted'}`}>{label}</button>
-          ))}
-        </div>
-      )}
-
-      {!prime && view === 'aguardando' && (
-        <Card className="space-y-3" data-tour="aguardando-lista">
-          {totem && <p className="font-semibold">Aguardando retirada ({waiting.length})</p>}
-          {searchBox}
-          {manager && late.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tempo de espera">
-            {([[false, `Todas (${waiting.length})`], [true, `Há mais de 72 h (${late.length})`]] as const).map(([v, l]) => (
-              <Button key={l} variant={lateOnly === v ? 'primary' : 'secondary'} aria-pressed={lateOnly === v} onClick={() => setLateOnly(v)}>{l}</Button>))}
-          </div>}
-          {!pending ? <Spinner /> : filtered.length === 0 ? <Empty title="Nada aguardando retirada" /> : (
-            <ul className="divide-y divide-line">
-              {filtered.map((p) => { const f = flags[p.id]; return (
-                <li key={p.id} className={`py-3 ${f?.rejected_at ? 'border-l-4 border-danger bg-danger-bg pl-3 -ml-1 rounded-r-lg' : ''}`}><div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex items-start gap-3"><CarrierLogo name={p.carrier} /><div className="min-w-0">
-                    <p className="font-medium">{unitName(p.unit_block, p.unit_label, t.unitLabels)} <span className="text-muted font-normal">· {p.carrier}</span>
-                      {f?.unidentified_reason && <> <Badge tone="warning">Morador não identificado</Badge></>}</p>
-                    {f?.rejected_at && <p className="text-sm font-semibold text-danger">🚫 Recusada pelo morador: {REJECTION_TEXT[f.rejection_reason || 'other']}{f.rejection_note ? ` — ${f.rejection_note}` : ''}.</p>}
-                    <p className="text-xs text-muted break-words">{[p.recipient_name, p.tracking_code || 'sem rastreio', dateTime(p.received_at, t.tenant.timezone), p.storage_code].filter(Boolean).join(' · ')}</p>
-                  </div></div>
-                  <div className="flex shrink-0 gap-1">
-                    {rowActions(p)}
-                  </div></div>
-                  {manager && !f?.rejected_at && <LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} />}
-                </li>
-              ); })}
-            </ul>
           )}
-        </Card>
-      )}
+          {view === 'aguardando' && <div className="dk-tools"><SearchBox label="Buscar por unidade, rastreio ou nome" value={search} onChange={setSearch} /></div>}
+        </div>
+        {view === 'historico' ? <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={manager ? setTracking : undefined} onReopen={manager ? setReopen : undefined} /> : <>
+          {filters.length > 1 && <div className="dk-pad"><div className="dk-seg" role="group" aria-label="Filtrar a lista">{filters.map(([k, l]) => <button key={k} type="button" aria-pressed={only === k} onClick={() => setOnly(k)}>{l}</button>)}</div></div>}
+          {waitingList}
+        </>}
+      </section>
       {view === 'aguardando' && <KeywordsCard />}
-      {!prime && view === 'historico' && <HistorySearch onReceipt={setReceipt} version={historyVersion} onEdit={manager ? setTracking : undefined} onReopen={manager ? setReopen : undefined} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
       {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}
@@ -265,22 +197,19 @@ function KeywordsCard() {
   };
   if (!rows || rows.length === 0) return null;
   return (
-    <Card className="space-y-2" role="region" aria-label="Palavras-chave dos moradores">
-      <p className="font-semibold">🔑 Palavras-chave dos moradores ({rows.length})</p>
-      <ul className="divide-y divide-line">
-        {rows.map((k) => (
-          <li key={k.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 text-sm">
-              <p><strong>{unitName(k.unit_block, k.unit_label, t.unitLabels)}</strong>{k.created_by_name ? ` · ${k.created_by_name}` : ''}{k.carrier ? ` · ${k.carrier}` : ''}</p>
-              <p className="text-xl font-bold tracking-wide text-secondary">{k.keyword}</p>
-              {(k.recipient_name || k.note || k.valid_until || k.expires_at) && <p className="text-xs text-muted">{[k.recipient_name && `Para ${k.recipient_name}`, k.note,
-                k.expires_at ? `até ${dateTime(k.expires_at, t.tenant.timezone)}` : k.valid_until && `até ${k.valid_until.split('-').reverse().join('/')}`].filter(Boolean).join(' · ')}</p>}
-            </div>
-            <Button variant="secondary" loading={busy === k.id} onClick={() => use(k)}>Marcar como utilizada</Button>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <section className="dk-panel" role="region" aria-label="Palavras-chave dos moradores">
+      <div className="dk-bar"><h2>Palavras-chave dos moradores <span className="dk-count">{rows.length}</span></h2></div>
+      <ul className="dk-rows">{rows.map((k) => (
+        <li key={k.id} className="dk-line">
+          <div>
+            <p><strong>{unitName(k.unit_block, k.unit_label, t.unitLabels)}</strong>{k.created_by_name ? ` · ${k.created_by_name}` : ''}{k.carrier ? ` · ${k.carrier}` : ''}</p>
+            <p className="text-xl font-bold tracking-wide text-secondary">{k.keyword}</p>
+            {(k.recipient_name || k.note || k.valid_until || k.expires_at) && <p className="text-sm text-muted">{[k.recipient_name && `Para ${k.recipient_name}`, k.note,
+              k.expires_at ? `até ${dateTime(k.expires_at, t.tenant.timezone)}` : k.valid_until && `até ${k.valid_until.split('-').reverse().join('/')}`].filter(Boolean).join(' · ')}</p>}
+          </div>
+          <Button variant="secondary" loading={busy === k.id} onClick={() => use(k)}>Marcar como utilizada</Button>
+        </li>))}</ul>
+    </section>
   );
 }
 
@@ -296,27 +225,25 @@ function HistorySearch({ onReceipt, onEdit, onReopen, version = 0 }: { onReceipt
   // Depois de corrigir uma encomenda, repete a última busca para mostrar o registro atualizado.
   useEffect(() => { if (version && searched !== null) void search(searched); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Card className="space-y-3" data-tour="historico-busca">
-      <form onSubmit={run} className="flex gap-2 items-end">
-        <div className="flex-1"><Field label="Histórico completo"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rastreio, unidade ou nome" /></Field></div>
+    <div data-tour="historico-busca">
+      <form onSubmit={run} className="dk-pad flex flex-wrap items-end gap-2">
+        <div className="flex-1 min-w-52"><Field label="Histórico completo"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rastreio, unidade ou nome" /></Field></div>
         <Button type="submit" variant="secondary">Buscar</Button>
       </form>
-      {rows && (rows.length === 0 ? <Empty title="Nada encontrado" /> : (
-        <ul className="divide-y divide-line">
-          {rows.map((p) => (
-            <li key={p.id} className="py-2 flex flex-wrap justify-between gap-2 text-sm">
-              <span>{unitName(p.unit_block, p.unit_label, t.unitLabels)} · {p.carrier} · {p.tracking_code || '—'} · {dateTime(p.received_at, t.tenant.timezone)}</span>
-              <span className="flex items-center gap-2">
-                <Badge tone={p.status === 'RETIRADA' ? 'success' : ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) ? 'danger' : 'warning'}>{STATUS_LABEL[p.status]}</Badge>
-                {p.status === 'RETIRADA' && <button className="text-secondary underline inline-flex items-center gap-1" onClick={() => onReceipt(p.id)}><FileText className="w-3 h-3" />Comprovante</button>}
-                {onEdit && <button type="button" className="min-h-11 text-secondary underline" onClick={() => onEdit(p)}>Foto e rastreio</button>}
-                {onReopen && ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) && <button type="button" className="min-h-11 text-secondary underline" onClick={() => onReopen(p)}>Reabrir</button>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ))}
-    </Card>
+      {!rows ? <p className="dk-pad text-sm text-muted">Busque uma encomenda para ver a situação, a foto e o comprovante.</p> : rows.length === 0 ? <Empty title="Nada encontrado" /> : (
+        <ul className="dk-rows">{rows.map((p) => (
+          <li key={p.id} className="dk-line">
+            <div><p className="font-semibold">{unitName(p.unit_block, p.unit_label, t.unitLabels)}{p.recipient_name ? ` · ${p.recipient_name}` : ''}</p>
+              <p className="text-sm text-muted">{p.carrier} · {p.tracking_code || '—'} · {dateTime(p.received_at, t.tenant.timezone)}</p></div>
+            <span className="dk-end">
+              <Badge tone={p.status === 'RETIRADA' ? 'success' : ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) ? 'danger' : 'warning'}>{STATUS_LABEL[p.status]}</Badge>
+              {p.status === 'RETIRADA' && <Button variant="ghost" className="px-3" onClick={() => onReceipt(p.id)}><FileText className="w-4 h-4" aria-hidden />Comprovante</Button>}
+              {onEdit && <Button variant="ghost" className="px-3" onClick={() => onEdit(p)}>Foto e rastreio</Button>}
+              {onReopen && ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status) && <Button variant="secondary" className="px-3" onClick={() => onReopen(p)}>Reabrir</Button>}
+            </span>
+          </li>))}</ul>
+      )}
+    </div>
   );
 }
 

@@ -1,0 +1,4 @@
+/* Texto e títulos da portaria, do síndico e do morador. */
+@font-face { font-family: "PP Prime Text"; font-weight: 400; font-display: swap; src: url("./fontes/Inter_400Regular.woff") format("woff"); }
+@font-face { font-family: "PP Prime Text"; font-weight: 700; font-display: swap; src: url("./fontes/Inter_700Bold.woff") format("woff"); }
+@font-face { font-family: "PP Prime Display"; font-weight: 700; font-display: swap; src: url("./fontes/DMSans_700Bold.woff") format("woff"); }

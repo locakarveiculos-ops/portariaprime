@@ -3,6 +3,7 @@
 // Celular, tablet e desktop. Uso: APP=http://127.0.0.1:3017 node tests/e2e/concierge-p1-demo.mjs
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
+import { openFromMenu } from './fixtures/menu.mjs';
 
 const APP = process.env.APP || 'http://127.0.0.1:3017';
 const browser = await chromium.launch({ channel: 'msedge' });
@@ -19,7 +20,7 @@ for (const [label, viewport] of VIEWS) {
   // Porteiro: entregador.
   await p.goto(`${APP}/c/demonstracao/visitantes?perfil=porteiro`);
   await p.getByRole('heading', { name: 'Visitantes' }).waitFor();
-  await p.getByRole('button', { name: 'Entregador' }).click();
+  await p.getByRole('button', { name: /^Entregador/ }).click();
   let dlg = p.getByRole('dialog', { name: 'Registrar entrada' });
   await dlg.getByLabel('Unidade').selectOption({ index: 1 });
   await dlg.getByLabel('Nome', { exact: true }).fill('Marcos Entregador');
@@ -31,25 +32,25 @@ for (const [label, viewport] of VIEWS) {
   await noOverflow(p, `${label}/agora`);
 
   // Ocorrência.
-  await p.getByRole('tab', { name: 'Ocorrências' }).click();
+  await openFromMenu(p, 'Ocorrências');
   await p.getByRole('button', { name: 'Nova ocorrência' }).click();
   dlg = p.getByRole('dialog', { name: 'Nova ocorrência' });
   await dlg.getByLabel('Título').fill('Lâmpada queimada no hall');
   await dlg.getByRole('button', { name: 'Registrar' }).click();
   await p.getByText('Lâmpada queimada no hall').waitFor();
-  await p.getByRole('button', { name: 'Encerrar' }).first().click();
+  await p.getByRole('button', { name: /^Encerrar/ }).first().click();
   dlg = p.getByRole('dialog', { name: /Encerrar/ });
   await dlg.getByLabel('Como foi resolvida').fill('Trocada pelo zelador');
   await dlg.getByRole('button', { name: 'Encerrar' }).click();
   await p.getByText('Nenhuma ocorrência aberta.').waitFor();
 
   // Histórico unificado.
-  await p.getByRole('tab', { name: 'Histórico' }).click();
+  await openFromMenu(p, 'Histórico de acessos');
   await p.getByRole('list', { name: 'Histórico de acessos' }).getByText('Marcos Entregador').first().waitFor();
   await noOverflow(p, `${label}/historico`);
 
   // Portões e câmeras: estado honesto, ação desabilitada.
-  await p.getByRole('tab', { name: 'Portões e câmeras' }).click();
+  await openFromMenu(p, 'Portões e câmeras');
   await p.getByText('Portão social').waitFor();
   assert.ok(await p.getByText('Não instalado').first().isVisible());
   const gate = p.getByRole('listitem').filter({ hasText: 'Portão social' });

@@ -3,7 +3,7 @@ import { api, rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
 import { dateTime, STATUS_LABEL, unitName } from '../../lib/format';
 import { Alert, Badge, Button, Card, Empty, Modal, Spinner, toast } from '../../components/ui';
-import { PageTitle } from './atlantico/context';
+import { PageHead } from '../../components/desk';
 
 interface Courier {
   id: string; full_name: string; document_masked: string | null; has_cnh: boolean; cnh_category: string | null; has_photo: boolean;
@@ -68,12 +68,9 @@ export function EntregadoresPage() {
   if (error) return <Alert tone="danger">{error}</Alert>;
   return (
     <div className="space-y-4">
-      <div>
-        <PageTitle>Entregadores</PageTitle>
-        <p className="text-sm text-muted">Cadastrados pela portaria a partir da CNH. O documento aparece mascarado; ver o número completo exige motivo e fica na auditoria.</p>
-      </div>
+      <PageHead title="Entregadores" sub="Cadastrados pela portaria a partir da CNH. O documento aparece mascarado; ver o número completo exige motivo e fica na auditoria." />
       {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nenhum entregador cadastrado. A portaria cadastra ao ler a CNH no recebimento." /> : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((c) => (
             <li key={c.id}><Card className="space-y-2 h-full">
               <button type="button" className="text-left font-semibold underline-offset-2 hover:underline break-words min-h-10" onClick={() => show(c)}

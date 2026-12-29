@@ -172,7 +172,7 @@ try {
   await m.getByText('Uso único').waitFor();
 
   step('porteiro entrega com assinatura (sem QR: justificativa auditada)');
-  await p.getByRole('button', { name: 'Entregar', exact: true }).click();
+  await p.getByRole('button', { name: /^Entregar encomenda de/ }).click();
   await p.getByLabel('Quem está retirando').fill('Pessoa morador');
   await p.getByRole('button', { name: 'Avançar', exact: true }).click();
   await p.getByLabel('Justificativa').fill('Teste automatizado: QR exibido em outro aparelho');
@@ -191,8 +191,8 @@ try {
   await p.getByRole('button', { name: 'Confirmar entrega' }).click();
   await p.getByText(/Protocolo PP-/).first().waitFor();
   await p.getByRole('button', { name: 'Ver comprovante' }).click();
-  await p.getByRole('dialog', { name: 'Comprovante de retirada' }).waitFor();
-  await p.getByText('Retirada por').waitFor();
+  // Dentro do comprovante: o resumo da entrega, atrás dele, também diz "retirada por".
+  await p.getByRole('dialog', { name: 'Comprovante de retirada' }).getByText('Retirada por', { exact: true }).waitFor();
   await shot(p, 'comprovante');
   const { data: receipt } = await svc.from('receipts').select('protocol, snapshot').eq('package_id', pkg.id).single();
   assert.match(receipt.protocol, /^PP-/);

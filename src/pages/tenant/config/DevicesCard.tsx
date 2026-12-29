@@ -45,7 +45,7 @@ export function DevicesCard() {
         {full && <Alert tone="warning">{DEVICE_LIMIT_MSG}</Alert>}
         {data.devices.length === 0 ? <p className="text-sm text-muted">Nenhum aparelho gerenciado. Cadastre um tablet da portaria para começar.</p> : (
           <div className="overflow-x-auto -mx-4 px-4">
-            <table className="w-full text-sm min-w-[720px]">
+            <table className="dk-sheet w-full text-sm">
               <thead className="text-left text-muted"><tr>
                 <th className="py-2 pr-3">Nome</th><th className="pr-3">Situação</th><th className="pr-3">Modelo / Android</th>
                 <th className="pr-3">Agente</th><th className="pr-3">Último contato</th><th className="pr-3">Bateria</th><th className="pr-3">Conformidade</th><th></th>
@@ -55,16 +55,16 @@ export function DevicesCard() {
                   const [label, tone] = STATE_LABEL[d.state] || [d.state, 'neutral'];
                   return (
                     <tr key={d.id}>
-                      <td className="py-2 pr-3"><span className="font-medium">{d.name}</span><span className="block text-xs text-muted">{d.concierge_name || '—'} · {START_PATHS[d.purpose === 'totem_equipe' ? 'totem-equipe' : d.purpose] || d.purpose}</span></td>
-                      <td className="pr-3"><Badge tone={tone}>{label}</Badge></td>
-                      <td className="pr-3">{d.model ? `${d.manufacturer || ''} ${d.model}` : '—'}<span className="block text-xs text-muted">{d.android_release ? `Android ${d.android_release} (API ${d.sdk_int})` : ''}</span></td>
-                      <td className="pr-3">{d.agent_version || '—'}</td>
-                      <td className="pr-3">{d.last_seen_at ? dateTime(d.last_seen_at, t.tenant.timezone) : 'Nunca'}</td>
-                      <td className="pr-3">{d.battery_pct != null ? `${d.battery_pct}%${d.charging ? ' ⚡' : ''}` : '—'}</td>
-                      <td className="pr-3">{d.state === 'desativado' ? <span className="text-muted">Fora do gerenciamento</span> : d.management === 'device_owner'
+                      <td data-label="Nome" className="py-2 pr-3"><span className="font-medium">{d.name}</span><span className="block text-xs text-muted">{d.concierge_name || '—'} · {START_PATHS[d.purpose === 'totem_equipe' ? 'totem-equipe' : d.purpose] || d.purpose}</span></td>
+                      <td data-label="Situação" className="pr-3"><Badge tone={tone}>{label}</Badge></td>
+                      <td data-label="Modelo / Android" className="pr-3">{d.model ? `${d.manufacturer || ''} ${d.model}` : '—'}<span className="block text-xs text-muted">{d.android_release ? `Android ${d.android_release} (API ${d.sdk_int})` : ''}</span></td>
+                      <td data-label="Agente" className="pr-3">{d.agent_version || '—'}</td>
+                      <td data-label="Último contato" className="pr-3">{d.last_seen_at ? dateTime(d.last_seen_at, t.tenant.timezone) : 'Nunca'}</td>
+                      <td data-label="Bateria" className="pr-3">{d.battery_pct != null ? `${d.battery_pct}%${d.charging ? ' ⚡' : ''}` : '—'}</td>
+                      <td data-label="Conformidade" className="pr-3">{d.state === 'desativado' ? <span className="text-muted">Fora do gerenciamento</span> : d.management === 'device_owner'
                         ? <Badge tone={d.compliant ? 'success' : 'warning'}>{d.compliant ? 'Device Owner · conforme' : 'Device Owner · divergente'}</Badge>
                         : <Badge tone={d.management === 'unmanaged' ? 'danger' : 'neutral'}>{d.management === 'unmanaged' ? 'Não gerenciado' : 'Aguardando'}</Badge>}</td>
-                      <td><Button variant="ghost" onClick={() => setOpen(d.id)}>Detalhes</Button></td>
+                      <td data-label="Ações"><Button variant="ghost" onClick={() => setOpen(d.id)}>Detalhes</Button></td>
                     </tr>
                   );
                 })}

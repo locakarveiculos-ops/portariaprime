@@ -1,10 +1,11 @@
 // Painel do síndico › visual Atlântico (claro/escuro): demonstração e Supabase simulado, dados fictícios, nenhuma escrita.
 //   VITE_SUPABASE_URL=https://e2e-teste.supabase.co VITE_SUPABASE_ANON_KEY=anon-e2e vite build --outDir /tmp/pp-dist-e2e
 //   node tests/static-gzip-server.mjs /tmp/pp-dist-e2e 3018 &  APP=http://127.0.0.1:3018 node tests/e2e/sindico-atlantico.mjs
-// Opcionais: BEFORE=http://... (build anterior: compara textos, ações, chamadas e os demais perfis), SHOTS=<pasta>, SO=<números das etapas>.
+// Opcionais: BEFORE=http://... (build da estreia do tema, para as etapas 1, 2 e 6; a organização por tarefa é comparada em ux-atlantico.mjs), SHOTS=<pasta>, SO=<números das etapas>.
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { openGroups } from './fixtures/menu.mjs';
 
 const APP = process.env.APP || 'http://127.0.0.1:3018', { BEFORE, SHOTS, SO } = process.env;
 const KEY = 'portaria-prime:sindico:theme:v1', NOW = new Date('2026-12-23T13:20:00Z');
@@ -187,7 +188,7 @@ try {
     await page.evaluate(() => scrollTo(0, 600)); // com o pop-up aberto: na demonstração a faixa fixa cobre o cabeçalho rolado
     const before = await page.evaluate(() => [scrollY, location.href]), status = await page.getByLabel('Situação').inputValue(); s.requests.length = 0;
     assert.ok(await dialog.evaluate((d) => !!d.closest('.pp-sindico')), 'pop-up dentro do tema'); await dialog.getByRole('button', { name: 'Escuro' }).click();
-    assert.equal(await dialog.getByRole('button', { name: 'Escuro' }).getAttribute('aria-pressed'), 'true'); await page.waitForTimeout(250); assert.equal(await dialog.evaluate((d) => getComputedStyle(d).backgroundColor), 'rgb(16, 31, 53)'); await shot(page, 'escuro-1440-aparencia');
+    assert.equal(await dialog.getByRole('button', { name: 'Escuro' }).getAttribute('aria-pressed'), 'true'); await page.waitForTimeout(250); assert.equal(await dialog.evaluate((d) => getComputedStyle(d).backgroundColor), 'rgb(18, 35, 58)'); await shot(page, 'escuro-1440-aparencia');
     assert.deepEqual(await lowContrast(page), [], 'contraste do pop-up'); await dialog.getByRole('button', { name: 'Fechar' }).click();
     assert.equal(await page.getByLabel('Período').inputValue(), '7'); assert.equal(await page.getByLabel('Situação').inputValue(), status); assert.equal(await page.getByRole('tab', { name: 'Análise' }).getAttribute('aria-selected'), 'true');
     assert.deepEqual(await page.evaluate(() => [scrollY, location.href]), before, 'posição e URL'); assert.ok(await page.evaluate(() => ['main', '[data-tour="painel-filtros"]', '[data-tour="painel-filtros"] select', 'main svg'].every((q) => document.querySelector(q).__m)), 'sem remontar');
@@ -239,7 +240,7 @@ try {
   if (run(7)) for (const theme of ['light', 'dark']) for (const [w, h] of [[1440, 900], [1366, 768], [1024, 768], [768, 1024], [390, 844], [360, 800], [720, 450], [320, 640]]) {
     const s = await mocked(APP, 'completo', { width: w, height: h, theme }), { page } = s, tag = `${theme === 'dark' ? 'escuro' : 'claro'}-${w}`; await s.go('painel'); await noSideScroll(page, tag); assert.deepEqual(await lowContrast(page), [], `contraste ${tag}`); await shot(page, `${tag}-visao-geral`, true);
     const box = async (q) => page.locator(q).first().boundingBox(), [k, today, act, places, hero] = [await box('.at-kpis'), await box('.at-today'), await box('.at-activity'), await box('.at-places'), await box('.at-hero')];
-    if (w >= 1240) { assert.ok(Math.abs(k.y - today.y) < 2 && Math.abs(k.width / (k.width + today.width) - 0.64) < 0.01, 'grade 64/36'); assert.equal((await box('.at-top')).height, 86); assert.equal((await box('.at-side')).width, 264); }
+    if (w >= 1240) { assert.ok(Math.abs(k.y - today.y) < 2 && Math.abs(k.width / (k.width + today.width) - 0.64) < 0.01, 'grade 64/36'); assert.equal((await box('.at-top')).height, 66); assert.equal((await box('.at-side')).width, 232); }
     else assert.ok(hero.y < k.y && k.y < today.y && today.y < act.y && act.y < places.y, `ordem ${tag}`);
     if (w < 1024) { const small = await root(page).evaluate((r) => [...r.querySelectorAll('button, a')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => e.textContent || e.getAttribute('aria-label'))); assert.deepEqual(small, [], `alvos ${tag}`); }
     await s.done();
@@ -264,17 +265,19 @@ try {
     const tutorial = page.locator('.at-side').getByRole('button', { name: 'Fazer o tutorial' }); const tb = await tutorial.boundingBox(); assert.ok(tb.y + tb.height <= 960, 'tutorial à vista');
     await page.getByRole('button', { name: 'Recolher menu' }).click(); assert.equal((await page.locator('.at-side').boundingBox()).width, 80); assert.equal(await page.locator('nav[aria-label="Principal"] a[aria-label]').count(), await page.locator('nav[aria-label="Principal"] a').count(), 'nomes acessíveis'); assert.deepEqual(await lowContrast(page), []); await shot(page, `${tag}-1440-menu-recolhido`);
     await page.reload(); await settle(page); await page.getByRole('button', { name: 'Expandir menu' }).click(); // recolhimento continua lembrado
-    await page.getByRole('button', { name: 'Conta' }).click(); assert.equal(await page.getByRole('menu').evaluate((e) => getComputedStyle(e).backgroundColor), theme === 'dark' ? 'rgb(16, 31, 53)' : 'rgb(255, 255, 255)'); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Conta' }).click(); assert.equal(await page.getByRole('menu').evaluate((e) => getComputedStyle(e).backgroundColor), theme === 'dark' ? 'rgb(18, 35, 58)' : 'rgb(255, 255, 255)'); await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Notificações/ }).click(); await page.getByRole('dialog', { name: 'Notificações' }).waitFor(); await shot(page, `${tag}-1440-notificacoes`); await page.keyboard.press('Escape');
-    await tutorial.click(); const tip = page.getByRole('dialog', { name: /Tutorial/ }); await tip.waitFor(); await page.waitForTimeout(500); assert.equal(await tip.evaluate((e) => getComputedStyle(e).backgroundColor), theme === 'dark' ? 'rgb(16, 31, 53)' : 'rgb(255, 255, 255)', 'tutorial no tema'); await shot(page, `${tag}-1440-tutorial`);
+    await tutorial.click(); const tip = page.getByRole('dialog', { name: /Tutorial/ }); await tip.waitFor(); await page.waitForTimeout(500); assert.equal(await tip.evaluate((e) => getComputedStyle(e).backgroundColor), theme === 'dark' ? 'rgb(18, 35, 58)' : 'rgb(255, 255, 255)', 'tutorial no tema'); await shot(page, `${tag}-1440-tutorial`);
     for (let i = 0; i < 3; i++) { await tip.getByRole('button', { name: 'Próximo' }).click(); await page.waitForTimeout(1200); } assert.match(await tip.innerText(), /passo 4 de/); assert.ok(await page.evaluate(() => { const r = document.querySelector('.ring-accent').getBoundingClientRect(), t = document.querySelector('[data-tour="painel-abas"]').getBoundingClientRect(); return Math.abs(r.x + 6 - t.x) < 3 && Math.abs(r.y + 6 - t.y) < 3; }), 'destaque nas abas do cabeçalho'); await page.keyboard.press('Escape'); await s.done();
 
-    const m = await demo(APP, { theme, width: 390, height: 844 }), p = m.page; await m.go('painel'); const opener = p.getByRole('button', { name: 'Abrir menu' }), drawer = p.getByRole('dialog', { name: 'Menu' });
+    const m = await demo(APP, { theme, width: 390, height: 844 }), p = m.page; await m.go('painel'); const opener = p.getByRole('button', { name: 'Mais: abrir menu' }), drawer = p.getByRole('dialog', { name: 'Menu' });
     await opener.click(); await drawer.waitFor(); await p.waitForTimeout(220); const b = await drawer.locator('aside').boundingBox(); assert.ok(b.width <= 314 && b.x === 0); assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Fechar menu'); assert.deepEqual(await lowContrast(p), []); await shot(p, `${tag}-390-menu-aberto`);
     for (let i = 0; i < 26; i++) { await p.keyboard.press('Tab'); assert.ok(await p.evaluate(() => !document.activeElement.closest('.at-page')), 'foco fora da página atrás'); }
-    const focused = async () => { await p.waitForTimeout(80); return p.evaluate(() => document.activeElement.getAttribute('aria-label')); }; await p.keyboard.press('Escape'); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu');
-    await opener.click(); await p.getByRole('button', { name: 'Fechar menu' }).click(); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu'); await opener.click(); await p.waitForTimeout(220); await p.touchscreen.tap(375, 500); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Abrir menu');
-    await opener.click(); await drawer.getByRole('link', { name: 'Relatórios' }).click(); await drawer.waitFor({ state: 'detached' }); await p.waitForURL(/relatorios/); await p.goBack(); await p.waitForURL(/painel/); await settle(p);
+    // A quantidade de itens varia com os módulos: volta à gaveta para não terminar na barra da demonstração.
+    await drawer.getByRole('button', { name: 'Fechar menu' }).focus();
+    const focused = async () => { await p.waitForTimeout(80); return p.evaluate(() => document.activeElement.getAttribute('aria-label')); }; await p.keyboard.press('Escape'); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu');
+    await opener.click(); await p.getByRole('button', { name: 'Fechar menu' }).click(); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu'); await opener.click(); await p.waitForTimeout(220); await p.touchscreen.tap(375, 500); await drawer.waitFor({ state: 'detached' }); assert.equal(await focused(), 'Mais: abrir menu');
+    await opener.click(); await openGroups(drawer); await drawer.getByRole('link', { name: 'Relatórios' }).click(); await drawer.waitFor({ state: 'detached' }); await p.waitForURL(/relatorios/); await p.goBack(); await p.waitForURL(/painel/); await settle(p);
     await opener.click(); await drawer.getByRole('button', { name: 'Agora não' }).click(); assert.equal(await drawer.getByRole('button', { name: 'Fazer o tutorial' }).count(), 0, 'dispensar continua valendo'); await m.done();
   }
   if (run(9)) step('lateral, gaveta, menus, tutorial, voltar e foco');

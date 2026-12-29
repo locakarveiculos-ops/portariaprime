@@ -452,15 +452,14 @@ export function RecentBatches({ onOpen }: { onOpen: (id: string) => void }) {
   const shown = list.filter((b) => b.processing > 0 || b.pending > 0);
   if (!shown.length) return null;
   return (
-    <section aria-label="Lotes recentes" className="rounded-2xl border border-line bg-surface p-3 space-y-2">
-      <p className="font-semibold">Lotes recentes</p>
-      <ul className="divide-y divide-line">
+    <section aria-label="Lotes recentes" className="dk-panel">
+      <div className="dk-bar"><h2>Lotes recentes <span className="dk-count">{shown.length}</span></h2></div>
+      <ul className="dk-rows">
         {shown.map((b) => (
-          <li key={b.id} className="py-2 flex items-center justify-between gap-2">
-            <span className="text-sm min-w-0">{b.courier} · {dateTime(b.created_at, t.tenant.timezone)} · {b.done}/{b.total} registradas
-              {b.processing > 0 && <> · <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" aria-hidden />lendo {b.processing}</span></>}
-              {b.pending > 0 && <> · <Badge tone="warning">{b.pending} pendência(s)</Badge></>}</span>
-            <Button type="button" variant="secondary" onClick={() => onOpen(b.id)}>{b.pending > 0 ? 'Resolver' : 'Ver'}</Button>
+          <li key={b.id} className="dk-line">
+            <div><p className="font-semibold">{b.courier}</p><p className="text-sm text-muted">{dateTime(b.created_at, t.tenant.timezone)} · {b.done}/{b.total} registradas
+              {b.processing > 0 && <> · <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" aria-hidden />lendo {b.processing}</span></>}</p></div>
+            <span className="dk-end">{b.pending > 0 && <Badge tone="warning">{b.pending} pendência(s)</Badge>}<Button type="button" variant="secondary" onClick={() => onOpen(b.id)}>{b.pending > 0 ? 'Resolver' : 'Ver'}</Button></span>
           </li>
         ))}
       </ul>

@@ -46,7 +46,7 @@ for (const [label, viewport] of VIEWS) {
     await noOverflow(p, `${label}/central`);
     await p.goto(`${APP}/c/demonstracao/visitantes?perfil=porteiro`);
     await p.getByRole('heading', { name: 'Visitantes' }).waitFor();
-    await p.getByRole('button', { name: 'Ler convite (QR)' }).click();
+    await p.getByRole('button', { name: /^Ler convite QR/ }).click();
     let dlg = p.getByRole('dialog', { name: 'Ler convite' });
     await dlg.getByLabel('Código do convite').fill(`PV1.${'d'.repeat(64)}`);
     await dlg.getByRole('button', { name: 'Conferir' }).click();
@@ -55,22 +55,31 @@ for (const [label, viewport] of VIEWS) {
     await p.getByRole('dialog', { name: 'Ler convite' }).waitFor({ state: 'detached' });
     await p.getByText('Paula Fictícia').first().waitFor();
     // Mesmo QR de novo: negado.
-    await p.getByRole('button', { name: 'Ler convite (QR)' }).click();
+    await p.getByRole('button', { name: /^Ler convite QR/ }).click();
     dlg = p.getByRole('dialog', { name: 'Ler convite' });
     await dlg.getByLabel('Código do convite').fill(`PV1.${'d'.repeat(64)}`);
     await dlg.getByRole('button', { name: 'Conferir' }).click();
     await dlg.getByText(/Convite usado/).waitFor();
     await p.keyboard.press('Escape');
     // Entrada manual exige quem autorizou.
-    await p.getByRole('button', { name: 'Entrada sem convite' }).click();
+    await p.getByRole('button', { name: /^Sem convite/ }).click();
     dlg = p.getByRole('dialog', { name: 'Registrar entrada' });
     await dlg.getByLabel('Unidade').selectOption({ index: 1 });
     await dlg.getByLabel('Nome', { exact: true }).fill('Roberto Prestador');
     await dlg.getByLabel('Quem autorizou').fill('Síndico');
     await dlg.getByRole('button', { name: 'Registrar entrada' }).click();
     await p.getByText('Roberto Prestador').first().waitFor();
-    const before = await p.getByRole('button', { name: 'Registrar saída' }).count();
-    await p.getByRole('button', { name: 'Registrar saída' }).first().click();
+    const before = await p.getByRole('button', { name: /^Registrar saída/ }).count();
+    // Voltar na confirmação não registra nada; confirmar registra a saída da pessoa escolhida.
+    await p.getByRole('button', { name: /^Registrar saída de Roberto Prestador/ }).click();
+    let bye = p.getByRole('dialog', { name: 'Registrar saída?' });
+    await bye.getByText('Roberto Prestador').waitFor();
+    await bye.getByRole('button', { name: 'Voltar' }).click();
+    await bye.waitFor({ state: 'detached' });
+    assert.equal(await p.getByRole('button', { name: /^Registrar saída/ }).count(), before, `${label}: Voltar mantém a visita aberta`);
+    await p.getByRole('button', { name: /^Registrar saída de Roberto Prestador/ }).click();
+    bye = p.getByRole('dialog', { name: 'Registrar saída?' });
+    await bye.getByRole('button', { name: 'Confirmar saída' }).click();
     await p.waitForFunction((n) => document.querySelectorAll('button').length && [...document.querySelectorAll('button')].filter((b) => b.textContent?.includes('Registrar saída')).length < n, before);
     await noOverflow(p, `${label}/visitantes`);
     assert.deepEqual(errors, []);

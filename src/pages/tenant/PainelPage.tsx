@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Ban, CalendarDays, ClipboardCheck, Clock3, FileWarning, MailWarning, Package, PackageCheck, PackageOpen, PackagePlus, Tablet, TriangleAlert, UserCheck, UserRoundSearch, Warehouse } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Ban, CalendarDays, ClipboardCheck, Clock3, DoorOpen, FileWarning, MailWarning, Package, PackageCheck, PackageOpen, PackagePlus, Tablet, TriangleAlert, UserCheck, UserRoundSearch, Warehouse } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
-import { navigate, onLink, query } from '../../lib/router';
+import { navigate, onLink, query, useQuery } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
 import { Analysis } from './PainelAnalise';
@@ -57,17 +57,18 @@ export function PainelPage() {
     const q = query('aba'); if (q === 'analise' || q === 'operacao') return q;
     try { return (localStorage.getItem('pp_dash_tab') as any) || 'operacao'; } catch { return 'operacao'; }
   });
+  const asked = useQuery('aba');
+  useEffect(() => { if (asked === 'analise' || asked === 'operacao') setTab(asked); }, [asked]);
   const pick = (v: 'operacao' | 'analise') => { setTab(v); try { localStorage.setItem('pp_dash_tab', v); } catch { /* ok */ } };
   return (
     <div className="space-y-4">
       <HeadSlot>
-        <h1 className="text-2xl font-semibold">Visão geral</h1>
-        <div role="tablist" className="inline-flex rounded-xl border border-line bg-surface p-1" data-tour="painel-abas">
+        <div className="dk-head"><div className="dk-head-text"><h1>Visão geral</h1></div><div className="dk-head-actions">
+        <div role="tablist" aria-label="Visões do painel" className="dk-seg" data-tour="painel-abas">
           {(['operacao', 'analise'] as const).map((v) => (
-            <button key={v} role="tab" aria-selected={tab === v} onClick={() => pick(v)}
-              className={`px-4 min-h-10 rounded-lg text-sm font-medium ${tab === v ? 'bg-primary text-primary-fg' : 'text-text hover:bg-surface-2'}`}>{v === 'operacao' ? 'Operação' : 'Análise'}</button>
+            <button key={v} role="tab" aria-selected={tab === v} onClick={() => pick(v)}>{v === 'operacao' ? 'Operação' : 'Análise'}</button>
           ))}
-        </div>
+        </div></div></div>
       </HeadSlot>
       {tab === 'operacao' ? <Operation /> : <Analysis />}
     </div>
@@ -180,6 +181,7 @@ function Operation() {
             <div className="at-today-actions">
               {t.isStaff && <Button onClick={() => navigate(`${base}/portaria?aba=receber`)}><PackagePlus className="w-4 h-4" aria-hidden /> Receber</Button>}
               {t.isStaff && <Button variant="secondary" onClick={() => navigate(`${base}/portaria?aba=entregar`)}><PackageCheck className="w-4 h-4" aria-hidden /> Entregar</Button>}
+              {t.isStaff && t.hasModule('visitors') && <Button variant="secondary" onClick={() => navigate(`${base}/visitantes`)}><DoorOpen className="w-4 h-4" aria-hidden /> Abrir atendimento</Button>}
               {t.can('approve') && a.access_requests > 0 && <Button variant="secondary" onClick={() => navigate(`${base}/pessoas?aba=solicitacoes`)}><UserCheck className="w-4 h-4" aria-hidden /> Aprovar cadastros</Button>}
               {t.isStaff && <Button variant="ghost" className="at-totem" onClick={() => navigate(`${base}/totem-equipe`)}><Tablet className="w-4 h-4" aria-hidden /> Abrir totem</Button>}
             </div>
