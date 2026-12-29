@@ -200,7 +200,7 @@ function gateway() {
     const p = http.request({ host: '127.0.0.1', port: hit[1], path: req.url.slice(hit[0].length) || '/', method: req.method, headers }, (up) => {
       res.writeHead(up.statusCode, { ...up.headers, ...cors }); up.pipe(res);
     });
-    p.on('error', (e) => { res.writeHead(502, cors); res.end(JSON.stringify({ message: e.message })); });
+    p.on('error', (e) => { if (res.headersSent) return res.destroy(); res.writeHead(502, cors); res.end(JSON.stringify({ message: e.message })); });
     req.pipe(p);
   }).listen(PORTS.gateway, '127.0.0.1');
   void state;

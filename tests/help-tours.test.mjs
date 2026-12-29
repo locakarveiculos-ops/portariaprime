@@ -17,8 +17,10 @@ test('busca ignora acentos e entende sinônimos', () => {
   assert.equal(searchArticles(ARTICLES, 'xyzzy inexistente').length, 0);
 });
 
+// Os blocos do atendimento recebem o alvo pela propriedade `tour` e o repassam como data-tour (desk.tsx).
 test('todo alvo de tour existe como data-tour no código', () => {
-  for (const t of TOURS) for (const s of t.steps) assert.ok(code.includes(`data-tour="${s.target}"`), `${t.id}: alvo ${s.target} ausente`);
+  assert.match(code, /data-tour=\{tour\}/);
+  for (const t of TOURS) for (const s of t.steps) assert.ok(new RegExp(`\\btour=(\\{[^}]*)?["']${s.target}["']`).test(code), `${t.id}: alvo ${s.target} ausente`);
 });
 
 test('artigos e tours se referenciam corretamente', () => {
