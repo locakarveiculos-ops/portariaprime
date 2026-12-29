@@ -23,7 +23,7 @@ for (const [label, viewport] of [['celular', { width: 390, height: 844 }], ['des
   assert.equal(await thread.getByLabel('Mensagem').inputValue(), '');
   // Busca filtra a lista.
   if (label === 'celular') await thread.getByRole('button', { name: 'Voltar para as conversas' }).click();
-  await list.getByPlaceholder('Nome, unidade ou telefone').fill('A 102');
+  await list.getByPlaceholder('Nome, unidade, telefone ou mensagem').fill('A 102');
   assert.equal(await list.getByRole('button').count(), 1);
   // Item do menu lateral (desktop) aponta para a página.
   if (label === 'desktop') assert.ok(await page.getByRole('link', { name: 'Conversas do WhatsApp' }).count());
