@@ -117,7 +117,7 @@ function Operation() {
     [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`, Ban, 'danger'],
     [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`, UserRoundSearch, 'warning'],
     [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`, UserCheck, 'warning'],
-    [a.stale_packages, `Encomendas aguardando há mais de ${d.stale_hours} h`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1`, Clock3, 'warning'],
+    [a.stale_packages, `Encomendas aguardando há ${d.stale_hours} h ou mais`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`, Clock3, 'warning'],
     [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`, Warehouse, 'warning'],
     [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, MailWarning, 'danger'],
     [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, FileWarning, 'danger'],
@@ -153,7 +153,7 @@ function Operation() {
         <div className="at-primary">
           <div className="at-kpis" data-tour="painel-kpis">
             <Indicator icon={Package} tone="action" label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} />
-            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Acima de ${d.stale_hours} h`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1`} />
+            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Há ${d.stale_hours} h ou mais`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`} />
             <Indicator icon={Warehouse} tone="neutral" label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} />
           </div>
           {t.hasModule('visitors') && <div className="at-visitors"><ConciergeKpis /></div>}
@@ -188,6 +188,7 @@ function Operation() {
           </Card>
           <Card className="at-places" data-tour="painel-ocupacao">
             <h2>Ocupação por local</h2>
+            {t.link.role === 'admin' && t.hasModule('capacity_forecast') && <a className="underline text-sm font-semibold inline-flex items-center min-h-11" href={`${base}/areas?a=previsao-lotacao`} onClick={onLink}>Ver previsão dos próximos dias</a>}
             {d.locations.length === 0 ? <div className="at-places-empty"><Warehouse aria-hidden /><Empty title="Nenhum local de guarda">Cadastre estantes em Configurações › Operação e armazenamento.</Empty></div> : (
               <ul>
                 {d.locations.slice(0, 10).map((o: any) => {

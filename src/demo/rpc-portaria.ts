@@ -38,7 +38,7 @@ const versionOf = (p: { id: string; unit_id: string | null; carrier: string; tra
 const snap = (p: { unit_id: string | null; carrier: string; tracking_code: string | null; recipient_name: string | null }) =>
   ({ unit_id: p.unit_id, unit: unitText(p.unit_id), recipient_name: p.recipient_name, tracking_code: p.tracking_code, carrier: p.carrier });
 const dm = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ');
-const nextNotice = (p: { received_at: string; notice_at?: string }) => new Date(Math.max(new Date(p.received_at).getTime() + 72 * 3600_000, p.notice_at ? new Date(p.notice_at).getTime() + 24 * 3600_000 : 0)).toISOString();
+export const nextNotice = (p: { received_at: string; notice_at?: string }) => new Date(Math.max(new Date(p.received_at).getTime() + 72 * 3600_000, p.notice_at ? new Date(p.notice_at).getTime() + 24 * 3600_000 : 0)).toISOString();
 const blank = (v: unknown) => String(v ?? '').trim() || null;
 
 export const PORTARIA_HANDLERS: Record<string, Handler> = {
@@ -74,6 +74,17 @@ export const PORTARIA_HANDLERS: Record<string, Handler> = {
   },
   package_notice_state: (a) => { tenant(a); admin(); return store.s.packages.filter((p) => WAITING.includes(p.status) && !p.rejected_at && Date.now() - new Date(p.received_at).getTime() >= 72 * 3600_000)
     .map((p) => { const next = nextNotice(p); return { id: p.id, last_at: p.notice_at ?? null, next_at: next, can_send: next <= nowIso() }; }); },
+  // Fila simulada: e-mail e notificação ficam "na fila" porque nada sai do navegador. O WhatsApp aparece como o contato pediu.
+  package_notice_status: (a) => {
+    tenant(a); staff();
+    const event = a.p_event || 'package_received';
+    return { as_of: nowIso(), items: store.s.packages.filter((p) => (a.p_packages || []).includes(p.id)).map((p) => {
+      const people = store.s.memberships.filter((m) => m.role === 'morador' && m.status === 'active' && m.unit_id === p.unit_id).length, later = event === 'package_received' && !store.released(p) ? p.resident_release_at ?? null : null;
+      const contacts = store.s.contacts.filter((c) => c.unit_id === p.unit_id && c.active), n = { whatsapp: contacts.filter((c) => c.phone && c.notify_whatsapp).length, email: contacts.filter((c) => c.email && c.notify_email).length, push: people };
+      return { id: p.id, registered_at: event === 'package_picked_up' ? p.picked_up_at : p.received_at, release_at: later, app: people,
+        channels: (['whatsapp', 'email', 'push'] as const).filter((k) => n[k]).map((channel) => ({ channel, fila: n[channel], enviado: 0, confirmado: 0, falha: 0, sem_retorno: 0, desligado: 0, next_at: later })) };
+    }) };
+  },
   package_notice_send: (a) => {
     tenant(a); admin();
     const p = waiting(a.p_package), last = p.notice_at, people = store.s.memberships.filter((m) => m.role === 'morador' && m.status === 'active' && m.unit_id === p.unit_id).length;

@@ -42,12 +42,12 @@ export const DASH_HANDLERS: Record<string, Handler> = {
     tenant(a); admin();
     const now = nowIso(), today = ymd(now);
     const waiting = store.s.packages.filter((p) => WAITING.includes(p.status));
-    const stale = waiting.filter((p) => h(p.received_at, now) > 48).length;
+    const limit = Math.min(Math.max(Number(a.p_stale_hours) || 72, 1), 720), stale = waiting.filter((p) => h(p.received_at, now) >= limit).length;
     const locations = STORAGE.filter((s) => s.active).map((s) => ({ id: s.id, code: s.code, rack: s.rack, shelf: s.shelf, used: used(s.id), capacity: s.capacity, is_contingency: s.is_contingency }));
     const events = store.s.packages.flatMap((p) => [{ id: p.id, kind: 'received', unit: unitText(p.unit_id), carrier: p.carrier, at: p.received_at },
       ...(p.picked_up_at ? [{ id: p.id, kind: 'picked', unit: unitText(p.unit_id), carrier: p.carrier, at: p.picked_up_at }] : [])]);
     return {
-      waiting_now: waiting.length, unstored_now: 0, stale_hours: 48, stale_now: stale, timezone: TZ, as_of: now,
+      waiting_now: waiting.length, unstored_now: 0, stale_hours: limit, stale_now: stale, timezone: TZ, as_of: now,
       received_today: store.s.packages.filter((p) => ymd(p.received_at) === today).length,
       picked_today: store.s.packages.filter((p) => p.picked_up_at && ymd(p.picked_up_at) === today).length,
       attention: { access_requests: store.s.requests.filter((r) => r.status === 'pending').length, stale_packages: stale,
@@ -91,7 +91,7 @@ export const DASH_HANDLERS: Record<string, Handler> = {
       from, to, previous: { from: prevFrom, to: prevTo }, filters: f, timezone: TZ, as_of: now, granularity: 'day',
       received: kpi(rec.length, recPrev.length), delivered: kpi(del.length, delPrev.length), units_moved: kpi(unitsMoved(rec), unitsMoved(recPrev)),
       cohort: { rate: ratio(cohortPicked, rec.length), received: rec.length, picked: cohortPicked },
-      pending_now: pending.length, overdue_now: age.filter((x) => x > 72).length, overdue_hours: 72,
+      pending_now: pending.length, overdue_now: age.filter((x) => x >= 72).length, overdue_hours: 72,
       pickup_time: { avg_h: avg(wait(del)), median_h: median(wait(del)), avg_h_previous: avg(wait(delPrev)),
         change: (() => { const x = avg(wait(del)), y = avg(wait(delPrev)); return x != null && y ? change(x, y) : null; })(), n: del.length },
       efficiency: { within_24h: within(del, 24), within_48h: within(del, 48), within_48h_previous: within(delPrev, 48),

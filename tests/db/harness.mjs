@@ -8,13 +8,19 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// O banco aberto a partir da cópia mantém um temporizador interno do PGlite que impediria o processo de terminar.
+const later = globalThis.setTimeout;
+globalThis.setTimeout = Object.assign((fn, ...rest) => { const t = later(fn, ...rest); if (typeof fn === 'function' && String(fn).includes('_emscripten_timeout')) t.unref?.(); return t; }, later);
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** skip: deixa de fora as migrations que casam com a expressão (simula ambiente que recebeu outras, mais novas, antes delas). */
 /** before: aplica só as migrations anteriores a esse nome (simula dados criados antes dela; use applyMigration depois). */
 export async function createDb({ seed = false, before = null, skip = null, legacyPlans = true } = {}) {
   const dir = join(root, 'supabase/migrations');
-  const files = readdirSync(dir).filter((f) => f.endsWith('.sql') && (!before || f < before) && !skip?.test(f)).sort();
+  // PP_E75=encomendas: durante a construção, só as migrations comuns e as do próprio grupo.
+  const mine = process.env.PP_E75 && new RegExp(`_e75_(core|correcoes|${process.env.PP_E75})`);
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql') && (!mine || !f.includes('_e75_') || mine.test(f)) && (!before || f < before) && !skip?.test(f)).sort();
   const db = await migrated([['supabase-shim', join(root, 'tests/db/supabase-shim.sql')], ...files.map((f) => [f, join(dir, f)])]);
   await db.exec(`insert into app.config values ('test_clock', 'on')`);
   // Cenários antigos provisionam nos planos legados (fora da venda desde 20261216000100); legacyPlans:false testa a regra real.

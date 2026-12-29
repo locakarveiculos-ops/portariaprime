@@ -31,8 +31,10 @@ Texto integral do pedido: `Portaria_Prime_Claude_Code_75.txt` (kit). Leia a sua 
 
 ## Testes
 - `tests/db/e75-<grupo>.test.mjs` com `item(['A1', 'PP-08'], 'o que prova', ...)`. Cada aceite do texto vira asserção, inclusive as negações, outro condomínio (`sindB`, `B`), ex-morador, módulo desligado e repetição do mesmo pedido. Rode só os seus arquivos: `node --test tests/db/e75-<grupo>.test.mjs`. A máquina é compartilhada: nada de suíte completa, no máximo um processo de teste por vez, com `--test-concurrency=1`. O arnês guarda o banco migrado em cópia; a primeira execução depois de mudar uma migration é mais lenta.
+- Rode com `PP_E75=<grupo>` na frente (ex.: `PP_E75=rotina node --test ...`): o banco de ensaio leva só as migrations comuns e as suas, sem quebrar com o trabalho em andamento dos outros. Rode uma vez sem a variável no fim.
 - `DISPUTES` em `tests/lab/e75/<grupo>.mjs`: disputas para o PostgreSQL real com conexões independentes (quem integra executa).
 - `tests/e2e/e75-<grupo>.mjs`: percurso na demonstração por perfil. Aceita `APP=` e `CHROME_BIN`, só loopback, sem rede externa, 320, 390 e 1366 px, claro e escuro. Imprime `A1 · OK · ...` por item.
+- Servidor de tela: `node scripts/dev-stable.mjs <porta>`. Não recarrega sozinho quando outra pessoa salva um arquivo (o Vite comum recarrega e derruba o percurso). Reinicie para ver mudanças suas.
 - Lógica pura de navegador ou servidor: `tests/api/e75-<grupo>.test.mjs`.
 - `npx tsc --noEmit` e `npx tsc -p tsconfig.api.json` limpos para os seus arquivos; `npx tsx --test tests/ops-frontend.test.mjs` verde nas suas áreas.
 - Prova vermelha: ao menos uma regra crítica por item deve falhar quando a trava é retirada.

@@ -4,7 +4,7 @@ import { ChevronRight, Search } from 'lucide-react';
 import { useTenant } from '../../lib/tenant';
 import { navigate, query } from '../../lib/router';
 import { dateTime } from '../../lib/format';
-import { Alert, Input, Select } from '../../components/ui';
+import { Alert, Input, Select, Spinner } from '../../components/ui';
 import { PageHead } from '../../components/desk';
 import { ReceiptLayoutCard } from './ReceiptLayoutCard';
 import { PortalCard } from './PortalCard';
@@ -20,8 +20,11 @@ import { DevicesCard } from './config/DevicesCard';
 import { PrivacyTermCard } from './config/PrivacyTermCard';
 import { PickupPhotoCard } from './config/PickupPhotoCard';
 import { DivulgacaoCard } from './config/DivulgacaoCard';
-
 import { ConciergeSettingsCard } from './portaria/ConciergeParts';
+import { DEMO } from '../../demo/mode';
+
+// O assistente foi desligado nos condomínios em 10/12/2026. Só a demonstração mostra o simulador, com dados fictícios e sem rede.
+const AssistantCard = React.lazy(() => import('./config/AssistantCard').then((m) => ({ default: m.AssistantCard })));
 
 type T = ReturnType<typeof useTenant>;
 interface Mod { id: string; title: string; desc: string; keys: string; allowed: (t: T) => boolean; render: (t: T) => React.ReactNode }
@@ -43,6 +46,8 @@ export const MODULES: Mod[] = [
     allowed: settings, render: () => <StorageCard /> },
   { id: 'equipe', title: 'Equipe e permissões', desc: 'Porteiros, administradores, convites e revogações.', keys: 'equipe porteiro administrador sindico convite permissao revogar acesso',
     allowed: (t) => t.can('team') || settings(t), render: (t) => <>{t.can('team') && <TeamCard />}<OrgLinkCard /></> },
+  ...(DEMO ? [{ id: 'assistente', title: 'Simulador do WhatsApp', desc: 'Converse com o assistente de demonstração. Nada é enviado.', keys: 'assistente ia whatsapp simulador teste numero nivel',
+    allowed: (t: T) => t.link.role === 'admin', render: () => <React.Suspense fallback={<Spinner />}><AssistantCard /></React.Suspense> }] : []),
   { id: 'visitantes', title: 'Visitantes e portaria', desc: 'Validade dos convites, entradas por convite, documento e avisos ao morador.',
     keys: 'visitante visita convite qr prestador portaria validade documento entrada',
     allowed: (t) => settings(t) && t.hasModule('visitors'), render: () => <ConciergeSettingsCard /> },

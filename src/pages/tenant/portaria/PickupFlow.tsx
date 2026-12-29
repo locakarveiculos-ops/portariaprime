@@ -9,6 +9,7 @@ import { locationName, matchUnits, type PackageRow } from '../../../lib/packages
 import { setCaptureBusy } from '../../../lib/capture';
 import { Alert, Button, Field, Input, Modal, Select } from '../../../components/ui';
 import { PrimeSteps } from '../../prime/context';
+import { NoticeStatus } from '../../../components/NoticeStatus';
 import { QrCodeScanner } from '../../../components/QrCodeScanner';
 import { SignaturePad } from '../../../components/SignaturePad';
 import { CameraCapture } from '../../../components/CameraCapture';
@@ -367,7 +368,8 @@ export function PickupModal({ start, waiting, onClose, onDone, onReceipt }: {
 
       {step === 4 && (
         <div className="space-y-3">
-          <Alert tone="success">Entrega registrada. Moradores da unidade avisados.</Alert>
+          <Alert tone="success">Entrega registrada.</Alert>
+          <NoticeStatus packages={results.map((r) => r.id)} event="package_picked_up" />
           {photoResult && <Alert tone="warning">{photoResult}</Alert>}
           <p className="text-sm">{where} · retirada por <strong>{who}</strong></p>
           <ul className="divide-y divide-line text-sm" aria-label="Encomendas entregues">

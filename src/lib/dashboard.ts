@@ -108,7 +108,7 @@ export function insights(d: any, labels: UnitLabels = DEFAULT_UNIT_LABELS): Insi
     out.push({ id: 'units', text: `${c.top_units} ${c.top_units === 1 ? 'unidade concentra' : 'unidades concentram'} ${pct(c.top_received / c.total_received)} do volume recebido.`,
       basis: `${num(c.top_received)} de ${num(c.total_received)} · ${num(d.units_moved.value)} unidades movimentadas` });
   }
-  if (d.overdue_now > 0) out.push({ id: 'overdue', tone: 'warning', text: `Há encomendas aguardando há mais de ${d.overdue_hours} h.`, basis: `${num(d.overdue_now)} de ${num(d.pending_now)} aguardando` });
+  if (d.overdue_now > 0) out.push({ id: 'overdue', tone: 'warning', text: `Há encomendas aguardando há ${d.overdue_hours} h ou mais.`, basis: `${num(d.overdue_now)} de ${num(d.pending_now)} aguardando` });
   return out;
 }
 
@@ -130,7 +130,7 @@ export function exportTables(d: any, ranking: any[], tenantName: string, labels:
     ['Entregues', d.delivered.value, d.delivered.previous, ch(d.delivered)],
     ['Taxa de retirada (coorte)', pct(d.cohort.rate, 1), '', ''],
     ['Aguardando retirada agora', d.pending_now, '', ''],
-    [`Atrasadas (> ${d.overdue_hours} h)`, d.overdue_now, '', ''],
+    [`Atrasadas (${d.overdue_hours} h ou mais)`, d.overdue_now, '', ''],
     ['Tempo médio até retirada (h)', d.pickup_time.avg_h, d.pickup_time.avg_h_previous, ch(d.pickup_time)],
     ['Mediana até retirada (h)', d.pickup_time.median_h, '', ''],
     ['Unidades movimentadas', d.units_moved.value, d.units_moved.previous, ch(d.units_moved)],

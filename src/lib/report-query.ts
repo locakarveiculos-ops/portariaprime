@@ -47,7 +47,7 @@ export function parseReportQuery(text: string, ctx: QueryContext): ParsedQuery {
   else if (/ (ultima|nesta|esta) semana /.test(q)) { f.received_from = addDays(ctx.today, -6); f.received_to = ctx.today; understood.push('últimos 7 dias'); }
   else if (mm) { const mi = MONTHS.indexOf(mm[1]) + 1; const yy = mm[2] ? Number(mm[2]) : (mi > m ? y - 1 : y); f.received_from = `${yy}-${pad(mi)}-01`; f.received_to = `${yy}-${pad(mi)}-${lastDay(yy, mi)}`; understood.push(`${mm[1]} de ${yy}`); }
   else if (q.match(/ (?:em|de|no ano de|ano) (20\d\d) /)) { const yy = q.match(/ (?:em|de|no ano de|ano) (20\d\d) /)![1]; f.received_from = `${yy}-01-01`; f.received_to = `${yy}-12-31`; understood.push(`ano de ${yy}`); }
-  if (/ (paradas?|ha mais de) (3 dias|72 ?h|72 horas|tres dias) /.test(q)) { f.status = 'PENDENTES'; f.received_to = addDays(ctx.today, -3); delete f.received_from; understood.push('paradas há mais de 72 h'); }
+  if (/ (paradas?|ha mais de) (3 dias|72 ?h|72 horas|tres dias) /.test(q)) { f.status = 'PENDENTES'; f.waiting_hours = '72'; delete f.received_from; delete f.received_to; understood.push('paradas há 72 h ou mais'); }
 
   // Bloco: "bloco A", "torre 2". Só se existir no condomínio.
   const bm = q.match(/ (?:bloco|torre|bl) ([\p{L}\p{N}]{1,10}) /u);

@@ -35,7 +35,7 @@ test('períodos, situação e origem', () => {
   assert.deepEqual(p('encomendas de dezembro').filters, { received_from: '2025-12-01', received_to: '2025-12-31' }, 'mês futuro = ano anterior');
   assert.deepEqual(p('mês passado shopee').filters, { received_from: '2026-10-01', received_to: '2026-10-31', carrier: 'Shopee' });
   assert.deepEqual(p('últimos 7 dias').filters, { received_from: '2026-10-29', received_to: '2026-11-04' });
-  assert.deepEqual(p('paradas há mais de 72 horas').filters, { status: 'PENDENTES', received_to: '2026-11-01' });
+  assert.deepEqual(p('paradas há mais de 72 horas').filters, { status: 'PENDENTES', waiting_hours: '72' }, 'tempo decorrido, nunca o dia inteiro de três dias atrás');
   assert.equal(p('encomendas do mercado livre em 2025').filters.carrier, 'Mercado Livre');
   assert.deepEqual(p('fevereiro de 2024').filters, { received_from: '2024-02-01', received_to: '2024-02-29' }, 'bissexto');
   assert.deepEqual(p('top 5 apartamentos').ranking, 5);

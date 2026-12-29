@@ -15,6 +15,7 @@ import { GalleryPhoto, PhotoGallery, preparePhoto, uploadGallery } from '../../.
 import { DemoLabelSample } from '../../../demo/samples';
 import { PrimeSteps } from '../../prime/context';
 import { CourierPicker } from './CourierPicker';
+import { NoticeStatus } from '../../../components/NoticeStatus';
 import { CarrierChoice, CarrierLogo } from '../../../components/CarrierLogo';
 
 interface Match {
@@ -72,7 +73,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
   const [avail, setAvail] = useState<StorageLoc[] | null>(null);
   const [stored, setStored] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [done, setDone] = useState<string[]>([]);
+  const [done, setDone] = useState<string[]>([]), [registered, setRegistered] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const photo = photos[0]?.blob || null;
   const photoSha = photos[0]?.sha || null;
@@ -239,7 +240,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       setDone((d) => [...d, `${where}${recipient.trim() ? ` · ${recipient.trim()}` : ''}${volume.trim() ? ` · ${volume.trim()}` : ''}${tracking ? ` · ${tracking}` : ''}${chosen ? ` · ${locationName(chosen)}` : pkg.storage_code ? ` · ${pkg.storage_code}` : ''}`]);
       remember(t.tenant.id, 'carrier', carrier);
       remember(t.tenant.id, 'volume', volume);
-      key.current = newKey();
+      key.current = newKey(); setRegistered(pkg.id);
       savedPackage.current = null;
       photos.forEach((p) => URL.revokeObjectURL(p.url));
       // Entregador, transportadora e porteiro ficam para a próxima encomenda da mesma entrega.
@@ -247,7 +248,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       setTracking(''); setRecipient(''); setNotes(''); setVolume(''); setUnidentified(''); setUnitId(null); setUnitQuery('');
       if (!preregistered) { setLoc(''); refreshAvail(); }
       onDone();
-      if (preregistered) { toast.success(`Recebimento confirmado para ${where}. Moradores da unidade avisados.`); onClose(); } else setStep(3);
+      if (preregistered) { toast.success(`Recebimento confirmado para ${where}. O aviso ao morador entrou na fila.`); onClose(); } else setStep(3);
     } catch (err: any) {
       // Outro volume do mesmo envio (ou número de nota lido como rastreio) esbarra no rastreio já pendente: dizer a saída.
       setError(/Já existe uma encomenda pendente com o rastreio/.test(err.message || '')
@@ -426,7 +427,8 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
 
       {step === 3 && (
         <div className="space-y-4">
-          <Alert tone="success">Encomenda registrada para {done[done.length - 1]}. Moradores da unidade avisados.</Alert>
+          <Alert tone="success">Encomenda registrada para {done[done.length - 1]}.</Alert>
+          {registered && <NoticeStatus packages={[registered]} />}
           <p className="text-sm text-muted">{done.length} encomenda(s) de <span className="text-text font-medium">{courier}</span> até agora. Tem mais alguma deste entregador?</p>
         </div>
       )}

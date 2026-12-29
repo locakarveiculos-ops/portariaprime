@@ -272,7 +272,7 @@ export function Analysis() {
             <KpiCard label="Entregues no período" value={num(d.delivered.value)} hint={<Change {...d.delivered} />} />
             <KpiCard label="Taxa de retirada" value={pct(d.cohort.rate)} hint={d.cohort.received ? `${num(d.cohort.picked)} de ${num(d.cohort.received)} recebidas no período já retiradas` : 'Sem recebidas no período'} />
             <KpiCard label="Aguardando retirada agora" value={num(d.pending_now)} hint="independe do período" />
-            <KpiCard label={`Atrasadas (> ${d.overdue_hours} h)`} value={num(d.overdue_now)} tone={d.overdue_now ? 'warning' : undefined} hint="aguardando agora" />
+            <KpiCard label={`Atrasadas (${d.overdue_hours} h ou mais)`} value={num(d.overdue_now)} tone={d.overdue_now ? 'warning' : undefined} hint="aguardando agora" />
             <KpiCard label="Tempo médio até retirada" value={hours(d.pickup_time.avg_h)}
               hint={d.pickup_time.n ? <><span>mediana {hours(d.pickup_time.median_h)} · </span><Change value={d.pickup_time.avg_h} previous={d.pickup_time.avg_h_previous} change={d.pickup_time.change} invert fmt={hours} /></> : 'Sem entregas no período'} />
             <KpiCard label="Unidades movimentadas" value={num(d.units_moved.value)} hint={<Change {...d.units_moved} />} />
@@ -352,7 +352,7 @@ export function Analysis() {
             <Card className="min-w-0">
               <p className="font-semibold mb-2">Aguardando agora, por tempo</p>
               <ul className="grid grid-cols-2 min-[360px]:grid-cols-4 gap-2 text-center mb-3">
-                {([['lt24', 'Até 24 h'], ['h24_48', '24–48 h'], ['h48_72', '48–72 h'], ['gt72', '> 72 h']] as const).map(([k, l]) => (
+                {([['lt24', 'Até 24 h'], ['h24_48', '24–48 h'], ['h48_72', '48–72 h'], ['gt72', '72 h ou mais']] as const).map(([k, l]) => (
                   <li key={k} className={`rounded-xl p-2 ${k === 'gt72' && d.aging_now[k] ? 'bg-warning-bg text-warning' : 'bg-surface-2'}`}>
                     <p className="text-xl font-semibold tabular-nums">{num(d.aging_now[k])}</p><p className="text-xs">{l}</p></li>
                 ))}
@@ -364,7 +364,7 @@ export function Analysis() {
                     <li key={k} className="py-1.5 flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate">{unitLabel(o.block, o.unit, labels)} <span className="text-muted">· {dateTime(o.received_at, tz)}</span></span>
                       <span className="shrink-0 flex items-center gap-2"><span className="tabular-nums">{o.hours < 48 ? `${Math.round(o.hours)} h` : `${Math.floor(o.hours / 24)} d`}</span>
-                        <Badge tone={o.hours > d.overdue_hours ? 'warning' : 'neutral'}>{STATUS_LABEL[o.status]}</Badge></span>
+                        <Badge tone={o.hours >= d.overdue_hours ? 'warning' : 'neutral'}>{STATUS_LABEL[o.status]}</Badge></span>
                     </li>
                   ))}
                 </ul>

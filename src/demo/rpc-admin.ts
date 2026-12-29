@@ -1,6 +1,7 @@
 import { TENANT } from './mode';
-import { nowIso, store, type User } from './store';
-import { admin, fail, pkgRow, PENDING, staff, tenant, unitText, type Handler } from './rpc';
+import { nowIso, store, type Pkg, type User } from './store';
+import { nextNotice } from './rpc-portaria';
+import { admin, fail, pkgRow, PENDING, staff, tenant, unitText, WAITING, type Handler } from './rpc';
 
 /** Síndico: pessoas, unidades e relatórios. */
 const memberUnits = (userId: string) => store.s.memberships.filter((m) => m.user_id === userId && m.unit_id)
@@ -28,12 +29,17 @@ function addUnits(rows: { block: string | null; label: string }[], dry: boolean)
   return { valid: !errors.length, errors, preview: ok, count: ok.length, written: dry || errors.length ? 0 : ok.length };
 }
 
+/** Mesmo instante no total, na lista e na exportação; nunca no futuro. */
+const reportAsOf = (f: Record<string, string>) => Math.min(f.as_of ? Date.parse(f.as_of) : Date.now(), Date.now());
+const noticeSet = (p: Pkg) => (p.rejected_at ? 'recusada' : nextNotice(p) <= nowIso() ? 'agora' : 'depois');
 function reportPkgs(f: Record<string, string>) {
   const q = (f.search || '').toLowerCase(), rec = (f.recipient || '').toLowerCase();
   const st = f.status === 'PENDENTES' ? PENDING : f.status ? [f.status] : null;
   const d = (x: string, end = false) => new Date(`${x}T${end ? '23:59:59.999' : '00:00:00'}-03:00`).toISOString();
+  const cut = f.waiting_hours ? reportAsOf(f) - Number(f.waiting_hours) * 3600_000 : null;
   return store.s.packages.filter((p) => {
     const u = store.unit(p.unit_id);
+    if (cut !== null && !(WAITING.includes(p.status) && Date.parse(p.received_at) <= cut && (!f.notice || noticeSet(p) === f.notice))) return false;
     return (!f.block || norm(u?.block) === norm(f.block)) && (!f.unit || p.unit_id === f.unit) && (!f.carrier || p.carrier === f.carrier) && (!st || st.includes(p.status))
       && (!f.received_from || p.received_at >= d(f.received_from)) && (!f.received_to || p.received_at <= d(f.received_to, true))
       && (!f.picked_from || (p.picked_up_at || '') >= d(f.picked_from)) && (!f.picked_to || (p.picked_up_at && p.picked_up_at <= d(f.picked_to, true)))
@@ -174,7 +180,7 @@ export const ADMIN_HANDLERS: Record<string, Handler> = {
         protocol: store.s.receipts.find((x) => x.package_id === p.id)?.protocol ?? null, recipient_name: p.recipient_name, status: p.status, received_at: p.received_at,
         received_by_name: p.received_by_name, picked_up_at: p.picked_up_at, picked_up_by_name: p.picked_up_by_name,
         delivered_by_name: store.s.users.find((u) => u.id === p.delivered_by)?.full_name ?? null,
-        hours_waiting: hoursBetween(p.received_at, p.picked_up_at || nowIso()), registered_via: p.registered_via, resolution_reason: p.resolution_reason };
+        hours_waiting: hoursBetween(p.received_at, p.picked_up_at || nowIso()), rejected_at: p.rejected_at ?? null, late: WAITING.includes(p.status) && Date.now() - Date.parse(p.received_at) >= 72 * 3600_000, registered_via: p.registered_via, resolution_reason: p.resolution_reason };
     });
   },
   report_packages_summary: (a) => {
@@ -183,7 +189,8 @@ export const ADMIN_HANDLERS: Record<string, Handler> = {
     const picked = rows.filter((p) => p.picked_up_at);
     const count = (key: (p: (typeof rows)[number]) => string) => [...rows.reduce((m, p) => m.set(key(p), (m.get(key(p)) || 0) + 1), new Map<string, number>())]
       .map(([k, n]) => ({ k, n })).sort((x, y) => y.n - x.n);
-    return { total: rows.length, pending: rows.filter((p) => PENDING.includes(p.status)).length, picked: picked.length,
+    const of = (k: string) => rows.filter((p) => noticeSet(p) === k).length, f = a.p_filters || {};
+    return { as_of: new Date(reportAsOf(f)).toISOString(), late: f.waiting_hours ? { hours: Number(f.waiting_hours), agora: of('agora'), depois: of('depois'), recusada: of('recusada') } : null, total: rows.length, pending: rows.filter((p) => PENDING.includes(p.status)).length, picked: picked.length,
       exceptions: rows.filter((p) => ['DEVOLVIDA', 'CANCELADA', 'EXTRAVIADA'].includes(p.status)).length,
       avg_pickup_h: picked.length ? Math.round(picked.reduce((s, p) => s + hoursBetween(p.received_at, p.picked_up_at!), 0) / picked.length * 10) / 10 : null,
       by_carrier: count((p) => p.carrier).map(({ k, n }) => ({ carrier: k, n })), top_units: count((p) => unitText(p.unit_id) || '—').slice(0, 10).map(({ k, n }) => ({ unit: k, n })) };

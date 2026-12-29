@@ -68,13 +68,13 @@ function OrgView({ id }: { id: string }) {
     <h1 className="text-2xl font-semibold flex items-center gap-2"><Building2 className="w-6 h-6" aria-hidden /> {org.name}</h1>
     <section className="space-y-3" aria-label="Carteira">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[['Condomínios', rows.length], ['Aguardando retirada', total('waiting_now')], ['Acima de 72 h', total('stale_now')], ['Falhas de aviso', total('notification_failures')]].map(([l, v]) =>
+        {[['Condomínios', rows.length], ['Aguardando retirada', total('waiting_now')], ['Há 72 h ou mais', total('stale_now')], ['Falhas de aviso', total('notification_failures')]].map(([l, v]) =>
           <Card key={l as string}><p className="text-sm text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums">{v}</p></Card>)}
       </div>
       {rows.length === 0 ? <Card><Empty title="Nenhum condomínio autorizou ainda">{admin ? 'Peça o vínculo abaixo; o síndico aprova em Configurações › Equipe.' : 'Aguarde a aprovação dos síndicos.'}</Empty></Card> : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-muted border-b border-line">{['Condomínio', 'Aguardando agora', 'Acima de 72 h', 'Ocupação', 'Falhas de aviso', 'Situação comercial', ''].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+            <thead><tr className="text-left text-muted border-b border-line">{['Condomínio', 'Aguardando agora', 'Há 72 h ou mais', 'Ocupação', 'Falhas de aviso', 'Situação comercial', ''].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
             <tbody>{rows.map((r) => <tr key={r.tenant_id} className="border-b border-line last:border-0">
               <td className="px-3 py-2 font-medium">{r.name}</td>
               <td className="px-3 py-2 tabular-nums">{r.waiting_now}</td>
@@ -87,7 +87,7 @@ function OrgView({ id }: { id: string }) {
           </table>
         </div>
       )}
-      <p className="text-xs text-muted">Atualizado agora. “Acima de 72 h”: encomendas aguardando retirada há mais de 72 horas. Ocupação considera só locais com capacidade cadastrada.</p>
+      <p className="text-xs text-muted">Atualizado agora. “Há 72 h ou mais”: encomendas aguardando retirada há 72 horas ou mais. Ocupação considera só locais com capacidade cadastrada.</p>
     </section>
     <OrgOps org={id} />
     <Links org={org} admin={admin} onChange={load} />
@@ -103,7 +103,7 @@ function Drill({ org, tenant, onClose }: { org: string; tenant: string; onClose:
   return <Modal title={d?.name || 'Condomínio'} onClose={onClose} wide>
     {error ? <Alert tone="danger">{error}</Alert> : !d ? <Spinner /> : <div className="space-y-4 text-sm">
       <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {[['Aguardando agora', d.waiting_now], ['Acima de 72 h', d.stale_now], ['Recebidas hoje', d.received_today], ['Retiradas hoje', d.picked_today],
+        {[['Aguardando agora', d.waiting_now], ['Há 72 h ou mais', d.stale_now], ['Recebidas hoje', d.received_today], ['Retiradas hoje', d.picked_today],
           ['Sem local de guarda', d.unstored_now], ['Pré-registros a conferir', d.preregistered], ['Falhas de aviso', d.notification_failures],
           ['Falhas de comprovante', d.receipt_failures], ['Cadastros pendentes', d.pending_access_requests], ['Unidades ativas', d.units_active],
           ['Ocupação', pct(d.occupancy)], ['Situação comercial', COMMERCIAL[d.commercial_state]?.[0] || d.commercial_state]].map(([l, v]) =>

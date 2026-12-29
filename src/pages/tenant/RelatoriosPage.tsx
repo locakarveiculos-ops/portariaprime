@@ -25,7 +25,11 @@ const RES_STATUS: Record<string, [string, 'success' | 'warning' | 'danger' | 'ne
 const VIA: Record<string, string> = { portaria: 'Portaria', totem: 'Totem' };
 
 type Opt = { blocks: string[]; units: { id: string; block: string | null; label: string }[]; carriers: string[]; operators: { id: string; name: string; role: string }[] };
-type PkgFilters = Partial<Record<'block' | 'unit' | 'carrier' | 'status' | 'received_from' | 'received_to' | 'picked_from' | 'picked_to' | 'operator' | 'recipient' | 'search' | 'registered_via', string>>;
+type PkgFilters = Partial<Record<'block' | 'unit' | 'carrier' | 'status' | 'received_from' | 'received_to' | 'picked_from' | 'picked_to' | 'operator' | 'recipient' | 'search' | 'registered_via' | 'waiting_hours' | 'notice', string>>;
+
+const NOTICE_SET: Record<string, string> = { agora: 'Podem receber aviso agora', depois: 'Esperam o próximo horário', recusada: 'Recusadas pelo morador' };
+/** Prazo do atalho: 1 a 720 horas; fora disso, 72. */
+const waitingLimit = (v: string | null) => (/^\d{1,3}$/.test(v || '') && Number(v) >= 1 && Number(v) <= 720 ? String(Number(v)) : '72');
 
 /** Remove vazios (o servidor recusa chaves desconhecidas, aceita vazias, mas a URL fica limpa). */
 const clean = <T extends Record<string, string | undefined>>(f: T) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as T;
@@ -34,7 +38,7 @@ export function RelatoriosPage() {
   const t = useTenant();
   const [kind, setKind] = useState<'encomendas' | 'moradores' | 'envios'>(() => { const q = query('tipo'); return q === 'moradores' || q === 'envios' ? q : 'encomendas'; });
   // O atalho do painel e o "Limpar filtro" mudam só a URL: a lista acompanha sem sair da página.
-  const status = useQuery('status'), old = useQuery('antigas');
+  const status = useQuery('status'), old = useQuery('antigas'), wait = useQuery('horas');
   const [opt, setOpt] = useState<Opt | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { rpc<Opt>('report_filter_options', { p_tenant: t.tenant.id }).then(setOpt).catch((e) => setError(e.message)); }, [t.tenant.id]);
@@ -49,7 +53,7 @@ export function RelatoriosPage() {
           ))}
         </div>
       </div>
-      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport key={`${status}|${old}`} opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
+      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport key={`${status}|${old}|${wait}`} opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
     </div>
   );
 }
@@ -63,9 +67,10 @@ function PackagesReport({ opt }: { opt: Opt }) {
   const [notice, setNotice] = useState<NoticePackage | null>(null);
   const manager = t.link.role === 'admin';
   const notices = useNotices(t.tenant.id, manager);
-  const oldOnly = query('antigas') === '1';
+  // Atalho do painel: o prazo do cartão vem no endereço; o antigo, sem prazo, continua valendo 72 h.
+  const oldOnly = query('antigas') === '1', limit = oldOnly ? waitingLimit(query('horas')) : '';
   const [f, setF] = useState<PkgFilters>(() => ({
-    received_from: oldOnly ? '' : ymd(tz, -29), received_to: oldOnly ? ymd(tz, -3) : ymd(tz), status: query('status') || (oldOnly ? 'PENDENTES' : ''),
+    received_from: oldOnly ? '' : ymd(tz, -29), received_to: oldOnly ? '' : ymd(tz), status: query('status') || (oldOnly ? 'PENDENTES' : ''), waiting_hours: limit,
   }));
   const [advanced, setAdvanced] = useState(false);
   const [ask, setAsk] = useState('');
@@ -87,28 +92,31 @@ function PackagesReport({ opt }: { opt: Opt }) {
   const key = JSON.stringify(filters);
   const units = opt.units.filter((u) => !f.block || (u.block || '').toUpperCase() === f.block.toUpperCase());
 
+  const gen = React.useRef(0);
   const load = useCallback(async () => {
+    const g = ++gen.current;
     setRows(null); setSum(null); setError(null);
     try {
-      const [r, s] = await Promise.all([
-        rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: filters, p_limit: 100 }),
-        rpc<any>('report_packages_summary', { p_tenant: t.tenant.id, p_filters: filters }),
-      ]);
+      const list = (f: object) => rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: f, p_limit: 100 }), total = rpc<any>('report_packages_summary', { p_tenant: t.tenant.id, p_filters: filters });
+      // Por tempo de espera, a lista usa o mesmo instante do total; páginas e exportação repetem esse instante.
+      const [r, s] = filters.waiting_hours ? await total.then(async (s) => [await list({ ...filters, as_of: s.as_of }), s] as const) : await Promise.all([list(filters), total]);
+      if (g !== gen.current) return;
       setRows(r); setSum(s); setMore(r.length === 100);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: any) { if (g === gen.current) setError(e.message); }
   }, [t.tenant.id, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setTimeout(load, 250); return () => clearTimeout(id); }, [load]);
 
+  const exact = filters.waiting_hours && sum?.as_of ? { ...filters, as_of: sum.as_of } : filters;
   const loadMore = async () => {
     const last = rows![rows!.length - 1];
-    const r = await rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: filters, p_limit: 100, p_cursor_at: last.received_at, p_cursor_id: last.id });
+    const r = await rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: exact, p_limit: 100, p_cursor_at: last.received_at, p_cursor_id: last.id });
     setRows([...rows!, ...r]); setMore(r.length === 100);
   };
   const fetchAll = async () => {
     const out: any[] = [];
     let cur: any = null;
     for (;;) {
-      const page = await rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: filters, p_limit: 1000, p_cursor_at: cur?.received_at || null, p_cursor_id: cur?.id || null });
+      const page = await rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: exact, p_limit: 1000, p_cursor_at: cur?.received_at || null, p_cursor_id: cur?.id || null });
       out.push(...page);
       if (page.length < 1000) return out;
       cur = page[page.length - 1];
@@ -119,18 +127,20 @@ function PackagesReport({ opt }: { opt: Opt }) {
     ['delivered_by_name', 'Entregue por'], ['hours_waiting', 'Horas até a retirada'], ['via', 'Registro'], ['resolution_reason', 'Motivo da exceção']];
   const shape = (p: any) => ({ ...p, unit: unitName(p.unit_block, p.unit_label, labels), status_label: STATUS_LABEL[p.status] || p.status, received: dateTime(p.received_at, tz),
     picked: dateTime(p.picked_up_at, tz), via: VIA[p.registered_via] || p.registered_via });
-  const base = `encomendas-${t.tenant.slug}-${f.received_from || 'inicio'}-a-${f.received_to || 'hoje'}`;
+  const base = f.waiting_hours ? `encomendas-${t.tenant.slug}-aguardando-${f.waiting_hours}h` : `encomendas-${t.tenant.slug}-${f.received_from || 'inicio'}-a-${f.received_to || 'hoje'}`;
   const describe = () => [
-    f.received_from || f.received_to ? `Recebidas de ${f.received_from || 'início'} a ${f.received_to || 'hoje'}` : 'Todo o período',
+    f.waiting_hours ? `Aguardando há ${f.waiting_hours} h ou mais em ${dateTime(sum?.as_of || new Date().toISOString(), tz)}` : f.received_from || f.received_to ? `Recebidas de ${f.received_from || 'início'} a ${f.received_to || 'hoje'}` : 'Todo o período',
     f.block && unitName(f.block, null, labels), f.unit && (() => { const u = opt.units.find((x) => x.id === f.unit); return u ? unitName(u.block, u.label, labels) : null; })(),
     f.status && (f.status === 'PENDENTES' ? 'Pendentes' : STATUS_LABEL[f.status]), f.carrier && f.carrier,
     f.operator && `Equipe: ${opt.operators.find((o) => o.id === f.operator)?.name}`, f.picked_from || f.picked_to ? `Retiradas de ${f.picked_from || 'início'} a ${f.picked_to || 'hoje'}` : null,
+    f.notice && NOTICE_SET[f.notice], f.waiting_hours && (f.received_from || f.received_to) ? `Recebidas de ${f.received_from || 'início'} a ${f.received_to || 'hoje'}` : null,
     f.recipient && `Destinatário: ${f.recipient}`, f.search && `Busca: ${f.search}`,
   ].filter(Boolean) as string[];
   const exp = async (type: 'csv' | 'xlsx' | 'pdf') => {
     setBusy(type);
     try {
-      const all = (await fetchAll()).map(shape);
+      const all = (await fetchAll()).map(shape), PDF_MAX = 2000;
+      if (type === 'pdf' && all.length > PDF_MAX) toast.info(`O PDF lista as ${n(PDF_MAX)} mais recentes de ${n(all.length)}. Os totais são do conjunto inteiro. Para a lista completa, use CSV ou Excel.`);
       if (type === 'csv') download(`${base}.csv`, toCsv(all, COLS));
       else if (type === 'xlsx') {
         const { xlsx } = await import('../../lib/xlsx');
@@ -149,7 +159,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
             { name: 'Indicadores', rows: [['Indicador', 'Valor'], ['Total', s.total], ['Aguardando retirada', s.pending], ['Retiradas', s.picked], ['Exceções', s.exceptions], ['Tempo médio até retirada (h)', s.avg_pickup_h ?? '—']] },
             { name: 'Por transportadora', rows: [['Transportadora', 'Encomendas'], ...(s.by_carrier || []).map((x: any) => [x.carrier, x.n])] },
             { name: 'Unidades que mais receberam', rows: [['Unidade', 'Encomendas'], ...(s.top_units || []).map((x: any) => [x.unit, x.n])] },
-            { name: `Encomendas (${all.length})`, rows: [['Unidade', 'Transportadora', 'Situação', 'Recebida', 'Retirada por'], ...all.slice(0, 2000).map((r) => [r.unit, r.carrier, r.status_label, r.received, r.picked_up_by_name || '—'])] },
+            { name: all.length > PDF_MAX ? `Encomendas (${n(PDF_MAX)} mais recentes de ${n(all.length)}; lista completa em CSV ou Excel)` : `Encomendas (${all.length})`, rows: [['Unidade', 'Transportadora', 'Situação', 'Recebida', 'Retirada por'], ...all.slice(0, PDF_MAX).map((r) => [r.unit, r.carrier, r.status_label, r.received, r.picked_up_by_name || '—'])] },
           ]);
         download(`${base}.pdf`, bytes, 'application/pdf');
       }
@@ -161,15 +171,15 @@ function PackagesReport({ opt }: { opt: Opt }) {
     ['Últimos 30 dias', () => setF({ received_from: ymd(tz, -29), received_to: ymd(tz) })],
     ['Este ano', () => setF({ received_from: `${ymd(tz).slice(0, 4)}-01-01`, received_to: ymd(tz) })],
     ['Pendentes agora', () => setF({ status: 'PENDENTES' })],
-    ['Paradas há +72 h', () => setF({ status: 'PENDENTES', received_to: ymd(tz, -3) })],
+    ['Paradas há 72 h ou mais', () => setF({ status: 'PENDENTES', waiting_hours: '72' })],
   ];
 
   return (
     <div className="space-y-4">
       {editing && <PackageTrackingModal key={editing.id} edit={correcting} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }}
         onCorrected={(_, message) => { setEditing(null); toast.success(message); void load(); }} />}
-      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
-      {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há mais de 72 h. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
+      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} known={notices.known} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
+      {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há {limit} h ou mais. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
       <Card className="space-y-2">
         <form onSubmit={runAsk} className="flex flex-wrap gap-2 items-end">
           <div className="flex-1 min-w-[14rem]"><Field label="Pergunte ao relatório" hint='Ex.: "pendentes do apartamento 204 do bloco A", "ranking das 10 unidades que mais receberam no ano", "retiradas em março"'>
@@ -221,6 +231,11 @@ function PackagesReport({ opt }: { opt: Opt }) {
           <Card key={l}><p className="text-xs text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums mt-1">{typeof v === 'number' ? n(v) : v}</p></Card>
         ))}
       </div>}
+      {sum?.late && <Card className="space-y-2 text-sm">
+        <p><strong>Atrasada não é o mesmo que poder avisar de novo.</strong> Das {n(sum.late.agora + sum.late.depois + sum.late.recusada)} deste filtro, {n(sum.late.agora)} podem receber aviso manual agora, {n(sum.late.depois)} ainda esperam o próximo horário e {n(sum.late.recusada)} foram recusadas pelo morador.</p>
+        <div role="group" aria-label="Aviso manual" className="flex flex-wrap gap-2">{([['', 'Todas as atrasadas'], ...Object.entries(NOTICE_SET)] as [string, string][]).map(([k, l]) => <Button key={k} variant="secondary" className="text-xs" aria-pressed={(f.notice || '') === k} onClick={() => setF({ ...f, notice: k })}>{l}</Button>)}</div>
+        <p className="text-xs text-muted">O próximo horário aparece em cada encomenda. Os lembretes automáticos seguem o intervalo do condomínio.</p>
+      </Card>}
       {sum && sum.total > 0 && <div className="grid lg:grid-cols-2 gap-3">
         <Bars title="Por transportadora / origem" items={sum.by_carrier.map((x: any) => [x.carrier, x.n])} />
         <div ref={rankRef}><Bars title={`Unidades que mais receberam${asked?.ranking ? ` (top ${Math.min(asked.ranking, 10)})` : ''}`} items={sum.top_units.slice(0, asked?.ranking || 10).map((x: any) => [x.unit || '—', x.n])} /></div>
@@ -237,7 +252,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
                     <td data-label="Transportadora" className="pr-3">{p.carrier}</td>
                     <td data-label="Rastreio / protocolo" className="pr-3 text-xs"><span className="font-mono">{p.tracking_code || '—'}</span>{manager && <span className="flex gap-3"><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(false); setEditing(p); }}>Foto e rastreio</button><button type="button" className="min-h-11 text-secondary underline" onClick={() => { setCorrecting(true); setEditing(p); }}>Editar</button></span>}{p.protocol && <span className="block text-muted">{p.protocol}</span>}</td>
                     <td data-label="Recebida" className="pr-3 whitespace-nowrap">{dateTime(p.received_at, tz)}</td>
-                    <td data-label="Situação" className="pr-3">{STATUS_LABEL[p.status] || p.status}{manager && !p.rejected_at && <LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} />}</td>
+                    <td data-label="Situação" className="pr-3">{STATUS_LABEL[p.status] || p.status}{manager && !p.rejected_at && <LateLine p={p} state={notices.map[p.id]} known={notices.known} onRetry={notices.reload} onSend={() => setNotice(p)} />}{p.rejected_at && p.late && <Badge tone="danger">Recusada pelo morador</Badge>}</td>
                     <td data-label="Retirada por" className="pr-3">{p.picked_up_by_name ? <>{p.picked_up_by_name}<span className="block text-xs text-muted">{dateTime(p.picked_up_at, tz)}</span></> : '—'}</td>
                     <td data-label="Equipe" className="text-xs text-muted">{p.received_by_name}{p.delivered_by_name && p.delivered_by_name !== p.received_by_name ? ` → ${p.delivered_by_name}` : ''}</td>
                   </tr>
