@@ -79,7 +79,7 @@ function Arrivals({ data, error, load, onInvite }: { data: { visits: Visit[] } |
       </Panel>
     )}
     <p className="dk-foot"><ShieldCheck aria-hidden /><span>Registrar a entrada não abre o portão. Só deixou o pacote na guarita? Use Encomendas, sem registrar visita.</span></p>
-    <Related keys={['entradas', 'autorizar-visitas']} />
+    <Related keys={['entradas', 'autorizar-visitas', 'reunioes', 'credencial-tarefa', 'guia-chegada']} />
 
     {current && !leaving && !linking && (
       <Modal title="Dados da visita" onClose={() => setSeen(null)}

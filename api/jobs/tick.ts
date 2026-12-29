@@ -25,6 +25,7 @@ import { runShadow } from '../_lib/ocr/shadow-worker.js';
 import { ocrProbe } from '../_lib/ocr/probe.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 import { purgeOpsFiles } from '../_lib/ops-purge.js';
+import { syncCalendars } from '../_lib/calendar-sync.js';
 
 /** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
 const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
@@ -175,6 +176,8 @@ async function run(request: Request) {
     const purged = await purgeOpsFiles(svc);
     if (purged) report.ops_purge = purged;
   } catch { report.ops = { error: 'unavailable' }; }
+  // Calendário de temporada (fonte autorizada): desligado por padrão; sem a variável não há nem consulta. Relatório só com contagens.
+  if (optionalEnv('CALENDAR_SYNC') === 'on') report.calendars = await syncCalendars(svc as any).catch(() => ({ erro: 1 }));
   const { data: swept, error: gse } = await svc.rpc('gateway_sweep');
   const { data: evRet, error: ere } = await svc.rpc('event_retention', { p_limit: 5000 });
   report.gateways = { offline: gse ? { error: gse.message } : swept, events_deleted: ere ? { error: ere.message } : evRet };

@@ -3,6 +3,7 @@ import { QrCode, UserPlus, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { dateTime, unitName } from '../../lib/format';
+import { onLink } from '../../lib/router';
 import { loadUnits } from '../../lib/packages';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Spinner, useAction } from '../../components/ui';
 import { PageTitle } from './atlantico/context';
@@ -27,7 +28,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invite, setInvite] = useState(false);
-  const [shown, setShown] = useState<{ qr: string; name: string; until: string } | null>(null);
+  const [shown, setShown] = useState<{ qr: string; name: string; until: string; id?: string } | null>(null);
   const on = t.hasModule('visitors');
   const load = useCallback(async () => { if (!on) return; await rpc<Data>('visitor_list', { p_tenant: t.tenant.id })
     .then((r) => { setData(r); setError(null); }).catch((e) => setError(e.message)); }, [t.tenant.id, on]);
@@ -44,6 +45,7 @@ export function VisitantesPage({ units }: { units?: { id: string; block: string 
             <p className="text-sm">Envie este QR para <strong>{shown.name}</strong>. Vale uma vez, até {dateTime(shown.until, t.tenant.timezone)}.</p>
             <div className="inline-block rounded-2xl bg-white p-3"><QRCodeDisplay value={shown.qr} size={220} /></div>
             <p className="text-xs text-muted">Por segurança, o QR só aparece agora. Se perder, cancele e crie outro convite.</p>
+            {t.hasModule('arrival_guide') && <a className="block underline font-semibold min-h-11 content-center" href={`/c/${t.tenant.slug}/areas?a=guia-chegada&convite=${shown.id || ''}`} onClick={onLink}>Enviar também o guia de chegada</a>}
             {'share' in navigator && <Button variant="secondary" onClick={() => navigator.share({ text: `Convite de acesso ao ${t.branding?.display_name || t.tenant.name}: ${shown.qr}` }).catch(() => {})}><QrCode className="w-4 h-4" aria-hidden /> Compartilhar código</Button>}
           </div>
         </Modal>
@@ -64,7 +66,7 @@ function MyVisits({ data, error, load, onInvite }: { data: Data | null; error: s
           <p className="text-sm text-muted">Convide visitas e prestadores. Cada convite tem um QR de uso único com validade.</p></div>
         <div className="flex flex-wrap gap-2" data-tour="visitantes-acoes"><Button onClick={onInvite}><UserPlus className="w-4 h-4" aria-hidden /> Novo convite</Button></div>
       </div>
-      <Related keys={['entradas', 'autorizar-visitas']} />
+      <Related keys={['entradas', 'autorizar-visitas', 'guia-chegada', 'reunioes']} />
       {error && <Alert tone="danger">{error} <button className="underline" onClick={() => void load()}>Tentar novamente</button></Alert>}
       {!data && !error ? <Spinner /> : data && (
         <>
@@ -106,7 +108,7 @@ function useUnits(given?: { id: string; block: string | null; label: string }[])
   return units;
 }
 
-function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onClose: () => void; onCreated: (r: { qr: string; name: string; until: string }) => void }) {
+function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onClose: () => void; onCreated: (r: { qr: string; name: string; until: string; id?: string }) => void }) {
   const t = useTenant();
   const units = useUnits(given);
   const now = new Date();
@@ -121,7 +123,7 @@ function InviteModal({ units: given, onClose, onCreated }: { units?: any[]; onCl
         p_valid_from: new Date(f.from).toISOString(), p_valid_until: new Date(f.until).toISOString(), p_max_uses: f.uses,
         p_document_last4: f.doc || null, p_notes: f.notes || null, p_weekdays: f.days.length ? f.days : null,
         p_time_from: f.tFrom || null, p_time_until: f.tUntil || null, p_vehicle_plate: f.plate || null });
-      onCreated({ qr: r.qr, name: f.name, until: r.valid_until });
+      onCreated({ qr: r.qr, name: f.name, until: r.valid_until, id: r.id });
     });
   };
   return (
