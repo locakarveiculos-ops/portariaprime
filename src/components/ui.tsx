@@ -113,6 +113,11 @@ export function Modal({ title, step, onClose, children, wide, footer, head, look
   // Controle que abriu o pop-up: lido antes de o foco entrar, para voltar a ele ao fechar.
   const opener = useRef(document.activeElement as HTMLElement | null);
   const filled = useRef(false);
+  // Toque duplo no botão que fecha: o segundo toque cairia no que está por baixo (no celular, a barra de baixo) e trocaria de tela.
+  useEffect(() => () => {
+    const stop = (e: MouseEvent) => { if (e.detail > 1) { e.preventDefault(); e.stopPropagation(); } };
+    document.addEventListener('click', stop, true); setTimeout(() => document.removeEventListener('click', stop, true), 500);
+  }, []);
   // Etapa nova começa do topo, com o foco no conteúdo (teclado e leitor de tela não ficam no botão que sumiu).
   const first = useRef(true);
   useEffect(() => {

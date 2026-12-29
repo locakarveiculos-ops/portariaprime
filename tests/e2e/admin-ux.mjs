@@ -86,7 +86,7 @@ try {
   assert.deepEqual(nav.map((s) => s.trim()), ['Visão geral', 'Encomendas', 'Unidades e moradores', 'Relatórios']);
   assert.equal(await page.getByText(/Mês grátis até/).count(), 0, 'faixa de teste removida do topo');
   await page.getByText('Aguardando retirada agora').waitFor();
-  await page.getByText(`Encomendas aguardando há mais de 72 h`).waitFor();
+  await page.getByText(`Encomendas aguardando há 72 h ou mais`).waitFor();
   assert.match(await page.getByText(/de 4 vagas/).innerText(), /3 de 4 vagas/);
   await page.screenshot({ path: `${evidence}/admin-operacao-1280.png`, fullPage: true });
 

@@ -167,7 +167,7 @@ try {
     const open = async (slug, o) => { const s = await mocked(APP, slug, o); await s.go('painel'); return [s, async () => (await s.page.locator('.pp-sindico').innerText()).replace(/\u00a0/g, ' ')]; };
     let [s, text] = await open('completo'); let t = await text();
     for (const v of ['1.543', '1.495', '48', 'Capacidade não definida', '114 sem local de guarda', 'versão 1.2', 'Revisar e assinar', 'Nenhum local de guarda', 'Transportadora de Nome Extenso Ltda', '20/12/2026, 09:21']) assert.ok(t.includes(v), v);
-    assert.ok(t.includes(LONG), 'nome extenso inteiro'); assert.equal(await s.page.getByRole('link', { name: 'Diagnóstico' }).getAttribute('href'), '/c/completo/configuracoes?m=integracoes'); assert.equal(await s.page.getByRole('link', { name: 'Ver lista' }).getAttribute('href'), '/c/completo/relatorios?status=PENDENTES&antigas=1'); await s.done();
+    assert.ok(t.includes(LONG), 'nome extenso inteiro'); assert.equal(await s.page.getByRole('link', { name: 'Diagnóstico' }).getAttribute('href'), '/c/completo/configuracoes?m=integracoes'); assert.equal(await s.page.getByRole('link', { name: 'Ver lista' }).getAttribute('href'), '/c/completo/relatorios?status=PENDENTES&antigas=1&horas=72&em=2026-12-23T13%3A20%3A00Z', 'E1: prazo e instante do cartão vão para a lista'); await s.done();
     [s, text] = await open('basico'); t = await text(); assert.doesNotMatch(t, /Revisar e assinar|Visitas \(30 dias\)/); await s.done();
     [s, text] = await open('completo', { contract: '1.2' }); assert.doesNotMatch(await text(), /Revisar e assinar/); await s.done();
     [s, text] = await open('completo', { contract: '1.1' }); assert.match(await text(), /está na versão 1\.1/); await s.done();

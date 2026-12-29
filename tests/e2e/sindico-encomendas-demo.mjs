@@ -15,7 +15,7 @@ try {
       const small = await page.locator('[role=dialog] button, [role=dialog] select, [role=dialog] input').evaluateAll((x) => x.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => e.textContent)); assert.deepEqual(small, [], label); };
 
     // Aviso das 72 horas.
-    await go('portaria', 'admin'); const late = page.getByRole('button', { name: /^Há mais de 72 h \(\d+\)$/ }); await late.click(); assert.equal(await late.getAttribute('aria-pressed'), 'true');
+    await go('portaria', 'admin'); const late = page.getByRole('button', { name: /^Há 72 h ou mais \(\d+\)$/ }); await late.click(); assert.equal(await late.getAttribute('aria-pressed'), 'true');
     const row = page.locator('li', { hasText: 'Aguardando há' }).first(); await row.waitFor(); await layout('lista'); await shot('lista-72h'); const n = await page.getByText(/^Aguardando há \d+ dias$/).count(); assert.equal(Number((await late.innerText()).match(/\d+(?=\)$)/)[0]), n);
     await row.getByRole('button', { name: /^Enviar aviso a / }).click(); await dlg('Enviar aviso ao morador').getByText(/WhatsApp, e-mail, notificação push e aplicativo/).waitFor(); await layout('aviso'); await shot('aviso');
     await dlg('Enviar aviso ao morador').getByRole('button', { name: 'Enviar aviso' }).click(); await page.getByText(/^Aviso na fila de envio: .*WhatsApp, .*e-mail.*push.*Já aparece no aplicativo/).waitFor();

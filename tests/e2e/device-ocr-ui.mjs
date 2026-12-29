@@ -44,7 +44,7 @@ try {
   const box = await page.getByRole('button', { name: 'Registrar encomenda e avisar moradores' }).boundingBox();
   assert.ok(box.y >= 0 && box.y + box.height <= 640, `botão fora da tela: ${JSON.stringify(box)}`);
   await page.getByRole('button', { name: 'Registrar encomenda e avisar moradores' }).click();
-  await page.getByText('Encomenda registrada e disponível para os moradores da unidade. Avisos colocados na fila de envio.').waitFor();
+  await page.getByText('Encomenda registrada. O morador é avisado conforme os contatos e os horários do condomínio.').waitFor();
   await page.getByText(/Deposite a encomenda em: Principal · Estante A/).waitFor();
   assert.equal(await page.getByText(/Pré-registro recebido/).count(), 0);
   await page.getByRole('button', { name: 'Registrar outra encomenda' }).click();

@@ -56,7 +56,7 @@ function Dialog({ req, leaving, close }: { req: InsightRequest; leaving: boolean
   const head = <div className="in-head" data-tone={req.tone || 'neutral'}>
     <span className="in-icon" aria-hidden><Icon strokeWidth={1.8} /></span>
     <div className="in-title"><p>{open ? 'Encomenda' : req.record ? 'Detalhe do registro' : 'Detalhe do indicador'}</p><h2>{open ? open.unit || 'Unidade não informada' : req.title}</h2></div>
-    {!open && req.value != null && <p className="in-value" aria-label={`Valor no cartão: ${typeof req.value === 'string' || typeof req.value === 'number' ? req.value : ''}`}>{req.value}</p>}
+    {!open && req.value != null && <p className="in-value" data-long={(typeof req.value === 'string' ? req.value : '').length > 9 || typeof req.value === 'object' || undefined} aria-label={`Valor no cartão: ${typeof req.value === 'string' || typeof req.value === 'number' ? req.value : ''}`}>{req.value}</p>}
   </div>;
   const footer = <>{open ? <Button variant="secondary" onClick={() => { turn.current++; setOpen(null); setPack(null); setError(''); }}><ArrowLeft className="w-4 h-4" aria-hidden /> Voltar ao indicador</Button> : <Button variant="secondary" onClick={() => close()}>Fechar</Button>}
     {!open && req.href && <Button onClick={() => go(req.href!)}>{req.hrefLabel || 'Abrir a lista completa'} <ArrowRight className="w-4 h-4" aria-hidden /></Button>}</>;

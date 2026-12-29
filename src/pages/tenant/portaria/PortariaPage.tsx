@@ -78,7 +78,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
 
   const pre = (pending || []).filter((p) => p.status === 'PRE_REGISTRADA');
   const waiting = (pending || []).filter((p) => p.status !== 'PRE_REGISTRADA');
-  const late = manager ? waiting.filter((p) => (notices.known ? !!notices.map[p.id] : isLate(p)) && !flags[p.id]?.rejected_at) : [];
+  const late = manager ? waiting.filter((p) => (isLate(p) || !!notices.map[p.id]) && !flags[p.id]?.rejected_at) : [];
   const refused = waiting.filter((p) => flags[p.id]?.rejected_at);
   const base = only === 'late' && manager ? late : only === 'refused' && refused.length ? refused : waiting;
   // Recusadas pelo morador primeiro (precisam de devolução).

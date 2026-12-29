@@ -122,3 +122,5 @@
 @keyframes in-sheet-out { to { opacity: 0; transform: translateY(60px); } }
 @media (prefers-reduced-motion: reduce) { .pp-sindico [data-look="insight"], .pp-sindico [data-look="insight"] * { animation: none !important; transition: none !important; } .pp-sindico [data-insight]:active { transform: none; } }
 .pp-sindico .in-value small { color: inherit; font-size: 0.84rem; }
+/* Valor em texto ("Última imagem há 7 min"): quebra linha e não empurra o fechar para fora. */
+.pp-sindico .in-value[data-long] { max-width: 45%; font-size: 1.02rem; line-height: 1.25; text-align: right; white-space: normal; overflow-wrap: anywhere; }
