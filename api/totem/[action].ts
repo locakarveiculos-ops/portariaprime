@@ -99,6 +99,15 @@ export const POST = handler(async (request) => {
     const hash = await secretHash(request);
     limit(`help:${hash}`, 30);
     const b = await readJson(request, 1024);
+    // Ajuda com protocolo e prazo (Entrega 75 · S7): mesma credencial, função própria. `request` torna a repetição inofensiva.
+    if (b.kind === 'ajuda') {
+      const act = ['plan', 'ask', 'status', 'cancel'].includes(b.step) ? b.step : 'plan', s = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
+      if (act === 'ask' && !isUuid(b.request)) throw new HttpError(400, 'Requisição inválida.');
+      const { data, error } = await svc.rpc('help_device', { p_secret_hash: hash, p_action: act, p_data: {
+        request: isUuid(b.request) ? b.request : null, id: isUuid(b.id) ? b.id : null, unit_id: isUuid(b.unitId) ? b.unitId : null, person: s(b.person, 120), need: s(b.need, 20) } });
+      if (error) rpcError(error);
+      return json(data);
+    }
     const step = ['plan', 'start', 'status'].includes(b.step) ? b.step : 'plan';
     const { data, error } = await svc.rpc('unattended_device', { p_secret_hash: hash, p_action: step, p_data: {
       visitor: typeof b.visitor === 'string' ? b.visitor.slice(0, 120) : null, unit_id: isUuid(b.unitId) ? b.unitId : null,

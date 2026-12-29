@@ -1,10 +1,15 @@
 /** Visitante sozinho no totem: chama uma pessoa. Só aparece com a Entrada sem porteiro ligada. Nada aqui abre passagem.
  *  O telefone é texto, não link: no modo quiosque um link de chamada tiraria o aparelho da tela. */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Field, Input, Select } from '../components/ui';
 import type { Row } from './kit';
 
-export function TotemHelp({ plan, call, units }: { plan: Row; call: (action: string, body?: Row) => Promise<any>; units: { id: string; name: string }[] }) {
+const Assist = lazy(() => import('./e75/rotina').then((m) => ({ default: m.TotemAssist })));
+type Props = { plan: Row; call: (action: string, body?: Row) => Promise<any>; units: { id: string; name: string }[] };
+/** Com a Ajuda com retorno ligada, o pedido ganha protocolo e prazo. Sem ela, vale a chamada de contingência de sempre. */
+export function TotemHelp(p: Props) { return p.plan.assist ? <Suspense fallback={null}><Assist {...p} /></Suspense> : <TotemCall {...p} />; }
+
+function TotemCall({ plan, call, units }: { plan: Row; call: (action: string, body?: Row) => Promise<any>; units: { id: string; name: string }[] }) {
   const [open, setOpen] = useState(false), [d, set] = useState<Row>({ situation: 'sem_celular' }), [c, setC] = useState<Row | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), ask = useRef(call); ask.current = call;
   useEffect(() => { if (!c?.id || c.state !== 'chamando') return; const i = setInterval(() => void ask.current('help', { step: 'status', id: c.id }).then(setC).catch(() => setError('Sem conexão. Use o telefone de contingência.')), 5000); return () => clearInterval(i); }, [c?.id, c?.state]);
   const start = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setError(''); try { setC(await call('help', { step: 'start', visitor: d.visitor, unitId: d.unit || null, situation: d.situation })); } catch (x: any) { setError(x.message); } finally { setBusy(false); } };
