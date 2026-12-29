@@ -93,6 +93,8 @@ try {
   ({ data: { id: tenantId } } = await svc.from('tenants').select('id').eq('slug', slug).single());
   const { data: sub } = await svc.from('subscriptions').select('status, trial_started_at, trial_ends_at').eq('tenant_id', tenantId).single();
   assert.equal(sub.status, 'trialing');
+  // A espera de 60 min do morador tem teste próprio (package-release-hold); aqui o aviso sai na hora.
+  { const { error } = await svc.from('tenant_settings').update({ resident_release_minutes: 0 }).eq('tenant_id', tenantId); if (error) throw error; }
   assert.equal((await svc.from('billing_orders').select('id').eq('tenant_id', tenantId)).data.length, 0, 'nenhuma cobrança no início');
 
   step('personaliza a marca');
