@@ -51,6 +51,11 @@ try {
     await page.reload();
     await page.getByText('Entrada social', { exact: true }).waitFor({ timeout: 20000 });
     console.log('PASS: versão anterior → nova; área Câmeras da demonstração abre e resiste à recarga.');
+    await page.goto(`http://127.0.0.1:${server.address().port}/c/demonstracao/visitantes?perfil=porteiro`);
+    await page.getByRole('button', { name: /^Ler convite QR/ }).waitFor({ timeout: 20000 });
+    await page.reload();
+    await page.getByRole('button', { name: /^Ler convite QR/ }).waitFor({ timeout: 20000 });
+    console.log('PASS: versão anterior → nova; área Visitantes da demonstração abre e resiste à recarga.');
   }
   console.log('PASS: novo worker oferece atualização; preserva rascunho até o clique; clique recarrega.');
 } finally {
