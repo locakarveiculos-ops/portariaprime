@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
+import { Related } from '../../../ops/Related';
 import { useTenant } from '../../../lib/tenant';
 import { Alert, Button, Card, Field, Input, Spinner, useAction } from '../../../components/ui';
 
@@ -45,6 +46,7 @@ export function RemindersCard() {
         </p>
       )}
       <Button onClick={save} loading={busy} disabled={!windowOk}>Salvar</Button>
+      <Related keys={['simulador-regras']} />
     </Card>
   );
 }

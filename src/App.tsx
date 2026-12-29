@@ -61,7 +61,9 @@ const Termos = lazy(() => legal().then(m => ({ default: m.TermosPage })));
 const Privacidade = lazy(() => legal().then(m => ({ default: m.PrivacidadePage })));
 const Contratar = lazy(() => import('./pages/ContratarPage'));
 const Validar = lazy(() => import('./pages/ValidarPage'));
+const Guia = lazy(() => import('./pages/GuiaPage'));
 const Planos = lazy(() => import('./pages/PlanosPage'));
+const Carga = lazy(() => import('./pages/CargaPage'));
 const Portal = lazy(() => import('./pages/PortalPage').then(m => ({ default: m.PortalPage })));
 const RequestAccess = lazy(() => import('./pages/PortalPage').then(m => ({ default: m.RequestAccessPage })));
 const PorterSignup = lazy(() => import('./pages/PorterSignupPage').then(m => ({ default: m.PorterSignupPage })));
@@ -105,6 +107,7 @@ function Routes() {
   if (path === '/proposta') return <Proposal />;
   if (path === '/validar') return <Validar />;
   if (path === '/planos') return <Planos />;
+  if (path === '/carga') return <Carga />;
   const porterSignupMatch = path.match(/^\/c\/([a-z0-9-]+)\/equipe\/cadastro\/?$/);
   if (porterSignupMatch) return <PorterSignup slug={porterSignupMatch[1]} />;
   const porterLoginMatch = path.match(/^\/c\/([a-z0-9-]+)\/equipe\/entrar\/?$/);
@@ -112,6 +115,7 @@ function Routes() {
   if (path === '/qr') return <ResidentQr />;
   if (route?.area === 'termo-dados') return <ResidentTerm slug={route.slug} />;
   if (route?.area === 'criar-senha') return <ResidentPassword slug={route.slug} />;
+  if (route?.area === 'guia') return <Guia slug={route.slug} />;
   if (configError) return <main className="max-w-lg mx-auto p-6"><PortariaPrimeLogo /><Alert tone="danger">{configError}</Alert></main>;
   // /totem: equipe logada vai ao totem da equipe (OCR, entrega); sem login segue o totem público pareado.
   if (route?.area === 'totem') {

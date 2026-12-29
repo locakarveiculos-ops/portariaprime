@@ -6,6 +6,7 @@
  *   POST /api/plan-request -> pedido de contratação da página /planos (não é aceite contratual)
  *   POST /api/public/kiosk-pilot -> solicitação de ativação piloto do Modo Portaria Exclusiva
  *   POST /api/password-recover -> "Esqueci minha senha" (link oficial do Auth, e-mail com Resend e Brevo de reserva)
+ *   POST /api/public/dock-link -> previsão de chegada de uma carga, por link opaco e revogável (não admite entrada)
  * vercel.json reescreve /api/contact, /api/funnel e /api/quote para cá com ?a=; kiosk-pilot usa a rota do arquivo.
  * Novas ações públicas entram aqui (arquivos com "_" não viram rota).
  */
@@ -16,8 +17,9 @@ import { POST as quote } from './_quote.js';
 import { POST as planRequest } from './_plan_request.js';
 import { POST as kioskPilot } from './_kiosk_pilot.js';
 import { POST as passwordRecover } from './_password_recover.js';
+import { POST as dockLink } from './_dock_link.js';
 
-const ACTIONS: Record<string, (r: Request) => Promise<Response>> = { contact, funnel, quote, 'plan-request': planRequest, 'kiosk-pilot': kioskPilot, 'password-recover': passwordRecover };
+const ACTIONS: Record<string, (r: Request) => Promise<Response>> = { contact, funnel, quote, 'plan-request': planRequest, 'kiosk-pilot': kioskPilot, 'password-recover': passwordRecover, 'dock-link': dockLink };
 
 export const POST = handler(async (request) => {
   const url = new URL(request.url);
