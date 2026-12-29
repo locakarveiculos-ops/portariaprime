@@ -17,6 +17,8 @@ import { PackageTrackingModal } from '../PackageTrackingModal';
 import { isLate, LateLine, NoticeModal, ReopenModal, useNotices } from '../PackageNotice';
 import { ReceiptModal } from '../Receipt';
 
+const EtaDesk = React.lazy(() => import('../../../ops/e75/encomendas').then((m) => ({ default: m.EtaDesk }), () => ({ default: () => null })));
+
 /**
  * Encomendas na portaria e no painel do síndico: três ações grandes (receber, entregar, receber em lote) que abrem o passo a
  * passo em pop-up, e embaixo a lista do que aguarda retirada. Histórico fica numa aba à parte.
@@ -75,14 +77,14 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
 
   const pre = (pending || []).filter((p) => p.status === 'PRE_REGISTRADA');
   const waiting = (pending || []).filter((p) => p.status !== 'PRE_REGISTRADA');
-  const late = manager ? waiting.filter((p) => isLate(p) && !flags[p.id]?.rejected_at) : [];
+  const late = manager ? waiting.filter((p) => (notices.known ? !!notices.map[p.id] : isLate(p)) && !flags[p.id]?.rejected_at) : [];
   const refused = waiting.filter((p) => flags[p.id]?.rejected_at);
   const base = only === 'late' && manager ? late : only === 'refused' && refused.length ? refused : waiting;
   // Recusadas pelo morador primeiro (precisam de devolução).
   const filtered = base.filter((p) => matches(search, unitName(p.unit_block, p.unit_label, t.unitLabels), `${p.unit_block || ''}${p.unit_label || ''}`, p.tracking_code, p.recipient_name))
     .slice().sort((a, b) => Number(!!flags[b.id]?.rejected_at) - Number(!!flags[a.id]?.rejected_at));
   const noUnits = units?.length === 0, home = `/c/${t.tenant.slug}`;
-  const filters: ['' | 'late' | 'refused', string][] = [['', `Todas (${waiting.length})`], ...(refused.length ? [['refused', `Recusadas (${refused.length})`] as ['refused', string]] : []), ...(manager && late.length ? [['late', `Há mais de 72 h (${late.length})`] as ['late', string]] : [])];
+  const filters: ['' | 'late' | 'refused', string][] = [['', `Todas (${waiting.length})`], ...(refused.length ? [['refused', `Recusadas (${refused.length})`] as ['refused', string]] : []), ...(manager && late.length ? [['late', `Há 72 h ou mais (${late.length})`] as ['late', string]] : [])];
   const clear = () => { setSearch(''); setOnly(''); };
   const waitingList = !pending ? <Spinner /> : !filtered.length
     ? (search || only ? <NoResults text="Tente outra unidade, rastreio ou nome." onClear={clear} /> : <EmptyState icon={PackageOpen} title="Nada aguardando retirada" text="As encomendas recebidas aparecem aqui até a retirada." />) : <>
@@ -98,7 +100,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
             <Button variant="ghost" className="px-2" aria-label={`Mais ações de ${unit}`} onClick={() => setActions(p)}><MoreVertical className="w-5 h-5" aria-hidden /></Button>
           </div>
           {f?.rejected_at && <p className="dk-refused">🚫 Recusada pelo morador: {REJECTION_TEXT[f.rejection_reason || 'other']}{f.rejection_note ? ` — ${f.rejection_note}` : ''}.</p>}
-          {manager && !f?.rejected_at && isLate(p) && <div className="dk-late"><LateLine p={p} state={notices.map[p.id]} onSend={() => setNotice(p)} /></div>}
+          {manager && !f?.rejected_at && (isLate(p) || notices.map[p.id]) && <div className="dk-late"><LateLine p={p} state={notices.map[p.id]} known={notices.known} onRetry={notices.reload} onSend={() => setNotice(p)} /></div>}
         </li>); })}</ul>
     </>;
 
@@ -116,6 +118,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
       </DeskActions>
       {prime?.invites}
       <RecentBatches key={String(batch || batchOpen)} onOpen={setBatchOpen} />
+      {t.hasModule('pickup_eta') && <React.Suspense fallback={null}><EtaDesk /></React.Suspense>}
       {!totem && pre.length > 0 && (
         <Panel title="Deixadas no totem: confira antes de avisar" count={pre.length} className="dk-alert">
           <ul className="dk-rows">{pre.map((p) => (
@@ -142,7 +145,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         </>}
       </section>
       {view === 'aguardando' && <KeywordsCard />}
-      {!totem && <Related keys={['contestacoes', 'inventario', 'avisos-falhos', 'balcao']} />}
+      {!totem && <Related keys={['contestacoes', 'inventario', 'avisos-falhos', 'balcao', 'ajuda-humana']} />}
 
       {batch && units && !noUnits && <BatchReceive units={units} storage={storage} onClose={() => setBatch(false)} onDone={refresh} />}
       {batchOpen && units && <BatchReceive key={batchOpen} resume={batchOpen} units={units} storage={storage} onClose={() => setBatchOpen(null)} onDone={refresh} />}
@@ -155,7 +158,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         onCorrected={(_, message) => { setTracking(null); toast.success(message); setHistoryVersion((v) => v + 1); void refresh(); }} />}
       {editing && <PackageTrackingModal key={`e-${editing.id}`} edit tenantId={t.tenant.id} item={editing} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void refresh(); }} onCorrected={(_, message) => { setEditing(null); toast.success(message); void refresh(); }} />}
-      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
+      {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} known={notices.known} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
       {reopen && <ReopenModal pkg={reopen} onClose={() => setReopen(null)} onDone={() => { setReopen(null); toast.success('Encomenda reaberta. Ela voltou para a lista de espera.'); setHistoryVersion((v) => v + 1); void refresh(); }} />}
     {actions && (
         <Modal title={`${unitName(actions.unit_block, actions.unit_label, t.unitLabels)} · ${actions.carrier}`} onClose={() => setActions(null)}>
@@ -315,7 +318,7 @@ function RejectedModal({ pkg, flag, units, onClose, onReturn, onDone }: { pkg: P
     setBusy(true);
     try {
       const r = await rpc<{ redirected: boolean; unit: string | null }>('package_redirect_rejected', { p_tenant: t.tenant.id, p_package: pkg.id, p_unit: target, p_reason: reason });
-      toast.success(r.redirected ? `Encomenda enviada para ${r.unit || 'a unidade escolhida'}. Os moradores foram avisados.` : 'Recusa desfeita. A encomenda voltou a aguardar retirada.');
+      toast.success(r.redirected ? `Encomenda enviada para ${r.unit || 'a unidade escolhida'}. O aviso aos moradores entrou na fila.` : 'Recusa desfeita. A encomenda voltou a aguardar retirada.');
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };

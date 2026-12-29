@@ -13,7 +13,14 @@ import { listPackages, matchUnits, type StorageLoc, type UnitRow } from '../../.
 import { canonical, recall, remember, suggestions } from '../../../lib/recent';
 import { Alert, Badge, Button, Chips, Field, Input, Modal, Spinner } from '../../../components/ui';
 import { CameraCapture } from '../../../components/CameraCapture';
+import { NoticeStatus } from '../../../components/NoticeStatus';
 import { ExpandablePhoto, preparePhoto, type GalleryPhoto } from '../../../components/PhotoGallery';
+import { ISSUE_TEXT, useLabelCheck, type LabelNote } from '../../../ops/e75/label-live';
+
+// Recursos opcionais do lote: o código só é baixado quando o condomínio tem o recurso ligado. Sem baixar, o lote segue sem eles.
+const none = { default: () => null };
+const ReceiptBox = React.lazy(() => import('../../../ops/e75/encomendas').then((m) => ({ default: m.ReceiptBox }), () => none as never));
+const PreAlertHint = React.lazy(() => import('../../../ops/e75/encomendas').then((m) => ({ default: m.PreAlertHint }), () => none as never));
 
 /**
  * Recebimento em lote. O porteiro só FOTOGRAFA: cada foto é enviada para o servidor na hora (sem OCR na tela).
@@ -57,7 +64,7 @@ async function uploadShot(tenantId: string, batchId: string, p: GalleryPhoto, si
   if (signal?.aborted) throw new Error('O envio demorou demais. Verifique a internet e toque em Reenviar.');
   // Já enviado antes (nova tentativa após queda de rede): segue para o vínculo.
   if (error && !/exist|duplicate/i.test(error.message)) throw new Error('Falha ao enviar a foto. Verifique a conexão e tente de novo.');
-  return rpc('batch_add_item', { p_batch: batchId, p_path: path, p_sha: p.sha });
+  return rpc<{ id: string }>('batch_add_item', { p_batch: batchId, p_path: path, p_sha: p.sha });
 }
 
 export function BatchReceive({ units, storage, onClose, onDone, resume }: {
@@ -79,6 +86,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   const [recent, setRecent] = useState<{ courier_name: string | null; carrier: string; received_by_name?: string | null }[]>([]);
   const creating = useRef<Promise<string> | null>(resume ? Promise.resolve(resume) : null);
   const ocrEnabled = !!t.overview?.entitlements?.feature_ocr;
+  const labels = useLabelCheck(t.hasModule('label_check') && !resume, t.tenant.id);   // observação: nunca segura a foto nem o envio
 
   useEffect(() => {
     let live = true;
@@ -113,9 +121,10 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     run: async (key, signal) => {
       const p = photos.current.get(key);
       if (!p) return;
-      await uploadShot(t.tenant.id, await getBatch.current(), p, signal);
+      const id = await getBatch.current(), item = await uploadShot(t.tenant.id, id, p, signal);
+      labels.api.current?.item(key, item?.id, id);
     },
-    onState: (key, state, err) => patch(key, { state, error: err }),
+    onState: (key, state, err) => { patch(key, { state, error: err }); labels.api.current?.state(key, state); },
   });
   const send = (s: Shot) => queue.current!.retry(s.key);
   const ready = () => {
@@ -126,11 +135,12 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   };
   const count = useRef(0);   // fotos aceitas (o estado ainda não propagou entre toques rápidos)
   const shas = useRef(new Set<string>());
-  const add = async (b: Blob, fromCamera = false) => {
+  const add = async (b: Blob, fromCamera = false, tap = performance.now()) => {
     setError(null);
     if (!ready()) return;
     if (count.current >= MAX) { setError(`Até ${MAX} encomendas por lote. Conclua este lote e comece outro.`); return; }
     count.current++;
+    const prepared = labels.api.current?.begin();
     try {
       const photo = await preparePhoto(b, { fromCamera });
       // Mesma foto duas vezes = uma encomenda só (registro síncrono: toques rápidos não passam juntos).
@@ -139,12 +149,13 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
       const s: Shot = { key: photo.id, photo, state: 'queued' };
       photos.current.set(s.key, photo);
       setShots((all) => [...all, s]);
+      labels.api.current?.shot(s.key, photo.blob, tap);
       queue.current!.add(s.key);
-    } catch (e: any) { count.current--; setError(e.message); }
+    } catch (e: any) { count.current--; setError(e.message); } finally { prepared?.(); }
   };
   const removeShot = (key: string) => setShots((all) => {
     const x = all.find((i) => i.key === key);
-    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); photos.current.delete(key); queue.current?.remove(key); }
+    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); photos.current.delete(key); queue.current?.remove(key); labels.api.current?.drop(key); }
     return all.filter((i) => i.key !== key);
   });
 
@@ -162,6 +173,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     if (failed.length) return setError(`${failed.length} foto(s) não foram enviadas. Toque em “Reenviar” ou remova antes de concluir.`);
     if (!shots.length || !batchId) return setError('Fotografe pelo menos uma etiqueta.');
     setBusy(true);
+    labels.api.current?.flush();
     try {
       await rpc('batch_submit', { p_batch: batchId });
       remember(t.tenant.id, 'carrier', carrier);
@@ -226,9 +238,10 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
           </div>
           )}
           {!batchId && <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>}
-          <CameraCapture onCapture={(b) => add(b, true)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple sticky />
+          <CameraCapture onCapture={(b, at) => add(b, true, at)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple sticky />
           {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
+          <LabelNotes shots={shots} notes={labels.notes} />
           {shots.length > 0 && (
             <ol className="grid grid-cols-3 sm:grid-cols-5 gap-2" aria-label="Etiquetas do lote">
               {shots.map((x, i) => (
@@ -247,7 +260,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
             </ol>
           )}
         </div>
-      ) : !status ? <Spinner /> : <BatchReport status={status} onFix={setFix} onConfirm={async (items) => {
+      ) : !status ? <Spinner /> : <BatchReport status={status} repeated={labels.repeated} onFix={setFix} onConfirm={async (items) => {
         const r = await rpc<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }>('batch_confirm_items', { p_items: items });
         if (batchId) await load(batchId);
         if (r.confirmed.length) onDone();
@@ -268,7 +281,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
 }
 
 /** Relatório do entregador + andamento + pendências (só aparece o que precisa do porteiro). */
-function BatchReport({ status: s, onFix, onConfirm }: { status: BatchStatus; onFix: (i: BatchItem) => void;
+function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchStatus; repeated: { position: number; of: number }[]; onFix: (i: BatchItem) => void;
   onConfirm: (items: { id: string; unit_id: string }[]) => Promise<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }> }) {
   const t = useTenant();
   const c = s.counts;
@@ -300,13 +313,16 @@ function BatchReport({ status: s, onFix, onConfirm }: { status: BatchStatus; onF
         <p className="text-sm"><strong>{s.total - c.discarded}</strong> encomenda(s) recebida(s) por {s.received_by_name} em {dateTime(s.submitted_at || s.created_at, t.tenant.timezone)}.</p>
         <p className="text-xs text-muted">O entregador já pode ser dispensado. A leitura das etiquetas e os avisos aos moradores seguem em segundo plano.</p>
       </section>
+      {t.hasModule('batch_receipt') && <React.Suspense fallback={null}><ReceiptBox batchId={s.id} rev={`${s.status}:${c.done}:${c.review}:${c.error}:${c.discarded}`} /></React.Suspense>}
+      {repeated.length > 0 && <Alert tone="warning">Repetição provável: {repeated.slice(0, 6).map((x) => `foto ${x.position} com a ${x.of}`).join('; ')}{repeated.length > 6 ? ` e mais ${repeated.length - 6}` : ''}. Confira os volumes. Nada foi retirado do lote.</Alert>}
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Registradas" value={c.done} tone="text-success" />
         <Stat label="Lendo" value={inQueue} tone="" spin={inQueue > 0} />
         <Stat label="Precisam de você" value={c.review + c.error} tone={c.review + c.error ? 'text-warning' : ''} />
       </div>
       {inQueue > 0 && <Alert>Lendo as etiquetas no servidor… Pode fechar esta janela: as pendências ficam em “Lotes recentes”.</Alert>}
-      {s.status === 'done' && problems.length === 0 && <Alert tone="success">Lote concluído. Todas as encomendas foram registradas e os moradores serão avisados.</Alert>}
+      {s.status === 'done' && problems.length === 0 && <Alert tone="success">Lote concluído. Todas as encomendas foram registradas.</Alert>}
+      {done.some((x) => x.package_id) && <NoticeStatus packages={done.map((x) => x.package_id).filter((x): x is string => !!x)} />}
       {ready.length > 0 && (
         <section aria-label="Prontos para conferir" className="space-y-2">
           <p className="font-semibold">Prontos para conferir ({ready.length})</p>
@@ -370,6 +386,16 @@ function BatchReport({ status: s, onFix, onConfirm }: { status: BatchStatus; onF
   );
 }
 
+/** Avisos da conferência no aparelho: orientam a refazer ou digitar depois; a foto segue no lote. */
+function LabelNotes({ shots, notes }: { shots: Shot[]; notes: Record<string, LabelNote> }) {
+  const list = shots.map((s, i) => ({ n: i + 1, note: notes[s.key], of: shots.findIndex((x) => x.key === notes[s.key]?.repeatOf) + 1 })).filter((x) => x.note);
+  if (!list.length) return null;
+  return <div role="status" aria-label="Avisos das fotos" className="rounded-xl border border-warning/40 bg-warning-bg p-3 text-sm space-y-1">
+    <ul className="space-y-1">{list.slice(-4).map(({ n, note, of }) => <li key={n}><strong>Foto {n}</strong> {note.issues.filter((i) => i !== 'repetida').map((i) => ISSUE_TEXT[i]).join(' e ')}{note.issues.includes('repetida') ? `${note.issues.length > 1 ? ', ' : ''}${of ? `parecida com a foto ${of}` : ISSUE_TEXT.repetida}` : ''}.</li>)}</ul>
+    <p>{list.some((x) => x.note.issues.some((i) => i !== 'repetida')) ? 'Se quiser, fotografe de novo, de perto e sem reflexo, ou digite os dados na conferência.' : 'Confira se são dois volumes.'} O lote continua normalmente.</p>
+  </div>;
+}
+
 function Stat({ label, value, tone, spin }: { label: string; value: number; tone: string; spin?: boolean }) {
   return <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">{label}</p>
     <p className={`text-2xl font-semibold flex items-center gap-2 ${tone}`}>{value}{spin && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}</p></div>;
@@ -420,6 +446,7 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
             </button>);
         })()}
         {item.reason === 'possible_duplicate' && <p className="text-sm text-muted">Registro anterior: {item.ocr?.duplicateReceivedAt ? new Date(item.ocr.duplicateReceivedAt).toLocaleString('pt-BR') : '—'}. Rastreio: {item.ocr?.duplicateTracking || 'não informado'}. Se for o mesmo volume, escolha “Tirar do lote”.</p>}
+        {t.hasModule('pre_alert') && <React.Suspense fallback={null}><PreAlertHint item={item} /></React.Suspense>}
         <Field label="Unidade" hint={unit ? `Selecionada: ${unitName(unit.block, unit.label, t.unitLabels)}` : 'Digite bloco e número, ex.: “A 101”.'}>
           <Input value={q} onChange={(e) => { setQ(e.target.value); setUnitId(null); }} placeholder="Buscar unidade" autoComplete="off" />
         </Field>
@@ -473,6 +500,8 @@ function demoLabel(i: number): Promise<Blob> {
   const g = c.getContext('2d')!;
   g.fillStyle = ['#fff8e7', '#eef6ff', '#f2fbf0', '#fff0f0', '#f6f0ff', '#f0fbff'][i % 6]; g.fillRect(0, 0, 480, 300);
   g.fillStyle = '#111'; g.font = 'bold 26px sans-serif'; g.fillText(`Etiqueta de exemplo ${i + 1}`, 24, 60);
+  // Barras fictícias em posições diferentes: cada exemplo tem um desenho próprio, como etiquetas de verdade.
+  for (let k = 0, x = 24 + (i % 3) * 90; k < 34 && x < 440; k++) { const w = 2 + ((k * (i + 3) * 7) % 5); g.fillRect(x, 84 + (i % 2) * 70, w, 64); x += w + 2 + ((k * (i + 2)) % 4); }
   g.font = 'bold 18px sans-serif'; g.fillStyle = '#b91c1c'; g.fillText('DEMONSTRAÇÃO · DADOS FICTÍCIOS', 24, 270);
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('Falha ao gerar imagem.'))), 'image/jpeg', 0.85));
 }

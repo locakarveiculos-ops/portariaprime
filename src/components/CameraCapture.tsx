@@ -7,7 +7,8 @@ import { Alert, Button } from './ui';
  * é negada ou não há câmera. Devolve Blob JPEG (re-encodado no chamador).
  */
 export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOpen = false, multiple = false, maxSide, sticky = false }: {
-  onCapture: (b: Blob) => void; label?: string;
+  /** `at`: instante do toque (performance.now), para medir do toque à foto pronta. */
+  onCapture: (b: Blob, at?: number) => void; label?: string;
   /** Arquivos escolhidos no aparelho (sem passar pelo canvas: quem recebe reencoda e tira EXIF). Padrão: onCapture. */
   onFiles?: (b: Blob) => void;
   /** Lote: a câmera continua aberta depois de cada foto; "Concluir" fecha. */
@@ -58,6 +59,7 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
     const v = video.current;
     if (!v) return;
     if (!v.videoWidth) { v.play().catch(() => {}); return; }   // câmera ainda sem imagem: tenta de novo em vez de falhar calado
+    const at = performance.now();
     setFlash((n) => n + 1);   // retorno imediato do toque
     const scale = maxSide ? Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight)) : 1;
     // Um canvas reaproveitado entre fotos (o lote tira várias seguidas).
@@ -65,7 +67,7 @@ export function CameraCapture({ onCapture, onFiles, label = 'Fotografar', keepOp
     c.width = Math.round(v.videoWidth * scale);
     c.height = Math.round(v.videoHeight * scale);
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
-    c.toBlob((b) => { if (!b) return; if (!keepOpen) { stop(); setState('idle'); } onCapture(b); }, 'image/jpeg', maxSide ? 0.85 : 0.9);
+    c.toBlob((b) => { if (!b) return; if (!keepOpen) { stop(); setState('idle'); } onCapture(b, at); }, 'image/jpeg', maxSide ? 0.85 : 0.9);
   };
 
   return (

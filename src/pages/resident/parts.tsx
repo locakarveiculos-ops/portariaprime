@@ -166,7 +166,7 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 /** Cartão de encomenda aguardando: identificação, recebimento explícito, ação principal QR. */
-export function WaitingCard({ p, multiUnit, onQr, onChange }: { p: ResidentPackage; multiUnit: boolean; onQr: () => void; onChange?: () => void }) {
+export function WaitingCard({ p, multiUnit, onQr, onChange, extra }: { p: ResidentPackage; multiUnit: boolean; onQr: () => void; onChange?: () => void; extra?: React.ReactNode }) {
   const t = useTenant();
   const href = `/c/${t.tenant.slug}/encomenda?p=${p.id}`;
   return (
@@ -191,6 +191,7 @@ export function WaitingCard({ p, multiUnit, onQr, onChange }: { p: ResidentPacka
         <RejectButton p={p} onDone={() => onChange?.()} />
         <a href={href} onClick={onLink} className="pr-details">Ver detalhes <ChevronRight className="w-4 h-4" aria-hidden /></a>
       </div>
+      {extra}
     </li>
   );
 }

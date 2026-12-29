@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, BellRing, ChevronRight, Filter, Inbox, MapPin, Search, UserRoundPlus, X } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Bell, BellRing, ChevronRight, Filter, HandHelping, Inbox, MapPin, PackageSearch, Search, UserRoundPlus, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
 import { useRealtime, useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { navigate, onLink, query } from '../../lib/router';
@@ -13,6 +13,10 @@ import { ExceptionNote, HistoryItem, KeywordCard, pkgTitle, QrSheet, ReceiptActi
 import { PrimeHero } from '../prime/context';
 import { AnnouncementImage } from '../../components/AnnouncementImage';
 import { AnnouncementAttachments, type Attachment } from '../../components/AnnouncementAttachments';
+import { EtaAction, useEta } from '../../ops/e75/eta';
+
+// Entrega 75 · Meu dia: o código só é baixado com o módulo ligado.
+const DayBlock = lazy(() => import('../../ops/e75/rotina').then((m) => ({ default: m.DayBlock })));
 
 interface Home {
   name: string | null; waiting: ResidentPackage[]; recent: ResidentPackage[]; unread: number;
@@ -42,7 +46,7 @@ function InstallNudge({ tenantId, name }: { tenantId: string; name: string }) {
 export function InicioPage() {
   const t = useTenant();
   const r = useResident();
-  const [d, setD] = useState<Home | null>(null);
+  const [d, setD] = useState<Home | null>(null), eta = useEta();
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState<ResidentPackage | null>(null);
   const load = useCallback(async () => {
@@ -67,11 +71,13 @@ export function InicioPage() {
         detail={places && <><MapPin aria-hidden /><span>{places}</span></>} />
       {error && <Alert tone="warning">Não foi possível atualizar agora. Mostrando a última consulta.</Alert>}
 
+      {t.hasModule('my_day') && <Suspense fallback={null}><DayBlock /></Suspense>}
+
       <section className="pr-section" aria-labelledby="minhas-h">
       <h2 id="minhas-h">Minhas encomendas</h2>
       {n > 0 ? (
         <ul className="pr-cards" aria-label="Encomendas para retirar">
-          {d.waiting.map((p) => <WaitingCard key={p.id} p={p} multiUnit={r.units.length > 1 && !r.unit} onQr={() => setQr(p)} onChange={load} />)}
+          {d.waiting.map((p) => <WaitingCard key={p.id} p={p} multiUnit={r.units.length > 1 && !r.unit} onQr={() => setQr(p)} onChange={() => { void load(); void eta?.reload(); }} extra={eta && !p.rejected_at && <EtaAction pkg={p.id} eta={eta} />} />)}
         </ul>
       ) : (
         <div className="pr-empty">
@@ -91,6 +97,10 @@ export function InicioPage() {
       )}
       </section>
 
+      {t.hasModule('assisted_help') && <a href={`${r.base}/areas?a=ajuda-humana&nova=1`} onClick={onLink} className="pr-quick" data-e75="ajuda">
+        <span className="pr-tile"><HandHelping aria-hidden /></span><span className="pr-quick-text"><strong className="text-xl">Preciso de ajuda</strong><span className="text-xs text-muted">Fale com uma pessoa, com protocolo e prazo.</span></span><ChevronRight aria-hidden />
+      </a>}
+
       <section className="pr-section" aria-labelledby="acesso-h">
       <h2 id="acesso-h">Acesso rápido</h2>
       <div className="pr-quicks">
@@ -101,6 +111,11 @@ export function InicioPage() {
         </a>
       )}
       <KeywordCard units={r.units} unit={r.unit} />
+      {t.hasModule('pre_alert') && (
+        <a href={`${r.base}/areas?a=pre-aviso`} onClick={onLink} className="pr-quick">
+          <span className="pr-tile" data-tone="blue"><PackageSearch aria-hidden /></span><span className="pr-quick-text"><strong>Pré-aviso de encomenda</strong><span className="text-xs text-muted">Informe o rastreio de uma compra a caminho.</span></span><ChevronRight aria-hidden />
+        </a>
+      )}
         <a href={`${r.base}/notificacoes`} onClick={onLink} className="pr-quick">
           <span className="pr-tile" data-tone="blue"><Bell aria-hidden /></span><span className="pr-quick-text"><strong>Notificações</strong><span className="text-xs text-muted">{r.unread > 0 ? `${r.unread} não lida${r.unread > 1 ? 's' : ''}` : 'Avisos e comunicados'}</span></span><ChevronRight aria-hidden />
         </a>
@@ -126,7 +141,7 @@ export function EncomendaPage() {
   const t = useTenant();
   const r = useResident();
   const id = query('p');
-  const [p, setP] = useState<ResidentPackage | null>(null);
+  const [p, setP] = useState<ResidentPackage | null>(null), eta = useEta();
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState(false);
   const valid = !!id && /^[0-9a-f-]{36}$/i.test(id);
@@ -167,6 +182,7 @@ export function EncomendaPage() {
           {waiting && !p.rejected_at && <Button onClick={() => setQr(true)} className="w-full sm:w-auto">Mostrar QR de retirada</Button>}
           <RejectButton p={p} onDone={load} />
         </div>
+        {eta && waiting && !p.rejected_at && <EtaAction pkg={p.id} eta={eta} />}
         <ExceptionNote status={p.status} />
         {p.status === 'RETIRADA' && <ReceiptActions p={p} />}
         <PackagePhotos key={p.id} packageId={p.id} />

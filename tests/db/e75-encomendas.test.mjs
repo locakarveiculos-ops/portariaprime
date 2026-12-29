@@ -1,4 +1,185 @@
-// Entrega 75 · A1 a A4.
-import { world, item, denied, assert } from './ops-fixture.mjs';
+// Entrega 75 · A1 recibo de lote, A2 estou chegando, A3 etiqueta conferida, A4 pré-aviso privado.
+import { world, item, denied, assert, uuid, parcels } from './ops-fixture.mjs';
 
-void world; void item; void denied; void assert;
+const MIN = 60e3, ISO = (ms) => new Date(ms).toISOString(), HEX = (n, c = 'a') => String(n).padStart(64, c);
+const count = async (w, sql, p = []) => (await w.db.sql(`select count(*)::int n from ${sql}`, p))[0].n;
+
+/** Lote real pelas RPCs de sempre: fotos, envio e resultado do leitor (como o worker). */
+async function lot(w, by = w.porA, T = w.A) {
+  const { db } = w; let n = 0; const b = await db.rpc(by, 'batch_create', { p_tenant: T, p_courier: 'Carlos Entregador', p_carrier: 'Loja Exemplo', p_received_by_name: 'José Porteiro' }), items = [];
+  const photo = async (sha = HEX(`${b.id.slice(0, 6)}${n + 1}`)) => { n++; const path = `${T}/batches/${b.id}/${String(n).padStart(32, '0')}.jpg`; await db.service("insert into storage.objects (bucket_id,name,owner) values ('tenant-private',$1,$2) on conflict do nothing", [path, by]); const it = await db.rpc(by, 'batch_add_item', { p_batch: b.id, p_path: path, p_sha: sha }); if (!items.includes(it.id)) items.push(it.id); return it.id; };
+  const submit = () => db.rpc(by, 'batch_submit', { p_batch: b.id }), claim = () => db.service('select public.batch_claim_items(40, $1::uuid) r', [b.id]).then((r) => r[0].r);
+  const receive = (id, unit, name, code) => db.service("select public.batch_receive($1,$2,$3,'Loja Exemplo',$4) r", [id, unit, name, code]).then((r) => r[0].r);
+  const review = (id, reason = 'not_found', ocr = null) => db.service('select public.batch_item_result($1,$2,$3,$4,null)', [id, 'review', reason, ocr]);
+  return { id: b.id, items, photo, submit, claim, receive, review };
+}
+/** Exemplo obrigatório: 20 fotos, uma repetida, 18 identificadas, uma em revisão. */
+async function twenty(w) {
+  const l = await lot(w); for (let i = 0; i < 20; i++) await l.photo(); await l.submit(); assert.equal((await l.claim()).length, 20);
+  for (let i = 0; i < 18; i++) assert.ok((await l.receive(l.items[i], w.uA, `Pessoa ${String.fromCharCode(65 + i)}`, `BRX${100000 + i}ZZ`)).id, `volume ${i}`);
+  assert.equal((await l.receive(l.items[18], w.uA, 'Pessoa A', 'BRX100000ZZ')).reason, 'possible_duplicate', 'segunda foto do primeiro volume'); await l.review(l.items[19], 'not_found', { recipientName: 'Fulana Ilegível', unit: '999', trackingCode: 'QQ998877665BR' });
+  return l;
+}
+
+item(['A1', 'PP-08', 'PP-09'], '20 declarados, 19 contados, 20 fotos, 1 repetida, 18 identificados e 1 em revisão: 19 sob custódia e 1 falta, sem aviso do volume incerto', async () => {
+  const w = await world(); const { db, A, porA, porB, sindB, morA, view, act } = w; const l = await twenty(w);
+  const jobs = await count(w, 'notification_jobs where tenant_id=$1', [A]), inbox = await count(w, 'notifications where tenant_id=$1', [A]);
+  let v = await view(porA, 'batch_receipt', { batch_id: l.id }); assert.equal(v.receipt, null); assert.deepEqual(v.batch.counts, { photos: 20, identified: 18, repeated: 1, repeated_open: 1, review: 1, reading: 0, removed: 0 });
+  await denied(act(porA, 'batch_receipt', 'issue', { batch_id: l.id, declared: 20 }), /volumes que você contou/);           // a contagem física é da pessoa: foto não preenche
+  const req = uuid(), r = await act(porA, 'batch_receipt', 'issue', { batch_id: l.id, declared: 20, physical: 19, conditions: ['embalagem_avariada'] }, { request: req });
+  assert.deepEqual([r.custody, r.missing, r.extra, r.over, r.without_photo, r.state], [19, 1, 0, 0, 0, 'divergente'], '18 + 1 = 19: nada duplicado nem omitido'); assert.match(r.code, /^L[0-9A-F]{10}$/);
+  // Reenvio idempotente: mesma requisição, tela reaberta (requisição nova, mesmos números) e outro porteiro.
+  assert.equal((await act(porA, 'batch_receipt', 'issue', { batch_id: l.id, declared: 20, physical: 19, conditions: ['embalagem_avariada'] }, { request: req })).replayed, true);
+  const again = await act(w.porA2, 'batch_receipt', 'issue', { batch_id: l.id, declared: 20, physical: 19, conditions: ['embalagem_avariada'] }); assert.equal(again.code, r.code); assert.equal(again.repeated, true); assert.equal(again.version, 1);
+  await denied(act(porA, 'batch_receipt', 'issue', { batch_id: l.id, declared: 21, physical: 19 }), /já tem o protocolo/); assert.equal(await count(w, 'e75_batch_receipts'), 1); assert.equal(await count(w, 'e75_batch_receipt_versions'), 1);
+  assert.equal(await count(w, "ops_tasks where ref_type='batch_receipt' and state='aberta'"), 1);
+  // O recibo não cria encomenda nem aviso: o volume em revisão continua sem destino.
+  assert.equal(await count(w, 'packages where tenant_id=$1', [A]), 18); assert.equal(await count(w, 'notification_jobs where tenant_id=$1', [A]), jobs); assert.equal(await count(w, "notifications where tenant_id=$1 and kind <> 'ops_notice'", [A]), inbox);
+  assert.equal(await count(w, 'notification_jobs where payload::text like $1', [`%${l.items[19]}%`]), 0);
+  // Protocolo externo: só estes campos, sem nome, etiqueta, rastreio, unidade ou texto livre.
+  assert.deepEqual(Object.keys(r.public).sort(), ['code', 'conditions', 'condo', 'declared', 'extra', 'issued_at', 'missing', 'photos', 'reading', 'received', 'repeated', 'review', 'state', 'updated_at', 'version']);
+  assert.deepEqual([r.public.declared, r.public.received, r.public.missing, r.public.repeated, r.public.review], [20, 19, 1, 1, 1]); assert.doesNotMatch(JSON.stringify(r.public), /Pessoa|Fulana|Carlos|José|BRX|QQ99|101|999|Loja/);
+  // Repetida tirada do lote continua repetida, e não vira volume.
+  await db.rpc(porA, 'batch_discard_item', { p_item: l.items[18] }); v = await view(porA, 'batch_receipt', { batch_id: l.id }); assert.deepEqual([v.receipt.now.repeated, v.receipt.now.repeated_open, v.receipt.now.removed, v.receipt.custody, v.receipt.over], [1, 0, 0, 19, 0]);
+  await denied(view(porB, 'batch_receipt', { batch_id: l.id })); await denied(view(sindB, 'batch_receipt', {}, A)); await denied(view(morA, 'batch_receipt')); await denied(act(morA, 'batch_receipt', 'issue', { batch_id: l.id, declared: 1, physical: 1 }));
+  await w.setModule(w.B, 'batch_receipt', true); assert.deepEqual(await view(porB, 'batch_receipt', { batch_id: l.id }, w.B), { batch: null, receipt: null }); await denied(act(porB, 'batch_receipt', 'issue', { batch_id: l.id, declared: 1, physical: 1 }, { T: w.B }), /não encontrado/);
+});
+
+item(['A1', 'PP-11'], 'falta que chega depois, excesso, declaração corrigida e conflito de versão: histórico preservado, tarefa única e métrica por mil', async () => {
+  const w = await world(); const { db, porA, porA2, sindA, view, act } = w;
+  const mk = async (n) => { const l = await lot(w); for (let i = 0; i < n; i++) await l.photo(); return l; }, a = await mk(2);
+  await denied(act(porA, 'batch_receipt', 'issue', { batch_id: a.id, declared: 3, physical: 2 }), /Conclua o lote/); await a.submit();
+  const r = await act(porA, 'batch_receipt', 'issue', { batch_id: a.id, declared: 3, physical: 2 }); assert.equal(r.public.reading, 2, 'a leitura segue em segundo plano e não segura o entregador'); assert.equal(r.missing, 1);
+  for (const [outcome, x] of [['chegou_depois', { physical: 2 }], ['chegou_depois', { physical: 3, declared: 4 }], ['excesso_confirmado', {}], ['falta_confirmada', { physical: 3 }], ['contagem_corrigida', {}]]) await denied(act(porA, 'batch_receipt', 'resolve', { id: r.id, version: 1, outcome, note: 'Teste de coerência', ...x }), /não combinam/);
+  await denied(act(porA, 'batch_receipt', 'resolve', { id: r.id, version: 1, outcome: 'chegou_depois', physical: 3 }), /apurado/);
+  const ok = await act(porA2, 'batch_receipt', 'resolve', { id: r.id, version: 1, outcome: 'chegou_depois', physical: 3, note: 'Entregador voltou com o volume' }); assert.deepEqual([ok.state, ok.version, ok.code, ok.missing, ok.without_photo], ['resolvido', 2, r.code, 0, 1], 'o volume novo ainda precisa de foto');
+  assert.deepEqual(ok.versions.map((x) => [x.version, x.outcome, x.physical]), [[2, 'chegou_depois', 3], [1, 'emissao', 2]]); assert.doesNotMatch(JSON.stringify(ok.public), /Entregador voltou/, 'a nota é interna'); assert.equal(await count(w, "ops_tasks where ref_type='batch_receipt' and state='aberta'"), 0);
+  await denied(act(porA, 'batch_receipt', 'resolve', { id: r.id, version: 1, outcome: 'contagem_corrigida', physical: 2, note: 'Tela antiga' }), /mudou em outra tela/);
+  // Excesso: 1 declarado, 2 contados. Devolvido ao entregador em parte ou confirmado.
+  const b = await mk(2); await b.submit(); const e = await act(porA, 'batch_receipt', 'issue', { batch_id: b.id, declared: 1, physical: 2 }); assert.deepEqual([e.extra, e.missing, e.custody, e.state], [1, 0, 2, 'divergente']);
+  const back = await act(porA, 'batch_receipt', 'resolve', { id: e.id, version: 1, outcome: 'excesso_devolvido', physical: 1, note: 'Volume era de outro prédio' }); assert.deepEqual([back.state, back.extra, back.over], ['resolvido', 0, 1], 'fotos a mais ficam apontadas para conferir');
+  const c = await mk(3); await c.submit(); const f = await act(porA, 'batch_receipt', 'issue', { batch_id: c.id, declared: 5, physical: 3 }); assert.equal((await act(porA, 'batch_receipt', 'resolve', { id: f.id, version: 1, outcome: 'declaracao_corrigida', declared: 4, note: 'Lista do entregador tinha 4' })).state, 'divergente');
+  assert.equal((await act(porA, 'batch_receipt', 'resolve', { id: f.id, version: 2, outcome: 'falta_confirmada', note: 'Transportadora confirmou a falta' })).state, 'resolvido'); await assert.rejects(db.as(porA, 'select * from e75_batch_receipts'), /permission/);
+  const v = await view(sindA, 'batch_receipt'); assert.equal(v.receipts.length, 3); assert.equal(v.waiting.length, 0); assert.deepEqual([v.stats.receipts, v.stats.volumes, v.stats.gaps, Number(v.stats.per_thousand)], [3, 7, 4, 571.4]); assert.ok(Number(v.stats.median_minutes) >= 0);
+  // O lote some em 30 dias; o protocolo e suas versões ficam.
+  await db.sql('delete from package_batches where id=$1', [a.id]); const kept = (await view(sindA, 'batch_receipt')).receipts.find((x) => x.id === r.id); assert.equal(kept.code, r.code); assert.equal(kept.versions.length, 2); assert.equal(kept.courier, null);
+});
+
+item(['A2', 'PP-08'], 'só volume liberado do vínculo válido; um pedido por unidade; ordem por estante para a equipe e nenhuma prateleira para o morador', async () => {
+  const w = await world(); const { db, A, uA, uA2, porA, porA2, sindA, morA, morA2, morB, view, act } = w; const p = await parcels(w), ana = await w.member(A, 'morador', 'ana@pm.invalid', uA);
+  const loc = (await db.sql('select id from concierge_locations where tenant_id=$1', [A]))[0].id, put = async (code, sort) => (await db.as(sindA, 'insert into storage_locations (tenant_id, concierge_location_id, code, capacity, sort_order) values ($1,$2,$3,50,$4) returning id', [A, loc, code, sort]))[0].id;
+  const z = await put('ZULU-9', 90), k = await put('KILO-5', 50); await db.sql("update storage_locations set sort_order=10, code='ALFA-1' where id=$1", [p.shelf]);
+  const [a, b, c, other] = [await p.receive(uA), await p.receive(uA), await p.receive(uA), await p.receive(uA2)]; await db.rpc(porA, 'move_package', { p_tenant: A, p_package: a, p_storage_location: z }); await db.rpc(porA, 'move_package', { p_tenant: A, p_package: other, p_storage_location: k });
+  await db.sql("update packages set resident_release_at = now() + interval '1 hour' where id=$1", [c]);
+  // A mesma resposta para volume alheio, inexistente, misturado e ainda não liberado: nada é revelado.
+  for (const packages of [[other], [uuid()], [a, other], [c], [a, c]]) await denied(act(morA, 'pickup_eta', 'request', { packages }), /^error: Esta encomenda não está disponível para separar\.$/);
+  await denied(act(morB, 'pickup_eta', 'request', { packages: [a] })); await denied(act(porA, 'pickup_eta', 'request', { packages: [a] }), /disponível/); await denied(act(morA, 'pickup_eta', 'request', { packages: [a], minutes: 240 }), /minutes/);
+  const v0 = await view(morA, 'pickup_eta'); assert.deepEqual(v0.available.map((x) => x.id).sort(), [a, b].sort(), 'o volume retido não aparece'); assert.equal(v0.staff, false);
+  // Duas pessoas da unidade no mesmo instante: um pedido, sem esticar o prazo.
+  const [r1, r2] = await Promise.all([act(morA, 'pickup_eta', 'request', { packages: [a], minutes: 10 }), act(ana, 'pickup_eta', 'request', { packages: [a, b], minutes: 30 })]);
+  assert.equal(r1.id, r2.id); assert.deepEqual([r1.joined, r2.joined], [false, true]); assert.equal(r1.expires_at, r2.expires_at); assert.equal(await count(w, 'e75_pickup_etas where closed_at is null'), 1); assert.equal(Math.round((Date.parse(r1.expires_at) - Date.parse(r1.eta_at)) / MIN), 10);
+  await act(morA2, 'pickup_eta', 'request', { packages: [other] });
+  const s = await view(porA, 'pickup_eta'); assert.deepEqual(s.queue.map((x) => x.shelf), ['ALFA-1', 'KILO-5', 'ZULU-9'], 'ordem de estante');
+  for (const who of [morA, ana, morA2]) assert.doesNotMatch(JSON.stringify(await view(who, 'pickup_eta')), /ALFA|KILO|ZULU|shelf|storage|estante/i); assert.doesNotMatch(JSON.stringify([r1, r2]), /ALFA|ZULU|shelf|storage/i); assert.equal((await view(morA2, 'pickup_eta')).requests.length, 1); assert.equal((await view(morA, 'pickup_eta')).requests[0].packages.length, 2);
+  // Aceite do posto: um só; o morador acompanha sem ver local.
+  await denied(act(morA, 'pickup_eta', 'accept', { eta_id: r1.id })); await denied(act(morA, 'pickup_eta', 'prepare', { eta_id: r1.id, id: a })); await act(porA, 'pickup_eta', 'accept', { eta_id: r1.id }); await denied(act(porA2, 'pickup_eta', 'accept', { eta_id: r1.id }), /já aceito por/);
+  await act(porA, 'pickup_eta', 'prepare', { eta_id: r1.id, id: a }); assert.equal((await view(ana, 'pickup_eta')).requests[0].ready, false); await act(porA2, 'pickup_eta', 'prepare', { eta_id: r1.id, id: b }); assert.equal((await view(ana, 'pickup_eta')).requests[0].ready, true);
+  await w.setModule(A, 'pickup_eta', false); await denied(view(morA, 'pickup_eta'), /não contratado/); await denied(act(morA, 'pickup_eta', 'request', { packages: [a] }), /não contratado/);
+});
+
+item(['A2', 'PP-11'], 'o pedido nunca vale como QR, assinatura ou baixa; retirada por outra pessoa, contestação, recusa, troca de unidade e baixa encerram a preparação', async () => {
+  const w = await world(); const { db, A, uA, uA2, porA, sindA, morA, view, act } = w; const p = await parcels(w), ana = await w.member(A, 'morador', 'ana@pm.invalid', uA);
+  const [a, b, c, d, e, f] = await Promise.all(Array.from({ length: 6 }, () => p.receive(uA))); const snap = () => db.sql('select id, status, picked_up_at, storage_location_id, updated_at from packages order by id'), before = await snap(), events = await count(w, 'package_events');
+  const r = await act(morA, 'pickup_eta', 'request', { packages: [a, b, c, d, e, f] }); await act(porA, 'pickup_eta', 'accept', { eta_id: r.id }); for (const id of [a, b, c, d]) await act(porA, 'pickup_eta', 'prepare', { eta_id: r.id, id });
+  assert.deepEqual(await snap(), before, 'pedir, aceitar e separar não mudam a encomenda'); assert.equal(await count(w, 'pickup_tokens'), 0); assert.equal(await count(w, 'receipts'), 0); assert.equal(await count(w, 'package_events'), events);
+  await denied(p.deliver(a, { reason: null }), /motivo|QR|justif/i); await assert.rejects(db.rpc(porA, 'deliver_package', { p_tenant: A, p_package: a, p_request: uuid(), p_qr: null, p_picked_up_by: 'Ana', p_recipient_kind: 'morador', p_signature_path: null, p_item_photo_path: null, p_manual_reason: 'Morador avisou que estava chegando' }), /Assinatura/); await denied(p.deliver(a, { qr: r.id }), /QR/i);
+  const st = async (id) => (await w.one('select state from e75_pickup_eta_items where package_id=$1', [id])).state, tasks = () => count(w, "ops_tasks where ref_type='pickup_eta' and state='aberta'");
+  // Outra pessoa autorizada retira com o QR dela: o item sai do pedido sem reconferência.
+  const qr = await db.rpc(ana, 'issue_pickup_token', { p_tenant: A, p_package: a }); await p.deliver(a, { qr: qr.token }); assert.equal(await st(a), 'retirado'); assert.equal(await tasks(), 0); assert.equal((await view(morA, 'pickup_eta')).requests[0].packages.length, 5);
+  await act(morA, 'parcels', 'dispute', { package_id: b, reason: 'nao_e_minha' }); assert.equal(await st(b), 'encerrado'); assert.equal(await tasks(), 1, 'volume separado e contestado volta ao local: reconferir'); await denied(act(morA, 'pickup_eta', 'request', { packages: [b] }), /não está disponível/);
+  await denied(act(porA, 'pickup_eta', 'prepare', { eta_id: r.id, id: b }), /saiu do pedido/);
+  await db.rpc(morA, 'resident_reject_package', { p_tenant: A, p_package: c, p_reason: 'cancelled', p_note: null }); assert.equal(await st(c), 'encerrado');
+  await db.rpc(sindA, 'package_destinate', { p_tenant: A, p_package: d, p_unit: uA2, p_recipient: 'Outra Pessoa', p_resident_user: null }); assert.equal(await st(d), 'encerrado', 'trocou de unidade'); assert.equal(await tasks(), 1, 'uma reconferência por pedido');
+  await db.rpc(porA, 'resolve_package', { p_tenant: A, p_package: e, p_status: 'DEVOLVIDA', p_reason: 'Devolvida ao remetente' }); assert.equal(await st(e), 'encerrado'); assert.equal((await w.one('select state from e75_pickup_etas where id=$1', [r.id])).state, 'aceito');
+  const two = await Promise.allSettled([p.deliver(f), p.deliver(f, { by: w.porA2 })]); assert.equal(two.filter((x) => x.status === 'fulfilled').length, 1, 'duas entregas no mesmo instante: uma baixa'); assert.match(two.find((x) => x.status === 'rejected').reason.message, /já foi retirada/); assert.equal((await w.one('select state from e75_pickup_etas where id=$1', [r.id])).state, 'concluido'); await denied(act(porA, 'pickup_eta', 'prepare', { eta_id: r.id, id: f }), /encerrado/); await denied(act(morA, 'pickup_eta', 'give_up', { id: r.id }), /encerrado/);
+  const k = (await view(porA, 'pickup_eta')).rechecks; assert.equal(k.length, 1); assert.ok(k[0].volumes.every((x) => x.shelf === 'A1')); await denied(act(morA, 'pickup_eta', 'recheck', { id: r.id, note: 'Tudo certo' })); await act(porA, 'pickup_eta', 'recheck', { id: r.id, note: 'Voltou à estante A1' }); await denied(act(porA, 'pickup_eta', 'recheck', { id: r.id, note: 'De novo' }), /já concluída/);
+});
+
+item(['A2'], 'prazo vence sem reservar a vez; reconferência só quando houve movimento; desistência; fim de vínculo; vence mesmo com o recurso pausado', async () => {
+  const w = await world(); const { db, A, uA, porA, sindA, morA, view, act, tick } = w; const p = await parcels(w), [a, b] = [await p.receive(uA), await p.receive(uA)]; const t0 = Date.now() + 5 * MIN, go = (m) => db.setNow(ISO(t0 + m * MIN)); go(0);
+  const tasks = () => count(w, "ops_tasks where ref_type='pickup_eta' and state='aberta'"), state = async (id) => (await w.one('select state from e75_pickup_etas where id=$1', [id])).state;
+  const r = await act(morA, 'pickup_eta', 'request', { packages: [a], minutes: 10 }); go(19); assert.equal((await tick()).tick_pickup_eta, 0); go(20); assert.equal((await view(porA, 'pickup_eta')).queue.length, 0, 'some da lista no prazo, antes da rotina'); assert.equal((await view(morA, 'pickup_eta')).available.length, 2);
+  await denied(act(porA, 'pickup_eta', 'accept', { eta_id: r.id }), /venceu/); assert.equal((await tick()).tick_pickup_eta, 1); assert.equal((await tick()).tick_pickup_eta, 0); assert.equal(await state(r.id), 'expirado'); assert.equal(await tasks(), 0, 'sem movimento não há tarefa');
+  // Separou no balcão e ninguém veio: uma tarefa. Mudou de prateleira durante o pedido: também.
+  const r2 = await act(morA, 'pickup_eta', 'request', { packages: [a, b] }); assert.notEqual(r2.id, r.id); await act(porA, 'pickup_eta', 'prepare', { eta_id: r2.id, id: a }); assert.equal(await state(r2.id), 'aceito', 'separar já aceita'); go(41); await tick(); assert.equal(await tasks(), 1); const t = await w.one("select title, detail from ops_tasks where ref_type='pickup_eta'"); assert.doesNotMatch(JSON.stringify(t), /101|Bloco|morA|ma@/i);
+  assert.deepEqual((await view(porA, 'pickup_eta')).rechecks[0].volumes.length, 1, 'só o volume que saiu do lugar'); await act(porA, 'pickup_eta', 'recheck', { id: r2.id, note: 'Conferido na estante' });
+  const r3 = await act(morA, 'pickup_eta', 'request', { packages: [b] }); const loc = (await db.sql('select id from concierge_locations where tenant_id=$1', [A]))[0].id, [{ id: s2 }] = await db.as(sindA, "insert into storage_locations (tenant_id, concierge_location_id, code, capacity) values ($1,$2,'B2',50) returning id", [A, loc]); await db.rpc(porA, 'move_package', { p_tenant: A, p_package: b, p_storage_location: s2 });
+  assert.equal((await act(morA, 'pickup_eta', 'give_up', { id: r3.id })).state, 'desistiu'); assert.equal(await tasks(), 1); await act(porA, 'pickup_eta', 'recheck', { id: r3.id, note: 'Está na B2' });
+  const r4 = await act(morA, 'pickup_eta', 'request', { packages: [a] }); await act(morA, 'pickup_eta', 'give_up', { id: r4.id }); assert.equal(await tasks(), 0, 'desistir antes de separar não gera tarefa');
+  // Pausado: não aceita pedido novo, mas o aberto vence.
+  const r5 = await act(morA, 'pickup_eta', 'request', { packages: [a] }); await db.rpc(sindA, 'module_configure', { p_tenant: A, p_module: 'pickup_eta', p_paused: true, p_reason: 'Ensaio de pausa' }); await denied(act(morA, 'pickup_eta', 'request', { packages: [b] }), /não contratado/); go(80); await tick(); assert.equal(await state(r5.id), 'expirado'); await db.rpc(sindA, 'module_configure', { p_tenant: A, p_module: 'pickup_eta', p_paused: false });
+  // Vínculo encerrado no meio: some da fila na hora e a equipe é avisada para não separar.
+  const r6 = await act(morA, 'pickup_eta', 'request', { packages: [a] }); await db.sql("update unit_memberships set status='revoked' where user_id=$1", [morA]); assert.equal((await view(porA, 'pickup_eta')).queue.length, 0); await denied(act(porA, 'pickup_eta', 'accept', { eta_id: r6.id }), /vínculo/); await denied(act(morA, 'pickup_eta', 'request', { packages: [b] }), /disponível/); await denied(act(morA, 'pickup_eta', 'give_up', { id: r6.id }), /não encontrado/); await tick(); assert.equal(await state(r6.id), 'cancelado');
+  const s = (await view(porA, 'pickup_eta')).stats; assert.deepEqual([s.total, s.picked, s.gave_up, s.expired], [6, 0, 2, 3]);
+});
+
+item(['A3', 'PP-09'], 'medidas em observação: guarda números e motivo, confirma repetição sem segunda leitura paga e não muda o resultado oficial', async () => {
+  const w = await world(); const { db, A, B, uA, porA, porB, sindA, morA, view, act } = w; const l = await lot(w), same = HEX('77', 'b'); for (let i = 0; i < 4; i++) await l.photo();
+  const first = await l.photo(same), n0 = l.items.length; assert.equal(await l.photo(same), first, 'a mesma foto enviada de novo é o mesmo item'); assert.equal(l.items.length, n0);
+  const m = (i, x = {}) => ({ item_id: l.items[i], sharpness: 300, glare: 0, cut: 0, issues: [], shape: String(i + 1).repeat(64), ms_check: 12, ms_prepare: 180, ms_queue: 40, ms_upload: 900, age_ms: 5000, ...x }), code = 'https://rastreio.invalid/ENTREGA-778899?nome=Maria', used = () => db.sql('select coalesce(sum(used),0)::int n from usage_counters');
+  const row = () => db.sql('select id, status, reason, ocr, unit_id, package_id from package_batch_items order by position'), official = await row(), cost = await used(), ext = await count(w, 'ocr_external_usage'), ops = await count(w, 'ocr_operations');
+  const r = await act(porA, 'label_check', 'report', { batch_id: l.id, items: [m(0, { code }), m(1, { issues: ['sem_nitidez', 'inventado'], sharpness: 20 }), m(2, { code: 'entrega-778899' }), m(3, { code })] }); assert.equal(r.saved, 4); assert.deepEqual(r.repeated, [{ position: 4, of: 1, by: 'codigo' }], 'rastreio parecido não é o mesmo código');
+  const near = '1'.repeat(62) + '33'; const r2 = await act(porA, 'label_check', 'report', { batch_id: l.id, items: [m(4, { shape: '2'.repeat(63) + '3' }), m(0, { sharpness: 1 })] }); assert.equal(r2.saved, 1, 'repetir o envio não regrava'); assert.deepEqual(r2.repeated.at(-1), { position: 5, of: 2, by: 'imagem' }); assert(near);
+  assert.deepEqual(await row(), official, 'nenhum item mudou'); assert.deepEqual(await used(), cost); assert.equal(await count(w, 'ocr_external_usage'), ext); assert.equal(await count(w, 'ocr_operations'), ops);
+  // Nada de texto da etiqueta: nem na tabela, nem na resposta guardada, nem na auditoria.
+  const stored = JSON.stringify([await db.sql('select * from e75_label_checks'), await db.sql("select * from app.ops_requests where area='label_check'"), await db.sql("select * from audit_logs where action like 'ops.label%'")]); assert.doesNotMatch(stored, /778899|Maria|rastreio\.invalid/); assert.deepEqual((await w.one('select issues from e75_label_checks where item_id=$1', [l.items[1]])).issues, ['sem_nitidez']);
+  // Lote parcial (2 de 5 com medida seria igual): conclui normal; tempos separados por etapa.
+  await l.submit(); const claimed = await l.claim(); assert.equal(claimed.length, 5, 'a medida não segura nem retira foto da leitura'); await l.receive(l.items[0], uA, 'Pessoa A', 'AB12345678'); await l.review(l.items[1]); assert.equal((await l.receive(l.items[3], uA, 'Pessoa A', 'AB12345678')).review, true); await l.review(l.items[2], 'ocr_failed'); await l.receive(l.items[4], uA, 'Pessoa B', 'CD12345678');
+  const v = await view(sindA, 'label_check'); assert.deepEqual([v.summary.photos, v.summary.flagged, v.summary.flagged_doubt, v.summary.clean_doubt, v.summary.repeated, v.summary.repeated_confirmed, v.summary.coded], [5, 3, 2, 1, 2, 1, 3]); assert.equal(Number(v.summary.paid_per_thousand), 1000, 'uma leitura por etiqueta');
+  assert.deepEqual(v.times.map((x) => x.id), ['conferencia', 'preparo', 'fila', 'envio', 'servidor', 'motor', 'total']); for (const t of v.times) assert.equal(t.n, 5, t.id); const T = Object.fromEntries(v.times.map((t) => [t.id, Number(t.p50)])); assert.deepEqual([T.preparo, T.fila, T.envio], [180, 40, 900]); assert.ok(T.total >= 5000 && T.motor >= 0);
+  assert.equal((await l.claim()).length, 0); await denied(act(morA, 'label_check', 'report', { batch_id: l.id, items: [] })); await w.setModule(B, 'label_check', true); await denied(act(porB, 'label_check', 'report', { batch_id: l.id, items: [m(0)] }, { T: B }), /não encontrado/); await denied(act(porA, 'label_check', 'report', { batch_id: l.id, items: Array.from({ length: 41 }, () => m(0)) }), /inválidas/); await denied(act(porA, 'label_check', 'report', { batch_id: l.id, items: [{ item_id: l.items[0], sharpness: 9999 }] }), /sharpness/);
+  // Desligado: o lote segue igual e nenhuma linha nasce.
+  await w.setModule(A, 'label_check', false); const q = await lot(w); await q.photo(); await denied(act(porA, 'label_check', 'report', { batch_id: q.id, items: [] }), /não contratado/); await q.submit(); await q.claim(); assert.ok((await q.receive(q.items[0], uA, 'Pessoa Z', 'EF12345678')).id); assert.equal(await count(w, 'e75_label_checks where batch_id=$1', [q.id]), 0);
+});
+
+item(['A4', 'PP-08'], 'resposta idêntica com ou sem pré-aviso alheio; rastreio só cifrado; validade, retirada e fim de vínculo', async () => {
+  const w = await world(); const { db, A, B, uA, uA2, porA, sindA, morA, morA2, morB, view, act, tick } = w; const ana = await w.member(A, 'morador', 'ana@pm.invalid', uA), CODE = 'qb 123.456.789-br', H = (r) => Object.keys(r).sort(); db.setNow(ISO(Date.now() + MIN));
+  const fresh = await act(morA2, 'pre_alert', 'add', { unit_id: uA2, code: 'ZZ000000789BR' }), one = await act(morA, 'pre_alert', 'add', { unit_id: uA, code: CODE }), two = await act(morA2, 'pre_alert', 'add', { unit_id: uA2, code: 'QB123456789BR' }), home = await act(ana, 'pre_alert', 'add', { unit_id: uA, code: 'QB123456789BR' });
+  const bare = ({ id, ...x }) => x; assert.deepEqual(bare(two), bare(fresh), 'com outro morador cadastrado a resposta é a mesma de um código inédito'); assert.deepEqual(bare(home), bare(fresh), 'nem a pessoa da mesma unidade descobre'); assert.deepEqual(H(one), H(two)); assert.equal(one.last4, '89BR'); assert.equal(new Set([one.id, two.id, home.id]).size, 3);
+  assert.equal((await act(morA, 'pre_alert', 'add', { unit_id: uA, code: 'QB-123456789-BR' })).id, one.id, 'a própria pessoa repetindo não duplica');
+  const list = await view(morA, 'pre_alert'); assert.deepEqual(list.alerts.map((x) => x.id), [one.id]); assert.deepEqual(H(list), ['alerts', 'staff', 'units']); assert.doesNotMatch(JSON.stringify(list), /QB12345|hash/);
+  const all = JSON.stringify([await db.sql('select * from e75_pre_alerts'), await db.sql("select * from app.ops_requests where area='pre_alert'"), await db.sql("select * from audit_logs where action like 'ops.pre_alert%'"), await db.sql('select * from domain_events')]); assert.doesNotMatch(all, /QB12345|123456789/i);
+  const [h1, h2] = await db.sql('select code_hash h from e75_pre_alerts where id = any($1)', [[one.id, two.id]]); assert.equal(h1.h, h2.h); await w.setModule(B, 'pre_alert', true); const inB = await act(morB, 'pre_alert', 'add', { unit_id: w.uB, code: CODE }, { T: B }); assert.notEqual((await w.one('select code_hash h from e75_pre_alerts where id=$1', [inB.id])).h, h1.h, 'chave própria por condomínio');
+  for (const code of ['', 'ABC1234', 'SEMNUMEROS', 'A1'.repeat(30)]) await denied(act(morA, 'pre_alert', 'add', { unit_id: uA, code }), /Confira o rastreio/); await denied(act(morA, 'pre_alert', 'add', { unit_id: uA2, code: 'XX12345678' })); await denied(act(morA, 'pre_alert', 'add', { unit_id: w.uB, code: 'XX12345678' }), /não encontrada/); await denied(act(porA, 'pre_alert', 'add', { unit_id: uA, code: 'XX12345678' })); await denied(act(morA2, 'pre_alert', 'remove', { id: one.id }), /não encontrado/);
+  // A equipe não tem lista de pré-avisos nem consulta solta por código.
+  for (const who of [porA, sindA]) { const s = await view(who, 'pre_alert'); assert.deepEqual(H(s), ['reviews', 'staff', 'stats']); assert.deepEqual(s.reviews, []); } await denied(act(porA, 'pre_alert', 'check', { code: 'QB123456789BR' }), /já chegou/); await denied(act(morA, 'pre_alert', 'check', { item_id: uuid(), code: 'QB123456789BR' }));
+  await act(morA, 'pre_alert', 'remove', { id: one.id }); await denied(act(morA, 'pre_alert', 'remove', { id: one.id }), /encerrado/); assert.equal((await w.one('select code_hash from e75_pre_alerts where id=$1', [one.id])).code_hash, null, 'retirado perde a cifra');
+  await db.sql("update unit_memberships set status='revoked' where user_id=$1", [morA2]); assert.equal((await view(morA2, 'pre_alert')).alerts[0].state, 'sem_vinculo', 'vale na hora, antes da rotina'); await denied(act(morA2, 'pre_alert', 'add', { unit_id: uA2, code: 'XX12345678' })); assert.equal((await tick()).tick_pre_alert, 2);
+  db.setNow(ISO(Date.now() + 31 * 864e5)); assert.equal((await view(ana, 'pre_alert')).alerts[0].state, 'vencido'); assert.equal((await tick()).tick_pre_alert, 2); assert.equal(await count(w, 'e75_pre_alerts where code_hash is not null'), 0); db.setNow(ISO(Date.now() + 130 * 864e5)); await tick(); assert.equal(await count(w, 'e75_pre_alerts'), 0, 'encerrado some em 90 dias');
+  // Pré-aviso isolado não gera nada.
+  assert.equal(await count(w, 'packages'), 0); assert.equal(await count(w, "notification_jobs where event like 'package%'"), 0); assert.equal(await count(w, 'notifications where user_id = any($1)', [[morA, morA2, ana, morB]]), 0); assert.deepEqual(await db.sql("select kind from notifications where kind <> 'ops_notice' or title not like 'Alerta%'"), [], 'só alertas de outras rotinas, por causa do relógio adiantado'); assert.equal(await count(w, 'package_events'), 0); assert.equal(await count(w, 'visitor_visits'), 0);
+});
+
+item(['A4', 'PP-09'], 'coincidência só depois da chegada física, só como confira o endereço; conflito entre unidades e código parecido não sugerem destino', async () => {
+  const w = await world(); const { db, A, B, uA, uA2, porA, porB, morA, morA2, view, act, tick } = w; await act(morA, 'pre_alert', 'add', { unit_id: uA, code: 'QB123456789BR' }); await act(morA, 'pre_alert', 'add', { unit_id: uA, code: 'CC555555555BR' }); await act(morA2, 'pre_alert', 'add', { unit_id: uA2, code: 'CC555555555BR' });
+  const l = await lot(w); for (let i = 0; i < 6; i++) await l.photo(); await denied(act(porA, 'pre_alert', 'check', { item_id: l.items[0], code: 'QB123456789BR' }), /já chegou/); await l.submit(); await l.claim(); await denied(act(porA, 'pre_alert', 'check', { item_id: l.items[0], code: 'QB123456789BR' }), /em conferência/);
+  const ocr = (trackingCode, unit = null) => ({ recipientName: null, block: null, unit, trackingCode }); await l.review(l.items[0], 'not_found', ocr('QB 123456789 BR', '15')); await l.review(l.items[1], 'ocr_failed'); await l.review(l.items[2], 'not_found', ocr('CC555555555BR')); await l.review(l.items[3], 'not_found', ocr('QB123456788BR')); await l.review(l.items[4], 'not_found', ocr('QB123456789')); const done = (await l.receive(l.items[5], uA, 'Pessoa A', 'QB123456789BR')).id; assert.ok(done);
+  const before = await db.sql('select id, status, reason, unit_id, package_id, ocr from package_batch_items order by position'), base = [await count(w, 'packages'), await count(w, 'notification_jobs'), await count(w, "notifications where kind <> 'ops_notice'")];
+  const ck = (i, x = {}) => act(porA, 'pre_alert', 'check', { item_id: l.items[i], ...x });
+  const hit = await ck(0); assert.equal(hit.state, 'confira'); assert.match(hit.unit, /101/); assert.deepEqual(Object.keys(hit).sort(), ['id', 'state', 'unit'], 'sem nome, telefone ou quem cadastrou'); assert.equal((await ck(1)).state, 'sem_codigo'); assert.equal((await ck(1, { code: 'qb123456789br' })).state, 'confira', 'etiqueta ilegível: a pessoa digita o que leu no volume');
+  const c = await ck(2); assert.deepEqual([c.state, c.unit], ['conflito', undefined]); await ck(2); const t = await db.sql("select title, detail from ops_tasks where ref_type='pre_alert' and state='aberta'"); assert.equal(t.length, 1); assert.doesNotMatch(JSON.stringify(t), /101|CC55/);
+  for (const i of [3, 4]) assert.equal((await ck(i)).state, 'sem_coincidencia', 'rastreio parecido não casa'); await denied(ck(5), /em conferência/);
+  assert.deepEqual(await db.sql('select id, status, reason, unit_id, package_id, ocr from package_batch_items order by position'), before, 'nada é escolhido nem registrado'); assert.deepEqual([await count(w, 'packages'), await count(w, 'notification_jobs'), await count(w, "notifications where kind <> 'ops_notice'")], base);
+  await denied(act(morA, 'pre_alert', 'check', { item_id: l.items[0] })); await w.setModule(B, 'pre_alert', true); await denied(act(porB, 'pre_alert', 'check', { item_id: l.items[0], code: 'QB123456789BR' }, { T: B }), /já chegou/); assert.deepEqual((await view(porB, 'pre_alert', {}, B)).reviews, []);
+  // O porteiro decide pelo endereço: um acerto, um falso vínculo e o conflito encerrado. O morador não descobre a chegada pelo pré-aviso.
+  await db.rpc(porA, 'batch_discard_item', { p_item: l.items[1] }); await db.rpc(porA, 'batch_resolve_item', { p_item: l.items[2], p_unit: uA2, p_recipient: 'Pessoa C', p_storage_location: null }); assert.equal(await count(w, "ops_tasks where ref_type='pre_alert' and state='aberta'"), 0); await db.sql("update package_batch_items set ocr = ocr - 'trackingCode' where id=$1", [l.items[0]]); await db.rpc(porA, 'batch_resolve_item', { p_item: l.items[0], p_unit: uA2, p_recipient: 'Pessoa D', p_storage_location: null });
+  const s = (await view(porA, 'pre_alert')).stats; assert.deepEqual([s.shown, s.confirmed, s.wrong, s.conflicts], [2, 0, 1, 1]); assert.deepEqual((await view(morA, 'pre_alert')).alerts.map((x) => x.state), ['ativo', 'ativo']);
+  // Vínculo encerrado deixa de sugerir na hora.
+  const q = await lot(w); await q.photo(); await q.submit(); await q.claim(); await q.review(q.items[0], 'not_found', ocr('CC555555555BR')); await db.sql("update unit_memberships set status='revoked' where user_id=$1", [morA2]); assert.match((await act(porA, 'pre_alert', 'check', { item_id: q.items[0] })).unit, /101/); await db.sql("update tenant_memberships set status='revoked' where user_id=$1", [morA]); assert.equal((await act(porA, 'pre_alert', 'check', { item_id: q.items[0] })).state, 'sem_coincidencia'); await tick(); assert.equal(await count(w, "e75_pre_alerts where state='ativo'"), 0);
+});
+
+item(['A1', 'A2', 'A3', 'A4', 'PP-01'], 'tudo desligado: receber, lote, contestar e entregar funcionam e nenhuma linha nasce nas tabelas novas', async () => {
+  const w = await world({ modules: ['portaria_plus'] }); const { db, uA, porA, morA, act, tick } = w; const p = await parcels(w), a = await p.receive(uA), b = await p.receive(uA); await act(morA, 'parcels', 'dispute', { package_id: b, reason: 'outro' }); await p.deliver(a);
+  const l = await lot(w); await l.photo(); await l.submit(); await l.claim(); await l.review(l.items[0]); await db.rpc(porA, 'batch_discard_item', { p_item: l.items[0] }); await tick();
+  for (const t of ['e75_batch_receipts', 'e75_batch_receipt_versions', 'e75_pickup_etas', 'e75_pickup_eta_items', 'e75_label_checks', 'e75_pre_alerts', 'e75_pre_alert_hits', 'app.e75_code_keys']) assert.equal(await count(w, t), 0, t);
+});
