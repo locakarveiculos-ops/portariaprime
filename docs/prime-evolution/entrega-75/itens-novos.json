@@ -1,0 +1,365 @@
+{
+ "E1": {
+  "codigo": [
+   "supabase/migrations/20261230000700_e75_correcoes.sql",
+   "src/pages/tenant/RelatoriosPage.tsx",
+   "src/pages/tenant/PainelPage.tsx",
+   "src/components/insight/InsightHost.tsx",
+   "src/components/insight/logic.ts",
+   "supabase/migrations/20261230000800_e75_painel_detalhe.sql"
+  ],
+  "testes": [
+   "tests/db/e75-correcoes.test.mjs",
+   "tests/e2e/e75-correcoes.mjs",
+   "tests/db/e75-painel.test.mjs",
+   "tests/e2e/e75-painel.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "justificativa": "Cálculo e apresentação; não depende de equipamento nem provedor."
+ },
+ "E2": {
+  "codigo": [
+   "src/pages/tenant/ConfigPage.tsx",
+   "src/components/AssistantChat.tsx"
+  ],
+  "testes": [
+   "tests/e2e/e75-correcoes.mjs",
+   "tests/e2e/assistant-demo.mjs"
+  ],
+  "justificativa": "Demonstração isolada, sem saída de rede."
+ },
+ "E3": {
+  "codigo": [
+   "supabase/migrations/20261230000700_e75_correcoes.sql",
+   "src/components/NoticeStatus.tsx",
+   "src/pages/tenant/PackageNotice.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-correcoes.test.mjs",
+   "tests/e2e/e75-correcoes.mjs",
+   "tests/api/e75-avisos.test.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Recibos reais de WhatsApp, e-mail e push só existem com os provedores ligados.",
+   "Em homologação, um aviso por canal para um contato autorizado e conferência de fila, envio e confirmação."
+  ]
+ },
+ "E4": {
+  "codigo": [
+   "supabase/migrations/20261230000600_e75_plataforma.sql",
+   "src/ops/e75/conferencia.tsx",
+   "scripts/build-revision.mjs",
+   "scripts/migrations-plan.mjs"
+  ],
+  "testes": [
+   "tests/db/e75-plataforma.test.mjs",
+   "tests/e2e/e75-plataforma.mjs",
+   "tests/api/e75-plataforma.test.mjs",
+   "tests/db/e75-migracoes.test.mjs"
+  ],
+  "campo": [
+   "Versão publicada e histórico de migrations do ambiente hospedado não foram consultados.",
+   "Gerar a lista de versões aplicadas no ambiente hospedado, com autorização, e comparar com scripts/migrations-plan.mjs."
+  ]
+ },
+ "A1": {
+  "codigo": [
+   "supabase/migrations/20261230000200_e75_encomendas.sql",
+   "src/ops/e75/encomendas.tsx",
+   "src/pages/tenant/portaria/BatchReceive.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-encomendas.test.mjs",
+   "tests/e2e/e75-encomendas.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Tempo de balcão, divergências por mil volumes e impressão do protocolo na guarita.",
+   "Sete dias de referência e catorze de uso em um turno comparável."
+  ]
+ },
+ "A2": {
+  "codigo": [
+   "supabase/migrations/20261230000200_e75_encomendas.sql",
+   "src/ops/e75/eta.tsx",
+   "src/pages/resident/ResidentPages.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-encomendas.test.mjs",
+   "tests/e2e/e75-encomendas.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Tempo mediano de balcão e desistências com moradores reais.",
+   "Piloto com chave individual, um turno por vez."
+  ]
+ },
+ "A3": {
+  "codigo": [
+   "supabase/migrations/20261230000200_e75_encomendas.sql",
+   "src/ops/e75/label-check.ts",
+   "src/ops/e75/label-live.ts"
+  ],
+  "testes": [
+   "tests/db/e75-encomendas.test.mjs",
+   "tests/e2e/e75-encomendas.mjs",
+   "tests/api/e75-encomendas.test.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Limiares de nitidez e reflexo com câmera e etiquetas reais; custo em aparelho modesto.",
+   "Modo observação no aparelho da portaria, sem mudar o leitor."
+  ]
+ },
+ "A4": {
+  "codigo": [
+   "supabase/migrations/20261230000200_e75_encomendas.sql",
+   "src/ops/e75/encomendas.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-encomendas.test.mjs",
+   "tests/e2e/e75-encomendas.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Adesão e falsos vínculos com rastreios reais.",
+   "Medir coincidências e correções em um condomínio com aceite."
+  ]
+ },
+ "A5": {
+  "codigo": [
+   "supabase/migrations/20261230000300_e75_rotina.sql",
+   "src/ops/e75/rotina.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-rotina.test.mjs",
+   "tests/e2e/e75-rotina.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "justificativa": "Regra sobre registros existentes; ganho de tempo é medido no piloto."
+ },
+ "A6": {
+  "codigo": [
+   "supabase/migrations/20261230000300_e75_rotina.sql",
+   "src/ops/e75/rotina.tsx",
+   "src/pages/resident/ResidentPages.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-rotina.test.mjs",
+   "tests/e2e/e75-rotina.mjs"
+  ],
+  "justificativa": "Lista de fontes já existentes; uso é medido no piloto."
+ },
+ "S1": {
+  "codigo": [
+   "supabase/migrations/20261230000300_e75_rotina.sql",
+   "src/ops/e75/rotina.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-rotina.test.mjs",
+   "tests/e2e/e75-rotina.mjs",
+   "tests/api/e75-rotina.test.mjs"
+  ],
+  "campo": [
+   "Acerto da previsão com histórico real.",
+   "Comparar previsão e média histórica por quatro semanas, sem agir sobre a previsão."
+  ]
+ },
+ "S2": {
+  "codigo": [
+   "supabase/migrations/20261230000400_e75_chegadas.sql",
+   "src/pages/GuiaPage.tsx",
+   "src/ops/e75/guide-text.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-chegadas.test.mjs",
+   "tests/e2e/e75-chegadas.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Textos, rampas e referências conferidos no local.",
+   "Percorrer cada guarita com o guia impresso e no celular."
+  ]
+ },
+ "S3": {
+  "codigo": [
+   "supabase/migrations/20261230000400_e75_chegadas.sql",
+   "src/ops/e75/chegadas.tsx",
+   "src/lib/ical.ts"
+  ],
+  "testes": [
+   "tests/db/e75-chegadas.test.mjs",
+   "tests/e2e/e75-chegadas.mjs",
+   "tests/api/e75-chegadas.test.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Arquivos reais de Outlook e Google e rotina física de crachás.",
+   "Importar um evento de cada programa em homologação."
+  ]
+ },
+ "S4": {
+  "codigo": [
+   "supabase/migrations/20261230000500_e75_decisao.sql",
+   "src/ops/e75/decisao.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-decisao.test.mjs",
+   "tests/e2e/e75-decisao.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "justificativa": "Reserva sobre a agenda existente; não aciona elevador nem vaga."
+ },
+ "S5": {
+  "codigo": [
+   "supabase/migrations/20261230000400_e75_chegadas.sql",
+   "src/lib/ical.ts",
+   "api/_lib/calendar-sync.ts"
+  ],
+  "testes": [
+   "tests/db/e75-chegadas.test.mjs",
+   "tests/e2e/e75-chegadas.mjs",
+   "tests/api/e75-chegadas.test.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Agendas reais das plataformas de hospedagem, hosts e termos de uso.",
+   "Ligar uma fonte autorizada em homologação e observar uma troca de data."
+  ]
+ },
+ "S6": {
+  "codigo": [
+   "supabase/migrations/20261230000500_e75_decisao.sql",
+   "src/pages/CargaPage.tsx",
+   "api/public/_dock_link.ts"
+  ],
+  "testes": [
+   "tests/db/e75-decisao.test.mjs",
+   "tests/e2e/e75-decisao.mjs",
+   "tests/api/e75-decisao.test.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Celular do motorista em rede móvel e tempo real por doca.",
+   "Uma carga acompanhada com link e telefone ao mesmo tempo."
+  ]
+ },
+ "S7": {
+  "codigo": [
+   "supabase/migrations/20261230000300_e75_rotina.sql",
+   "src/ops/e75/rotina.tsx",
+   "src/ops/TotemHelp.tsx",
+   "api/totem/[action].ts"
+  ],
+  "testes": [
+   "tests/db/e75-rotina.test.mjs",
+   "tests/e2e/e75-rotina.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Telefone, plantonista, totem Android e uso por pessoas idosas.",
+   "Chamado de ensaio em cada horário da escala, inclusive fora dela."
+  ]
+ },
+ "S8": {
+  "codigo": [
+   "supabase/migrations/20261230000400_e75_chegadas.sql",
+   "src/ops/e75/chegadas.tsx",
+   "src/ops/gestao.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-chegadas.test.mjs",
+   "tests/e2e/e75-chegadas.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "justificativa": "Autorização em registro; não aciona porta nem catraca."
+ },
+ "X1": {
+  "codigo": [
+   "supabase/migrations/20261230000500_e75_decisao.sql",
+   "src/ops/e75/decisao.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-decisao.test.mjs",
+   "tests/e2e/e75-decisao.mjs"
+  ],
+  "justificativa": "Somente leitura sobre amostra; a conferência da amostra é do gestor no piloto."
+ },
+ "X2": {
+  "codigo": [
+   "supabase/migrations/20261230000500_e75_decisao.sql",
+   "src/ops/e75/decisao.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-decisao.test.mjs",
+   "tests/e2e/e75-decisao.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Regimento e perguntas reais.",
+   "Trinta perguntas conferidas pela administração, contando fonte certa, erro e abstenção."
+  ]
+ },
+ "X3": {
+  "codigo": [
+   "supabase/migrations/20261230000600_e75_plataforma.sql",
+   "src/ops/e75/laudo.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-plataforma.test.mjs",
+   "tests/e2e/e75-plataforma.mjs",
+   "tests/api/e75-plataforma.test.mjs"
+  ],
+  "campo": [
+   "Marca, modelo, firmware e canal reais.",
+   "Vistoria com o roteiro de HOMOLOGACAO.md em um equipamento isolado."
+  ]
+ },
+ "X4": {
+  "codigo": [
+   "supabase/migrations/20261230000600_e75_plataforma.sql",
+   "src/ops/e75/painel.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-plataforma.test.mjs",
+   "tests/e2e/e75-plataforma.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Câmera, gateway, energia e rede reais.",
+   "Congelar uma câmera de bancada com o gateway ativo e medir a detecção."
+  ]
+ },
+ "X5": {
+  "codigo": [
+   "supabase/migrations/20261230000500_e75_decisao.sql",
+   "src/ops/e75/consumo.tsx"
+  ],
+  "testes": [
+   "tests/db/e75-decisao.test.mjs",
+   "tests/e2e/e75-decisao.mjs",
+   "tests/e2e/e75-disputas.test.mjs"
+  ],
+  "campo": [
+   "Medidores, unidade e calibração reais.",
+   "Quatro semanas de leituras importadas antes de ligar a abertura de chamado."
+  ]
+ },
+ "X6": {
+  "codigo": [
+   "supabase/migrations/20261230000600_e75_plataforma.sql",
+   "src/ops/e75/resultado.tsx",
+   "src/ops/e75/percursos.ts"
+  ],
+  "testes": [
+   "tests/db/e75-plataforma.test.mjs",
+   "tests/e2e/e75-plataforma.mjs",
+   "tests/api/e75-plataforma.test.mjs"
+  ],
+  "campo": [
+   "Uso após 30 dias, conversão e custo real por mil operações.",
+   "Relatório do piloto com sete dias antes e catorze depois."
+  ]
+ }
+}

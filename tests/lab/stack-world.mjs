@@ -13,7 +13,10 @@ const fail = (error, what) => { if (error) throw Object.assign(new Error(`${what
 
 export async function account(name, tag) {
   const email = `ops-${tag}-${uuid().slice(0, 8)}@lab.portariaprime.invalid`, { data, error } = await svc.auth.admin.createUser({ email, password: PASS, email_confirm: true, user_metadata: { full_name: name } }); fail(error, 'conta');
-  const client = createClient(URL_, ANON, opts), s = await client.auth.signInWithPassword({ email, password: PASS }); fail(s.error, 'login');
+  const client = createClient(URL_, ANON, opts); let s;
+  // Bancada ocupada: só o tempo esgotado do login é repetido; qualquer outro erro para o ensaio.
+  for (let i = 0; i < 4; i++) { s = await client.auth.signInWithPassword({ email, password: PASS }); if (!s.error || !/timed out|timeout/i.test(s.error.message)) break; await new Promise((r) => setTimeout(r, 3000)); }
+  fail(s.error, 'login');
   await svc.from('profiles').upsert({ id: data.user.id, full_name: name });
   const rpc = async (fn, args = {}) => { const r = await client.rpc(fn, args); fail(r.error, fn); return r.data; };
   return { id: data.user.id, email, name, client, rpc, token: s.data.session.access_token };
