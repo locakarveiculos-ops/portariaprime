@@ -6,6 +6,7 @@ import { rpc } from '../../../lib/api';
 import { dateTime, STATUS_LABEL, unitName } from '../../../lib/format';
 import { listPackages, loadStorage, loadUnits, PackageRow, StorageLoc, UnitRow } from '../../../lib/packages';
 import { Alert, Badge, Button, Empty, Field, Input, Modal, Select, Spinner, toast } from '../../../components/ui';
+import { noticeNow } from '../../../components/NoticeStatus';
 import { DeskAction, DeskActions, EmptyState, matches, NoResults, PageHead, Panel, SearchBox } from '../../../components/desk';
 import { Related } from '../../../ops/Related';
 import { usePrime } from '../../prime/context';
@@ -318,7 +319,7 @@ function RejectedModal({ pkg, flag, units, onClose, onReturn, onDone }: { pkg: P
     setBusy(true);
     try {
       const r = await rpc<{ redirected: boolean; unit: string | null }>('package_redirect_rejected', { p_tenant: t.tenant.id, p_package: pkg.id, p_unit: target, p_reason: reason });
-      toast.success(r.redirected ? `Encomenda enviada para ${r.unit || 'a unidade escolhida'}. O aviso aos moradores entrou na fila.` : 'Recusa desfeita. A encomenda voltou a aguardar retirada.');
+      toast.success(r.redirected ? `Encomenda enviada para ${r.unit || 'a unidade escolhida'}. ${await noticeNow(t.tenant.id, pkg.id, t.tenant.timezone)}` : 'Recusa desfeita. A encomenda voltou a aguardar retirada.');
       onDone();
     } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };

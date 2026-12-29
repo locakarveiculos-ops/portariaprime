@@ -161,7 +161,7 @@ create unique index e75_meeting_people_uq on public.e75_meeting_people (meeting_
 create index e75_meeting_people_pass_idx on public.e75_meeting_people (pass_id) where pass_id is not null;
 
 create function app.e75_is_host(m public.e75_meetings) returns boolean language sql stable security definer set search_path = '' as $$
-  select app.is_member(m.tenant_id) and exists (select 1 from public.company_people x join public.companies c on c.id = x.company_id and c.state = 'ativa' where x.id = m.host_id and x.company_id = m.company_id and x.active and x.user_id = auth.uid())
+  select app.is_member(m.tenant_id) and exists (select 1 from public.company_people x join public.companies c on c.id = x.company_id and c.state = 'ativa' where x.id = m.host_id and x.company_id = m.company_id and x.active and x.role <> 'recepcao' and x.user_id = auth.uid())
 $$;
 -- Linhas conferidas. Conflito com outra reunião só considera a mesma empresa: nada da empresa vizinha aparece aqui.
 create function app.e75_meeting_lines(p_company uuid, p_rows jsonb, p_from timestamptz, p_until timestamptz, p_meeting uuid) returns table (line int, name text, org text, doc4 text, result text) language plpgsql stable security definer set search_path = '' as $$
@@ -225,12 +225,13 @@ end $$;
 create function app.meeting_desk_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m public.e75_meetings; q public.e75_meeting_people; c public.companies; v public.visitor_visits; f timestamptz := app.ops_t(d, 'starts_at'); t timestamptz := app.ops_t(d, 'ends_at'); h uuid := app.ops_id(d, 'host_id'); rl text; mine boolean; u uuid; r jsonb; out jsonb := '[]'::jsonb; n int := 0; k int := 0; uid text; seq int; hu uuid;
 begin
+  if p_action in ('draft', 'edit', 'people_add', 'approve', 'reissue', 'badge') then perform app.require_module(p_tenant, 'business'); end if;      -- Empresas pausada: nada novo; cancelar e devolver continuam
   if p_action = 'badge_return' then return app.companies_do(p_tenant, 'badge_return', jsonb_build_object('id', coalesce(d->>'badge_id', d->>'id')), p_id); end if;
   if p_action = 'draft' then
     select * into c from public.companies where tenant_id = p_tenant and id = app.ops_id(d, 'company_id') for update;
     if not found or c.state <> 'ativa' or not (app.is_staff(p_tenant) or app.company_role(p_tenant, c.id) in ('responsavel', 'recepcao')) then raise exception 'Empresa não encontrada.' using errcode = 'P0002'; end if;
     uid := app.ops_s(d, 'uid', 0, 255, 'Evento'); seq := app.ops_n(d, 'sequence', 0, 1000000, 0)::int; if f is null or t is null then perform app.ops_fail('Informe início e fim da reunião.'); end if; if t <= app.now() then perform app.ops_fail('Esta reunião já terminou.'); end if;
-    if h is null or not exists (select 1 from public.company_people where id = h and company_id = c.id and active) then perform app.ops_fail('Escolha o anfitrião desta empresa.'); end if;
+    if h is null or not exists (select 1 from public.company_people where id = h and company_id = c.id and active and role <> 'recepcao') then perform app.ops_fail('Escolha o anfitrião desta empresa.'); end if;
     if uid is not null then select * into m from public.e75_meetings where company_id = c.id and ext_uid = uid and state in ('rascunho', 'aprovada') for update; end if;
     if m.id is not null then       -- o mesmo evento de novo: atualiza a reunião, não cria outra
       if seq < m.sequence then perform app.ops_fail('Este arquivo é uma versão mais antiga do evento.'); end if;
@@ -245,6 +246,7 @@ begin
       insert into public.e75_meeting_people (tenant_id, meeting_id, name, org, doc4) select p_tenant, m.id, l.name, l.org, l.doc4 from app.e75_meeting_lines(c.id, d->'rows', f, t, null) l where l.result in ('ok', 'em_outra_reuniao'); get diagnostics n = row_count;
       if n = 0 then perform app.ops_fail('Nenhum participante válido. Confira a prévia.'); end if;
     end if;
+    if (select count(*) from public.e75_meeting_people where meeting_id = m.id and state <> 'cancelado') > 200 then perform app.ops_fail('Limite de 200 participantes por reunião.'); end if;
     select user_id into hu from public.company_people where id = h; if hu is distinct from auth.uid() then perform app.ops_notify(p_tenant, hu, 'Reunião aguardando você', 'Há uma lista de visitantes para conferir e aprovar.'); end if;
     return jsonb_build_object('id', m.id, 'state', m.state, 'added', n, 'skipped', jsonb_array_length(d->'rows') - n, 'passes_revoked', k);
   end if;
@@ -265,7 +267,7 @@ begin
   if m.ends_at <= app.now() then perform app.ops_fail('Esta reunião já terminou.'); end if;
   if p_action = 'edit' then
     f := coalesce(f, m.starts_at); t := coalesce(t, m.ends_at); h := coalesce(h, m.host_id); if t <= app.now() then perform app.ops_fail('O novo horário já passou.'); end if;
-    if h is null or not exists (select 1 from public.company_people where id = h and company_id = m.company_id and active) then perform app.ops_fail('Escolha o anfitrião desta empresa.'); end if;
+    if h is null or not exists (select 1 from public.company_people where id = h and company_id = m.company_id and active and role <> 'recepcao') then perform app.ops_fail('Escolha o anfitrião desta empresa.'); end if;
     if (m.starts_at, m.ends_at, m.host_id) is distinct from (f, t, h) then k := app.e75_meeting_reset(m.id, 'rascunho', 'Horário ou anfitrião alterado. Aprove de novo.'); end if;
     update public.e75_meetings set starts_at = f, ends_at = t, host_id = h, title = coalesce(app.ops_s(d, 'title', 0, 120, 'Assunto'), title) where id = m.id returning * into m; return jsonb_build_object('id', m.id, 'state', m.state, 'passes_revoked', k);
   elsif p_action = 'people_add' then
@@ -343,7 +345,7 @@ create function app.e75_cal_diff(p_tenant uuid, p_calendar uuid, p_events jsonb,
   select e.id, r.uid, r.rid, r.seq, r.stamp, r.status, r.title, r.all_day, r.starts_at, r.ends_at, r.day_in, r.day_out, case when e.id is not null then jsonb_build_object('starts_at', e.starts_at, 'ends_at', e.ends_at, 'day_in', e.day_in, 'day_out', e.day_out, 'status', e.status) end, e.stay_id,
     case when e.id is null then case when r.status = 'cancelado' then 'ignorado' when r.ends_at <= app.now() then 'passado' when r.day_out <= r.day_in then 'sem_pernoite' else 'novo' end
       when r.seq < e.seq or (r.seq = e.seq and r.stamp < e.stamp) then 'antiga' when r.status = 'cancelado' then case when e.status = 'cancelado' then 'igual' else 'cancelado' end
-      when e.status = 'cancelado' or (r.starts_at, r.ends_at) is distinct from (e.starts_at, e.ends_at) then case when r.day_out <= r.day_in then 'sem_pernoite' else 'alterado' end else 'igual' end
+      when e.status = 'cancelado' or (r.starts_at, r.ends_at) is distinct from (e.starts_at, e.ends_at) then case when r.day_out <= r.day_in and not app.e75_stay_live(e.stay_id) then 'sem_pernoite' else 'alterado' end else 'igual' end      -- com estadia vigente, perder o pernoite é mudança para revisar
     from r left join e on e.uid = r.uid and e.rid = r.rid
   union all
   select e.id, e.uid, e.rid, coalesce(s.seq, e.seq), coalesce(s.stamp, e.stamp), case when s.uid is not null then 'cancelado' else e.status end, e.title, e.all_day, e.starts_at, e.ends_at, e.day_in, e.day_out, jsonb_build_object('starts_at', e.starts_at, 'ends_at', e.ends_at, 'day_in', e.day_in, 'day_out', e.day_out, 'status', e.status), e.stay_id, case when s.uid is not null then 'cancelado' else 'ausente' end
@@ -367,6 +369,9 @@ begin
     e := r.event_id; live := app.e75_stay_live(r.stay_id); now_ := jsonb_build_object('starts_at', r.starts_at, 'ends_at', r.ends_at, 'day_in', r.day_in, 'day_out', r.day_out, 'status', r.status);
     if r.result = 'igual' then
       update public.e75_calendar_events set seq = r.seq, stamp = coalesce(r.stamp, stamp), missing = false where id = e; update public.e75_calendar_reviews set state = 'substituida', decided_at = app.now() where event_id = e and state = 'pendente' and kind = 'ausente'; continue;
+    elsif r.result = 'sem_pernoite' and e is not null then      -- nada autorizado e deixou de ter pernoite: a sugestão antiga não pode mais ser aceita
+      update public.e75_calendar_events set seq = r.seq, stamp = r.stamp, status = r.status, title = r.title, all_day = r.all_day, starts_at = r.starts_at, ends_at = r.ends_at, day_in = r.day_in, day_out = r.day_out, missing = false, updated_at = app.now() where id = e;
+      update public.e75_calendar_reviews set state = 'substituida', decided_at = app.now() where event_id = e and state = 'pendente'; continue;
     elsif r.result not in ('novo', 'alterado', 'cancelado', 'ausente') then continue; end if;
     if r.result = 'novo' then insert into public.e75_calendar_events (tenant_id, calendar_id, uid, rid, seq, stamp, status, title, all_day, starts_at, ends_at, day_in, day_out, created_at, updated_at) values (c.tenant_id, c.id, r.uid, r.rid, r.seq, r.stamp, r.status, r.title, r.all_day, r.starts_at, r.ends_at, r.day_in, r.day_out, app.now(), app.now()) returning id into e;
     else update public.e75_calendar_events set seq = r.seq, stamp = r.stamp, status = r.status, title = r.title, all_day = r.all_day, starts_at = r.starts_at, ends_at = r.ends_at, day_in = r.day_in, day_out = r.day_out, missing = r.result = 'ausente', updated_at = app.now() where id = e; end if;
@@ -382,6 +387,15 @@ begin
   return jsonb_build_object('reviews', n, 'revoked', m);
 end $$;
 
+-- Saiu da unidade: os calendários da pessoa param de ser lidos e deixam de contar para quem chega.
+create function app.e75_calendar_host_left() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from app.e75_calendar_links l using public.e75_calendars c where c.id = l.calendar_id and c.unit_id = new.unit_id and c.host = new.user_id;
+  update public.e75_calendars set state = 'encerrada', next_at = null where unit_id = new.unit_id and host = new.user_id and state = 'ativa'; return null;
+end $$;
+create trigger e75_calendar_host_left after update of status on public.unit_memberships for each row when (old.status = 'active' and new.status <> 'active') execute function app.e75_calendar_host_left();
+revoke all on function app.e75_calendar_host_left() from public, anon, authenticated;
+
 insert into app.ops_areas values ('calendar_review', 'calendar_review', 'member', '{end,cancel_stay,dismiss}');
 create function app.calendar_review_view(p_tenant uuid, p_args jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare st boolean := app.is_staff(p_tenant); mgr boolean := app.has_perm(p_tenant, 'approve'); q jsonb := p_args->'preview'; c public.e75_calendars; u uuid; cfg jsonb := app.e75_cal_cfg();
@@ -396,7 +410,7 @@ begin
     'calendars', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'unit', app.unit_name(p_tenant, x.unit_id), 'name', x.name, 'kind', x.kind, 'origin', case x.kind when 'fonte' then x.host_name || '/…' else 'Arquivo enviado' end, 'auto_revoke', x.auto_revoke, 'state', x.state, 'last_ok_at', x.last_ok_at, 'last_try_at', x.last_try_at, 'error', x.last_error, 'late', x.state = 'ativa' and x.kind = 'fonte' and coalesce(x.last_ok_at, x.created_at) < app.now() - interval '24 hours', 'mine', app.is_unit_member(p_tenant, x.unit_id),
         'pending', (select count(*) from public.e75_calendar_reviews v join public.e75_calendar_events e on e.id = v.event_id where e.calendar_id = x.id and v.state = 'pendente')) order by x.state, x.created_at), '[]'::jsonb) from public.e75_calendars x where x.tenant_id = p_tenant and (st or (app.is_unit_member(p_tenant, x.unit_id) and app.resident_sees(p_tenant, x.unit_id, x.created_at)))),
     'reviews', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'calendar', x.name, 'unit', app.unit_name(p_tenant, x.unit_id), 'title', case when st then null else e.title end, 'kind', v.kind, 'before', v.before, 'after', v.after, 'state', v.state, 'at', v.created_at, 'decided_at', v.decided_at, 'mine', app.is_unit_member(p_tenant, x.unit_id),
-        'stay', (select jsonb_build_object('checkin', s.checkin_day, 'checkout', s.checkout_day, 'state', s.state) from public.stays s where s.id = e.stay_id), 'widens', v.kind = 'horario' and exists (select 1 from public.stays s where s.id = e.stay_id and (e.day_in < s.checkin_day or e.day_out > s.checkout_day)),
+        'stay', (select jsonb_build_object('checkin', s.checkin_day, 'checkout', s.checkout_day, 'state', s.state) from public.stays s where s.id = e.stay_id), 'no_night', e.day_out <= e.day_in, 'widens', v.kind = 'horario' and exists (select 1 from public.stays s where s.id = e.stay_id and (e.day_in < s.checkin_day or e.day_out > s.checkout_day)),
         'overlap', case when v.state = 'pendente' and v.kind in ('novo', 'horario') then app.e75_cal_overlap(p_tenant, x.unit_id, e.uid, e.rid, e.stay_id, e.day_in, e.day_out) else '[]'::jsonb end) order by (v.state <> 'pendente'), e.day_in), '[]'::jsonb)
       from (select * from public.e75_calendar_reviews y where y.tenant_id = p_tenant and (y.state = 'pendente' or y.decided_at > app.now() - interval '30 days') and y.state <> 'substituida' and (st or exists (select 1 from public.e75_calendar_events g join public.e75_calendars k on k.id = g.calendar_id where g.id = y.event_id and k.unit_id = any (app.resident_units(p_tenant)))) order by (y.state = 'pendente') desc, y.created_at desc limit 200) v
       join public.e75_calendar_events e on e.id = v.event_id join public.e75_calendars x on x.id = e.calendar_id and x.state = 'ativa' where st or app.resident_sees(p_tenant, x.unit_id, x.created_at)),
@@ -431,10 +445,10 @@ begin
   if v.state <> 'pendente' or c.state <> 'ativa' then perform app.ops_fail('Esta mudança já foi tratada ou substituída por outra mais nova.'); end if;
   if p_action = 'dismiss' then update public.e75_calendar_reviews set state = 'mantida', decided_at = app.now(), decided_by = auth.uid() where id = v.id; return jsonb_build_object('id', v.id, 'state', 'mantida'); end if;
   if p_action = 'cancel_stay' then
-    if v.kind not in ('cancelado', 'ausente') then perform app.ops_fail('Esta mudança não é um cancelamento.'); end if; n := app.e75_stay_cancel(p_tenant, e.stay_id, 'Reserva cancelada no calendário');
+    if v.kind not in ('cancelado', 'ausente') and not (v.kind = 'horario' and e.day_out <= e.day_in) then perform app.ops_fail('Esta mudança não é um cancelamento.'); end if; n := app.e75_stay_cancel(p_tenant, e.stay_id, 'Reserva cancelada no calendário');
     update public.e75_calendar_reviews set state = 'aceita', decided_at = app.now(), decided_by = auth.uid() where id = v.id; return jsonb_build_object('id', v.id, 'state', 'aceita', 'passes_revoked', n);
   elsif p_action = 'accept' then       -- datas e aprovação seguem as regras de Temporada; o calendário só sugere
-    perform app.require_module(p_tenant, 'lodging');
+    perform app.require_module(p_tenant, 'lodging'); if e.day_out <= e.day_in then perform app.ops_fail('A reserva ficou sem pernoite. Encerre a estadia ou mantenha como está.'); end if;
     if v.kind = 'novo' then r := app.lodging_do(p_tenant, 'open', jsonb_build_object('unit_id', c.unit_id, 'checkin', e.day_in, 'checkout', e.day_out, 'guests', d->'guests'), p_id); update public.e75_calendar_events set stay_id = p_id where id = e.id;
     elsif v.kind = 'horario' then select * into s from public.stays where id = e.stay_id; if (s.checkin_day, s.checkout_day) is distinct from (e.day_in, e.day_out) then r := app.lodging_do(p_tenant, 'change', jsonb_build_object('id', s.id, 'checkin', e.day_in, 'checkout', e.day_out), p_id); end if;
     else perform app.ops_fail('Use Encerrar estadia para um cancelamento.'); end if;
@@ -520,6 +534,7 @@ $$;
 create function app.task_credential_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare c public.e75_task_credentials; w public.work_orders; sup uuid; f timestamptz := app.ops_t(d, 'from'); t timestamptz := app.ops_t(d, 'until'); r jsonb; m record; n int := 0;
 begin
+  if p_action in ('request', 'swap') then perform app.require_module(p_tenant, 'maintenance'); perform app.require_module(p_tenant, 'visitors'); end if;
   if p_action = 'request' then select * into w from public.work_orders where tenant_id = p_tenant and id = app.ops_id(d, 'order_id') for update;
   else select * into c from public.e75_task_credentials where tenant_id = p_tenant and id = app.ops_id(d, 'id'); select * into w from public.work_orders where tenant_id = p_tenant and id = c.order_id for update; select * into c from public.e75_task_credentials where id = c.id for update; end if;
   if w.id is null then perform app.ops_fail('Ordem não encontrada.'); end if;

@@ -15,7 +15,7 @@ const lines = (channels, o = {}) => noticeLines({ as_of: AT, items: [{ id: '1', 
 test('E3 PP-10 · na fila não vira enviado; enviado não vira entregue; sem retorno não vira falha nem sucesso', () => {
   const l = lines([ch('whatsapp', { fila: 1, next_at: '2026-12-29T14:00:00Z' }), ch('email', { enviado: 2 }), ch('push', { sem_retorno: 1 })]);
   assert.equal(of(l, 'whatsapp').text, '1 na fila de envio, a partir de 14:00.'); assert.equal(of(l, 'whatsapp').tone, 'wait');
-  assert.equal(of(l, 'email').text, '2 enviado, sem confirmação de entrega.'); assert.equal(of(l, 'email').tone, 'wait');
+  assert.equal(of(l, 'email').text, '2 enviados, sem confirmação de entrega.'); assert.equal(of(l, 'email').tone, 'wait');
   assert.match(of(l, 'push').text, /^1 sem confirmação do provedor\./); assert.equal(of(l, 'push').tone, 'bad');
   assert.doesNotMatch(JSON.stringify(l), /entregue|recebeu|leu|avisado/i);
 });
@@ -28,4 +28,8 @@ test('E3 PP-10 · central do aplicativo é separada do provedor e respeita a esp
   assert.deepEqual(lines([]), []);
   assert.equal(of(lines([], { app: 2 }), 'app').text, 'Registrada no aplicativo do morador.');
   assert.equal(of(lines([], { app: 2, release_at: '2026-12-29T13:40:00Z' }), 'app').text, 'Aparece para o morador a partir de 13:40.');
+});
+test('E3 · singular e plural', () => {
+  const text = (n) => noticeLines({ as_of: AT, items: [{ id: '1', release_at: null, app: 0, channels: [ch('email', { enviado: n, desligado: n })] }] }, hour)[0].text;
+  assert.match(text(1), /1 enviado, sem confirmação.*1 não enviado:/); assert.match(text(2), /2 enviados, sem confirmação.*2 não enviados:/);
 });

@@ -22,13 +22,22 @@ create function app.painel_age(p_at timestamptz) returns text language sql stabl
 $$;
 revoke all on function app.painel_groups(jsonb, text[]), app.painel_age(timestamptz) from public, anon, authenticated;
 
+-- Mesmo recorte da aba Análise (app.dash_packages), com o registro inteiro: os casos do detalhe saem do conjunto do próprio cartão.
+create function app.painel_period(p_tenant uuid, f jsonb) returns setof public.packages language sql stable security definer set search_path = '' as $$
+  select p from public.packages p join public.units u on u.tenant_id = p.tenant_id and u.id = p.unit_id
+   where p.tenant_id = p_tenant and p.status <> 'PRE_REGISTRADA' and (nullif(f->>'unit', '') is null or p.unit_id = (f->>'unit')::uuid) and (nullif(btrim(f->>'block'), '') is null or upper(btrim(u.block)) = upper(btrim(f->>'block')))
+     and (nullif(f->>'carrier', '') is null or p.carrier = f->>'carrier') and (nullif(f->>'status', '') is null or (f->>'status' = 'PENDENTES' and app.occupies_space(p.status)) or p.status = f->>'status')
+$$;
+create function app.painel_dwell(p_from timestamptz, p_to timestamptz) returns text language sql immutable set search_path = '' as $$ select case when p_to - p_from <= interval '24 hours' then 'ate_24h' when p_to - p_from <= interval '48 hours' then 'ate_48h' else 'mais_de_48h' end $$;
+revoke all on function app.painel_period(uuid, jsonb), app.painel_dwell(timestamptz, timestamptz) from public, anon, authenticated;
+
 create function public.painel_detalhe(p_tenant uuid, p_card text, p_args jsonb default '{}'::jsonb) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare v_now timestamptz := app.now(); v_tz text; v_day timestamptz; v_from timestamptz; rows jsonb := '[]'; keys text[] := '{}'; n int; items jsonb; trend jsonb; facts jsonb := '{}'; d jsonb := coalesce(p_args, '{}'); v_id uuid; v_hours int;
   k_max constant int := 5000;
 begin
   perform app.require(app.is_admin(p_tenant), 'Somente a administração do condomínio vê o detalhe do painel.');
-  if jsonb_typeof(d) <> 'object' or length(d::text) > 400 then raise exception 'Consulta inválida.' using errcode = '22023'; end if;
+  if jsonb_typeof(d) <> 'object' or length(d::text) > 800 then raise exception 'Consulta inválida.' using errcode = '22023'; end if;
   select timezone into v_tz from public.tenants where id = p_tenant;
   v_day := date_trunc('day', v_now at time zone v_tz) at time zone v_tz; v_from := v_now - interval '30 days';
 
@@ -52,6 +61,7 @@ begin
       from public.storage_locations sl cross join lateral (select count(*) used, count(*) filter (where p.received_at <= v_now - interval '72 hours') old from public.packages p where p.tenant_id = p_tenant and p.storage_location_id = sl.id and app.occupies_space(p.status)) o where sl.tenant_id = p_tenant and sl.active;
     facts := jsonb_build_object('capacity', (select sum(capacity) from public.storage_locations where tenant_id = p_tenant and active), 'unstored', (select count(*) from public.packages where tenant_id = p_tenant and app.occupies_space(status) and storage_location_id is null)); keys := array['cause'];
   elsif p_card = 'access_requests' then
+    perform app.require(app.has_perm(p_tenant, 'approve'), 'Requer permissão para aprovar cadastros.');
     select count(*), coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'who', a.full_name, 'unit', coalesce(app.unit_name(p_tenant, a.unit_id), nullif(concat_ws(' ', a.block_text, a.unit_text), '')), 'at', a.created_at, 'age', app.painel_age(a.created_at), 'reason', a.relation,
         'cause', case when a.unit_id is null then 'unidade_desconhecida' when exists (select 1 from public.unit_memberships m where m.tenant_id = p_tenant and m.unit_id = a.unit_id and m.status = 'active') then 'unidade_com_morador' else 'unidade_vazia' end) order by a.created_at), '[]') into n, rows
       from public.access_requests a where a.tenant_id = p_tenant and a.status = 'pending'; keys := array['cause', 'age', 'reason'];
@@ -64,11 +74,14 @@ begin
   elsif p_card = 'receipt_failures' then
     select count(*), coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'who', r.protocol, 'unit', app.unit_name(p_tenant, p.unit_id), 'at', r.issued_at, 'age', app.painel_age(r.issued_at), 'cause', 'pdf') order by r.issued_at desc), '[]') into n, rows
       from public.receipts r join public.packages p on p.id = r.package_id where r.tenant_id = p_tenant and r.pdf_status = 'failed'; keys := array['age'];
-  elsif p_card in ('visits', 'denied', 'inside', 'passes', 'incidents') then
+  elsif p_card in ('visits', 'denied', 'inside', 'passes', 'expected', 'incidents') then
     perform app.require_module(p_tenant, case when p_card = 'incidents' then 'incident' else 'visitors' end);
     if p_card = 'passes' then
       select count(*), coalesce(jsonb_agg(x.j order by x.at desc) filter (where x.o <= k_max), '[]') into n, rows from (select v.created_at at, row_number() over (order by v.created_at desc) o, jsonb_build_object('id', v.id, 'who', v.visitor_name, 'unit', app.unit_name(p_tenant, v.unit_id), 'at', v.created_at, 'kind', v.kind,
           'cause', case when v.status = 'revoked' then 'revogado' when v.uses >= v.max_uses then 'usado' when v.valid_until <= v_now then 'vencido_sem_uso' when v.uses > 0 then 'em_uso' else 'aguardando' end) j from public.visitor_passes v where v.tenant_id = p_tenant and v.created_at >= v_from) x; keys := array['cause', 'kind'];
+    elsif p_card = 'expected' then      -- mesma condição do cartão da Central
+      select count(*), coalesce(jsonb_agg(x.j order by x.at) filter (where x.o <= k_max), '[]') into n, rows from (select v.valid_from at, row_number() over (order by v.valid_from) o, jsonb_build_object('id', v.id, 'who', v.visitor_name, 'unit', app.unit_name(p_tenant, v.unit_id), 'at', v.created_at, 'kind', v.kind,
+          'cause', case when v.uses > 0 then 'em_uso' when v.valid_from <= v_now then 'valido_agora' else 'proximas_horas' end) j from public.visitor_passes v where v.tenant_id = p_tenant and v.status = 'active' and v.valid_from <= v_now + interval '12 hours' and v.valid_until > v_now and v.uses < v.max_uses) x; keys := array['cause', 'kind'];
     elsif p_card = 'incidents' then
       select count(*), coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'who', i.title, 'unit', app.unit_name(p_tenant, i.unit_id), 'at', i.created_at, 'age', app.painel_age(i.created_at), 'cause', i.severity, 'kind', i.category) order by array_position(array['alta', 'media', 'baixa'], i.severity), i.created_at), '[]') into n, rows
         from public.incidents i where i.tenant_id = p_tenant and i.status = 'aberta'; keys := array['cause', 'kind', 'age'];
@@ -81,6 +94,24 @@ begin
   elsif p_card = 'today' then
     select count(*), coalesce(jsonb_agg(x.j order by x.at desc) filter (where x.o <= k_max), '[]') into n, rows from (select e.at, row_number() over (order by e.at desc) o, jsonb_build_object('id', p.id, 'unit', app.unit_name(p_tenant, p.unit_id), 'carrier', p.carrier, 'who', p.recipient_name, 'at', e.at, 'cause', e.what, 'hour', to_char(e.at at time zone v_tz, 'HH24') || 'h') j
       from public.packages p cross join lateral (values ('recebida', case when p.status <> 'PRE_REGISTRADA' then p.received_at end), ('retirada', p.picked_up_at)) e(what, at) where p.tenant_id = p_tenant and e.at >= v_day and e.at < v_day + interval '1 day') x; keys := array['cause', 'hour', 'carrier'];
+  elsif p_card in ('a_received', 'a_rate', 'a_delivered', 'a_time', 'a_48h', 'a_units') then
+    if coalesce(d->>'from', '') !~ '^\d{4}-\d\d-\d\d$' or coalesce(d->>'to', '') !~ '^\d{4}-\d\d-\d\d$' or jsonb_typeof(coalesce(d->'filters', '{}')) <> 'object' then raise exception 'Período inválido.' using errcode = '22023'; end if;
+    perform app.dash_check_period((d->>'from')::date, (d->>'to')::date), app.ops_id(coalesce(d->'filters', '{}'), 'unit'); v_from := (d->>'from')::timestamp at time zone v_tz; v_day := ((d->>'to')::date + 1)::timestamp at time zone v_tz; d := coalesce(d->'filters', '{}');
+    if p_card in ('a_received', 'a_rate') then
+      select count(*), coalesce(jsonb_agg(x.j order by x.o) filter (where x.o <= k_max), '[]') into n, rows from (select jsonb_build_object('id', p.id, 'unit', app.unit_name(p_tenant, p.unit_id), 'block', u.block, 'carrier', p.carrier, 'who', p.recipient_name, 'at', p.received_at, 'hour', to_char(p.received_at at time zone v_tz, 'HH24') || 'h',
+          'cause', case when p.picked_up_at is not null then 'retirada' when app.occupies_space(p.status) then app.waiting_cause(p) else 'excecao' end) j, row_number() over (order by case when p_card = 'a_rate' then p.picked_up_at is not null end, case when p_card = 'a_rate' then p.received_at end, p.received_at desc) o
+        from app.painel_period(p_tenant, d) p left join public.units u on u.id = p.unit_id where p.received_at >= v_from and p.received_at < v_day) x;
+      keys := case p_card when 'a_rate' then array['cause', 'block', 'carrier'] else array['cause', 'carrier', 'block', 'hour'] end;
+    elsif p_card = 'a_units' then
+      select count(*), coalesce(jsonb_agg(jsonb_build_object('id', x.unit_id, 'unit', app.unit_name(p_tenant, x.unit_id), 'block', x.block, 'note', format('%s %s, %s %s', x.r, case x.r when 1 then 'recebida' else 'recebidas' end, x.e, case x.e when 1 then 'entregue' else 'entregues' end)) order by x.r + x.e desc, x.unit_id), '[]') into n, rows
+        from (select p.unit_id, max(u.block) block, count(*) filter (where p.received_at >= v_from and p.received_at < v_day) r, count(*) filter (where p.picked_up_at >= v_from and p.picked_up_at < v_day) e from app.painel_period(p_tenant, d) p left join public.units u on u.id = p.unit_id group by p.unit_id) x where x.r + x.e > 0; keys := array['block'];
+    else
+      select count(*), coalesce(jsonb_agg(x.j order by x.o) filter (where x.o <= k_max), '[]') into n, rows from (select jsonb_build_object('id', p.id, 'unit', app.unit_name(p_tenant, p.unit_id), 'block', u.block, 'carrier', p.carrier, 'who', p.recipient_name, 'at', p.picked_up_at, 'hour', to_char(p.picked_up_at at time zone v_tz, 'HH24') || 'h',
+          'cause', app.painel_dwell(p.received_at, p.picked_up_at), 'note', 'guardada por ' || case when p.picked_up_at - p.received_at < interval '1 hour' then 'menos de 1 h' when p.picked_up_at - p.received_at < interval '48 hours' then floor(extract(epoch from p.picked_up_at - p.received_at) / 3600) || ' h' else floor(extract(epoch from p.picked_up_at - p.received_at) / 86400) || ' dias' end) j,
+          row_number() over (order by case when p_card <> 'a_delivered' then p.picked_up_at - p.received_at end desc, p.picked_up_at desc) o
+        from app.painel_period(p_tenant, d) p left join public.units u on u.id = p.unit_id where p.picked_up_at >= v_from and p.picked_up_at < v_day) x;
+      keys := case p_card when 'a_delivered' then array['cause', 'block', 'carrier', 'hour'] else array['cause', 'block', 'carrier'] end;
+    end if;
   elsif p_card = 'package' then
     v_id := app.ops_id(d, 'id');
     select jsonb_build_object('unit', app.unit_name(p_tenant, p.unit_id), 'carrier', p.carrier, 'who', p.recipient_name, 'tracking', p.tracking_code, 'status', p.status, 'received_at', p.received_at, 'received_by', coalesce(p.received_by_name, app.who(p.received_by)), 'courier', p.courier_name, 'picked_at', p.picked_up_at,
@@ -109,7 +140,7 @@ end $$;
 -- A auditoria das áreas passa a guardar também o registro de origem: emprestar uma chave cria um empréstimo, mas a trilha é da chave.
 do $migration$
 declare src text := replace(pg_get_functiondef('public.ops_do(uuid,text,text,uuid,jsonb)'::regprocedure), E'\r\n', E'\n');
-  needle text := 'jsonb_strip_nulls(jsonb_build_object(''state'', r->>''state''))'; repl text := 'jsonb_strip_nulls(jsonb_build_object(''state'', r->>''state'', ''ref'', case when p_data->>''id'' ~ ''^[0-9a-f-]{36}$'' then p_data->>''id'' end))';
+  needle text := 'jsonb_strip_nulls(jsonb_build_object(''state'', r->>''state''))'; repl text := 'jsonb_strip_nulls(jsonb_build_object(''state'', r->>''state'', ''ref'', case when app.is_staff(p_tenant) and p_data->>''id'' ~ ''^[0-9a-f-]{36}$'' then p_data->>''id'' end))';
 begin
   if position(repl in src) > 0 then return; end if;
   if (length(src) - length(replace(src, needle, ''))) <> length(needle) then raise exception 'Versão inesperada de ops_do'; end if;

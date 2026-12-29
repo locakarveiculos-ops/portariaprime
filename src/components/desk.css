@@ -302,8 +302,10 @@ a.dk-stat:hover { border-color: var(--dk-blue); }
 .dk-form-foot { position: sticky; bottom: -21px; z-index: 1; display: flex; gap: 10px; margin: 0 -2px; padding: 12px 2px; background: var(--c-surface); border-top: 1px solid var(--c-border); }
 .dk-form-foot > button { flex: 1; }
 .dk-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
-.dk-numbers > div { padding: 12px 15px; border: 1px solid var(--c-border); border-radius: 14px; background: var(--c-surface); }
-.dk-numbers dt { color: var(--c-muted); font-size: 0.84rem; line-height: 1.35; }
+.dk-numbers > div, .dk-numbers > button { padding: 12px 15px; border: 1px solid var(--c-border); border-radius: 14px; background: var(--c-surface); }
+.dk-numbers > button { display: flex; flex-direction: column; justify-content: space-between; min-height: 44px; text-align: left; font: inherit; color: inherit; }
+.dk-numbers > button strong { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dk-numbers dt, .dk-numbers > button span { color: var(--c-muted); font-size: 0.84rem; line-height: 1.35; }
 .dk-numbers dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dk-block { display: block; }
 .dk-panel.dk-rows > :first-child, .dk-panel > .dk-rows:first-child > :first-child { border-top: 0; }

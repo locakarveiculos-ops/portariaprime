@@ -121,3 +121,4 @@
 @keyframes in-sheet { from { opacity: 0.6; transform: translateY(60px); } }
 @keyframes in-sheet-out { to { opacity: 0; transform: translateY(60px); } }
 @media (prefers-reduced-motion: reduce) { .pp-sindico [data-look="insight"], .pp-sindico [data-look="insight"] * { animation: none !important; transition: none !important; } .pp-sindico [data-insight]:active { transform: none; } }
+.pp-sindico .in-value small { color: inherit; font-size: 0.84rem; }

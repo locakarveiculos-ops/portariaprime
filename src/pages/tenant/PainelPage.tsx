@@ -7,6 +7,7 @@ import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
 import { Analysis } from './PainelAnalise';
 import { insightClick, type InsightRequest } from '../../components/insight/open';
+import { lateList } from '../../components/insight/logic';
 import { HeadSlot, PushSlot } from './atlantico/context';
 
 const n = (v: unknown) => Number(v || 0).toLocaleString('pt-BR');
@@ -122,7 +123,7 @@ function Operation() {
     [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`, Ban, 'danger', 'rejected'],
     [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`, UserRoundSearch, 'warning', 'unidentified'],
     [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`, UserCheck, 'warning', 'access_requests'],
-    [a.stale_packages, `Encomendas aguardando há ${d.stale_hours} h ou mais`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`, Clock3, 'warning', 'stale', { hours: d.stale_hours }],
+    [a.stale_packages, `Encomendas aguardando há ${d.stale_hours} h ou mais`, 'Ver lista', `${base}/${lateList(d.stale_hours, d.as_of)}`, Clock3, 'warning', 'stale', { hours: d.stale_hours }],
     [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`, Warehouse, 'warning', 'occupancy'],
     [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, MailWarning, 'danger', 'notification_failures'],
     [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, FileWarning, 'danger', 'receipt_failures'],
@@ -158,7 +159,7 @@ function Operation() {
         <div className="at-primary">
           <div className="at-kpis" data-tour="painel-kpis">
             <Indicator icon={Package} tone="action" label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} open={{ card: 'waiting' }} />
-            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Há ${d.stale_hours} h ou mais`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`} open={{ card: 'stale', args: { hours: d.stale_hours } }} />
+            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Há ${d.stale_hours} h ou mais`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/${lateList(d.stale_hours, d.as_of)}`} open={{ card: 'stale', args: { hours: d.stale_hours } }} />
             <Indicator icon={Warehouse} tone="neutral" label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} open={{ card: 'occupancy', hrefLabel: 'Ajustar locais' }} />
           </div>
           {t.hasModule('visitors') && <div className="at-visitors"><ConciergeKpis /></div>}

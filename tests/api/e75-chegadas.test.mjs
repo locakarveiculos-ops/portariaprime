@@ -61,3 +61,8 @@ test('S5 · rotina: relatório só com contagens, sem endereço; sem fonte não 
   const seen = [], log = console.log, err = console.error; console.log = console.error = (...a) => seen.push(a.join(' ')); let out; try { out = await syncCalendars(svc([src(), src({ id: 's2', url: 'https://mal.com/x' })]), async () => new Response(good)); } finally { console.log = log; console.error = err; }
   assert.deepEqual(out, { lido: 1, bloqueado: 1 }); assert.doesNotMatch(JSON.stringify([out, sent, seen]), /segredo|https?:/); assert.deepEqual(await syncCalendars(svc([]), async () => assert.fail('sem fonte não há busca')), {});
 });
+
+test('S5 · título enorme no calendário não trava o servidor', async () => {
+  const mod = await import('../../src/lib/ical.ts'), read = mod.parseIcal || mod.parseCalendar || mod.readIcal, one = (i) => `BEGIN:VEVENT\r\nUID:g${i}\r\nDTSTART;VALUE=DATE:20270110\r\nDTEND;VALUE=DATE:20270112\r\nSUMMARY:${'a'.repeat(19000)}\r\nEND:VEVENT\r\n`, t = Date.now();
+  assert.ok(read, 'leitor exportado'); try { read(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${Array.from({ length: 12 }, (_, i) => one(i)).join('')}END:VCALENDAR\r\n`, 'America/Sao_Paulo'); } catch (e) { assert.match(e.message, /./); } assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
+});

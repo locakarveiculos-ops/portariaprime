@@ -28,9 +28,11 @@ Cada alteração de função antiga confere o texto vigente antes de trocar e pa
 | Função | Mudança |
 |---|---|
 | `app.report_package_filters`, `public.report_packages`, `public.report_packages_summary` | Aceitam prazo de espera, instante de referência e situação de aviso |
-| `public.ops_do` | A auditoria guarda também o registro de origem da ação |
+| `public.ops_do` | A auditoria guarda também o registro de origem da ação. Com módulo já contratado e pausado, só as ações de encerrar (cancelar, revogar, devolver, dar saída) continuam, com o mesmo papel e a mesma restrição por funcionário |
 | `public.unattended_device` | O totem recebe a oferta de ajuda, quando ligada |
-| `app.booking_do`, `app.booking_close` | Aceitam vaga como recurso e travam na mesma ordem |
+| `app.booking_do`, `app.booking_close` | Aceitam vaga como recurso e travam na mesma ordem. Empresa não reserva em nome de unidade alheia; vaga de visitante só entra pelo evento ou pela portaria; limite do setor vale na agenda comum enquanto o planejador estiver ligado |
+| `app.pass_sponsored` | Convite da empresa cai também quando quem aprovou perde o vínculo com o condomínio |
+| `unit_memberships` | Gatilho novo: fim do vínculo encerra o calendário que a pessoa ligou |
 | `app.setup_checks`, `app.setup_do` | Operação remota exige operador ativo e supervisão |
 | `org_delegations`, `booking_resources` | Restrições ampliadas: um escopo e um tipo a mais |
 

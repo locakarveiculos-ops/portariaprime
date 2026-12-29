@@ -14,7 +14,9 @@ import { reencode } from '../lib/files';
 import { TenantState, useRefreshWhileVisible, useTenant } from '../lib/tenant';
 import { useSession } from '../lib/session';
 import { DEMO } from '../demo/mode';
-import { insightReady, openInsight, watchInsight } from '../components/insight/open';
+import { OpenCard, openNumber, plainText, useInsight } from '../components/insight/OpenCard';
+import { type InsightRequest, insightReady, openInsight, watchInsight } from '../components/insight/open';
+import { useQuery } from '../lib/router';
 
 export type Row = Record<string, any>;
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
@@ -209,13 +211,13 @@ export function Actions({ list, row, view, open, small = true }: { list?: Action
   return <div className="flex flex-wrap gap-2">{shown.map((a) => <Button key={a.a + (typeof a.l === 'string' ? a.l : '')} variant={a.tone === 'danger' ? 'ghost' : a.tone || 'secondary'} className={a.tone === 'danger' ? 'text-danger' : small ? 'px-3' : ''} onClick={() => open(a, row)}>{typeof a.l === 'function' ? a.l(row || {}) : a.l}</Button>)}</div>;
 }
 
-const plainText = (n: React.ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(plainText).join('') : React.isValidElement(n) ? plainText((n.props as any).children) : '');
 const norm = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Lista de uma seção: quem ou o quê, situação, detalhes e ações na mesma linha; no celular, um cartão por registro. */
 export function List({ spec, view, x, open, area }: { spec: ListSpec; view: Row; x: Tools; open: (a: ActionSpec, row?: Row) => void; /** Com a área, o título abre o pop-up de detalhe para a administração. */ area?: string }) {
   const detailed = useSyncExternalStore(watchInsight, insightReady, () => false) && !!area;
-  const [q, setQ] = useState(''), [all, setAll] = useState(false);
-  const rows = spec.rows(view) || [], hit = q ? rows.filter((r) => norm(JSON.stringify(r)).includes(norm(q))) : rows, shown = all ? hit : hit.slice(0, 30);
+  const [q, setQ] = useState(''), [all, setAll] = useState(false), [wide, setWide] = useState(false), ref = useQuery('ref');
+  // Link para um registro (?ref=): mostra só ele, com volta para a lista inteira.
+  const every = spec.rows(view) || [], only = ref && !wide ? every.find((r) => r.id === ref) : undefined, rows = only ? [only] : every, hit = q ? rows.filter((r) => norm(JSON.stringify(r)).includes(norm(q))) : rows, shown = all ? hit : hit.slice(0, 30);
   const find = spec.search || rows.length > 8, add = (spec.add || []).some((a) => !a.when || a.when({}, view)), blocks = new Map<string, { at: number; rows: Row[] }>();
   for (const r of shown) { const [at, name] = spec.group?.(r, x) || [0, '']; const b = blocks.get(name) || { at, rows: [] }; b.rows.push(r); blocks.set(name, b); }
   const line = (r: Row, i: number) => {
@@ -226,6 +228,7 @@ export function List({ spec, view, x, open, area }: { spec: ListSpec; view: Row;
   };
   return <Panel title={spec.l} count={q ? `${hit.length} de ${rows.length}` : rows.length} tools={(find || add) && <>{find && <SearchBox label={`Buscar em ${spec.l}`} placeholder="Buscar" value={q} onChange={setQ} />}<Actions list={spec.add} view={view} open={open} small={false} /></>}>
     {spec.intro && <p className="dk-pad text-sm text-muted">{spec.intro}</p>}
+    {only && every.length > 1 && <p className="dk-pad text-sm">Mostrando só o registro do link. <button type="button" className="underline min-h-11" onClick={() => setWide(true)}>Ver os {every.length}</button></p>}
     {!shown.length ? (q ? <NoResults text="Tente outra palavra." onClear={() => setQ('')} /> : <EmptyState icon={Inbox} title={spec.empty} />)
       : [...blocks].sort(([, a], [, b]) => a.at - b.at).map(([name, b]) => <React.Fragment key={name}>{name && <p className="dk-group">{name} <span className="font-normal">({b.rows.length})</span></p>}<ul className="dk-rows" aria-label={name || spec.l}>{b.rows.map(line)}</ul></React.Fragment>)}
     {hit.length > shown.length && <div className="dk-line"><Button variant="ghost" onClick={() => setAll(true)}>Mostrar todos ({hit.length})</Button></div>}
@@ -262,10 +265,23 @@ export function OpsPage({ spec }: { spec: AreaSpec }) {
 
 export const CONTRACT: Record<string, [string, Tone]> = { contratado: ['Contratado', 'success'], nao_contratado: ['Não contratado', 'neutral'], vencido: ['Vencido', 'danger'], indisponivel: ['Em desenvolvimento', 'warning'] };
 export function saveFile(name: string, body: BlobPart, type: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+/* Indicadores das áreas: para a administração, cada número abre o pop-up com leitura, decisão e registros em volta. ------- */
+type Around = [ListSpec, Row, Tools];
+const linesOf = ([spec, v, x]: Around) => ({ title: spec.l, rows: (spec.rows(v) || []).map((r) => ({ title: plainText(spec.title(r, v)) || spec.l, sub: ((spec.sub?.(r, x) || []).filter(Boolean) as string[]).slice(0, 2).join(' · '), tag: spec.badge?.(r, x)[0] as [string, string?] | undefined })) });
+export { OpenCard };
+export function Numbers({ list, label = 'Indicadores', around }: { list: [string, React.ReactNode][]; label?: string; around?: Around }) {
+  const ready = useInsight();
+  if (!ready) return <dl className="dk-numbers" aria-label={label}>{list.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>;
+  return <div className="dk-numbers" role="group" aria-label={label}>{list.map(([l, v]) => <button key={l} type="button" data-insight="numero" aria-haspopup="dialog" onClick={(e) => void openNumber(e, l, v, { facts: list.filter(([k]) => k !== l), lines: around && linesOf(around) })}><span>{l}</span><strong>{v}</strong></button>)}</div>;
+}
 /** Métrica sem fonte é "Indisponível", nunca zero. */
 const M: Record<string, [string, Tone]> = { ok: ['Normal', 'success'], atencao: ['Atenção', 'warning'], critico: ['Crítico', 'danger'], indisponivel: ['Indisponível', 'neutral'] };
+const HEALTH: Record<string, NonNullable<InsightRequest['note']>['plan']> = {
+  ok: { title: 'Nada a fazer agora', why: 'A última medida está dentro do esperado.', tone: 'success', steps: [] }, atencao: { title: 'Conferir antes que vire falha', why: 'A medida saiu do normal, mas ainda não parou o serviço.', tone: 'warning', steps: [{ label: 'Abrir alertas e plantão', to: 'areas?a=alertas' }] },
+  critico: { title: 'Assumir o alerta', why: 'Alguém precisa responder por esta falha agora.', tone: 'danger', steps: [{ label: 'Abrir alertas e plantão', to: 'areas?a=alertas' }] }, indisponivel: { title: 'Confirmar no local', why: 'Sem informação não significa que está tudo bem.', tone: 'neutral', steps: [] },
+};
 export function Metrics({ list, x }: { list: Row[]; x: Tools }) {
-  return <ul className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">{list.map((m) => <li key={m.key}><Card className="h-full space-y-1"><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{m.label}</h3><Badge tone={M[m.state][1]}>{M[m.state][0]}</Badge></div>{m.value == null ? <p className="text-lg text-muted">Sem informação</p> : <p className="text-2xl font-semibold">{Number(m.value).toLocaleString('pt-BR')} <span className="text-sm font-normal text-muted">{m.unit}</span></p>}<p className="text-xs text-muted">{m.source}{m.at ? ` · ${x.when(m.at)}` : ''}</p></Card></li>)}</ul>;
+  return <ul className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">{list.map((m) => <li key={m.key}><OpenCard className="h-full space-y-1" title={m.label} value={m.value == null ? undefined : `${Number(m.value).toLocaleString('pt-BR')} ${m.unit}`} tone={m.state === 'critico' ? 'danger' : m.state === 'atencao' ? 'warning' : 'neutral'} note={{ plan: HEALTH[m.state], calc: `${m.source}${m.at ? `, medido em ${x.when(m.at)}` : ''}.`, lines: { title: 'Outras medidas', rows: list.filter((o) => o.key !== m.key).map((o) => ({ title: o.label, sub: o.value == null ? 'Sem informação' : `${Number(o.value).toLocaleString('pt-BR')} ${o.unit}`, tag: M[o.state] })) } }}><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{m.label}</h3><Badge tone={M[m.state][1]}>{M[m.state][0]}</Badge></div>{m.value == null ? <p className="text-lg text-muted">Sem informação</p> : <p className="text-2xl font-semibold">{Number(m.value).toLocaleString('pt-BR')} <span className="text-sm font-normal text-muted">{m.unit}</span></p>}<p className="text-xs text-muted">{m.source}{m.at ? ` · ${x.when(m.at)}` : ''}</p></OpenCard></li>)}</ul>;
 }
 
 /* Atalhos usados pelas áreas ----------------------------------------------------------------------------------------- */

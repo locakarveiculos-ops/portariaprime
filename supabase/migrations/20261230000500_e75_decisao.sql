@@ -92,15 +92,22 @@ end $$;
 create function app.event_can(b public.bookings) returns boolean language sql stable security definer set search_path = '' as $$
   select app.is_staff(b.tenant_id) or (b.unit_id is not null and app.acts_for(b.tenant_id, b.unit_id, 'reservas')) or b.requested_by = auth.uid() or (b.company_id is not null and app.company_role(b.tenant_id, b.company_id) in ('responsavel', 'recepcao'))
 $$;
-create function app.event_plan(p_tenant uuid, d jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+-- p_near: procurar horários próximos custa várias conferências; dentro das travas da confirmação isso não é feito.
+create function app.event_plan(p_tenant uuid, d jsonb, p_near boolean default true) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare f timestamptz := app.ops_t(d, 'starts_at'); t timestamptz := app.ops_t(d, 'ends_at'); main uuid := app.ops_id(d, 'resource_id'); ex uuid[] := array_remove(app.ops_ids(d, 'extras', 6), app.ops_id(d, 'resource_id')); pp int := app.ops_n(d, 'people', 0, 5000, 0)::int; cars int := app.ops_n(d, 'vehicles', 0, 200, 0)::int; r jsonb;
 begin
   if main is null then raise exception 'Escolha o local principal.' using errcode = '22023'; end if;
   if f is null or t is null or t <= f then raise exception 'Informe início e fim.' using errcode = '22023'; end if;
   r := app.event_checks(p_tenant, main, ex, pp, cars, f, t);
   return r || jsonb_build_object('starts_at', f, 'ends_at', t, 'people', pp, 'vehicles', cars, 'rules', (select rules from public.booking_resources where id = main), 'at', app.now(),
-    'alternatives', case when (r->>'ok')::boolean then '[]'::jsonb else app.event_slots(p_tenant, main, ex, pp, cars, f, t) end);
+    'alternatives', case when (r->>'ok')::boolean or not p_near then '[]'::jsonb else app.event_slots(p_tenant, main, ex, pp, cars, f, t) end);
 end $$;
+
+-- Quem reserva pela empresa só cita unidade em que a empresa tem sala, ou em que a própria pessoa responde.
+create function app.book_unit_ok(p_tenant uuid, p_unit uuid, p_company uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select p_unit is null or app.is_staff(p_tenant) or app.acts_for(p_tenant, p_unit, 'reservas') or exists (select 1 from public.company_rooms r join public.companies c on c.id = r.company_id and c.state = 'ativa' where r.tenant_id = p_tenant and r.unit_id = p_unit and r.company_id = p_company and r.active)
+$$;
+revoke all on function app.book_unit_ok(uuid, uuid, uuid) from public, anon, authenticated;
 
 insert into app.ops_areas values ('event_planner', 'event_planner', 'member', array['cancel', 'release']);
 create function app.event_planner_view(p_tenant uuid, p_args jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -127,14 +134,14 @@ begin
   perform app.require_module(p_tenant, 'booking');
   if p_action = 'confirm' then
     u := app.ops_unit(p_tenant, d, 'unit_id', false); co := app.ops_id(d, 'company_id'); if co is not null and not (st or app.company_role(p_tenant, co) in ('responsavel', 'recepcao')) then co := null; end if;
-    perform app.require(st or (u is not null and app.acts_for(p_tenant, u, 'reservas')) or co is not null, 'Reserve pela sua unidade ou empresa.');
+    perform app.require(st or (u is not null and app.acts_for(p_tenant, u, 'reservas')) or co is not null, 'Reserve pela sua unidade ou empresa.'); perform app.require(app.book_unit_ok(p_tenant, u, co), 'Esta unidade não é sua nem da empresa.');
     if co is not null and not exists (select 1 from public.companies where tenant_id = p_tenant and id = co and state = 'ativa') then perform app.ops_fail('Empresa não encontrada.'); end if;
     ex := app.ops_s(d, 'exception', 0, 300, 'Motivo da exceção'); if ex is not null then perform app.require(mgr, 'Exceção depende da administração.'); if length(ex) < 5 then perform app.ops_fail('Explique o motivo da exceção.'); end if; end if;
     main := app.ops_id(d, 'resource_id'); ids := array_remove(app.ops_ids(d, 'extras', 6) || main, null);
     -- Ordem fixa das travas: limites de setor por id, depois recursos por id. A conferência vem depois, sobre o estado já travado.
     perform 1 from public.e75_sector_limits l where l.tenant_id = p_tenant and l.sector_id in (select q.sector_id from public.booking_resources q where q.id = any (ids)) order by l.sector_id for update;
     perform 1 from public.booking_resources q where q.tenant_id = p_tenant and q.active and (q.id = any (ids) or (q.kind = 'vaga' and app.ops_n(d, 'vehicles', 0, 200, 0) > 0)) order by q.id for update;
-    r := app.event_plan(p_tenant, d);
+    r := app.event_plan(p_tenant, d, false);
     if not (r->>'ok')::boolean and not (ex is not null and (r->>'only_exception')::boolean) then
       insert into public.e75_event_tries (tenant_id, at, ok, causes) values (p_tenant, app.now(), false, (select coalesce(array_agg(distinct c->>'key'), '{}') from jsonb_array_elements(r->'checks') c where not (c->>'ok')::boolean));
       return jsonb_build_object('id', null, 'state', 'conflito', 'checks', r->'checks', 'alternatives', r->'alternatives', 'only_exception', r->'only_exception');      -- nada foi reservado
@@ -162,7 +169,7 @@ begin
       if n = 0 then perform app.ops_fail('Nenhuma vaga de visitante nova na garagem. Cadastre em Vagas e veículos ou informe a quantidade.'); end if;
     else
       select coalesce(max(substring(name from '^Vaga de evento (\d{1,4})$')::int), 0) into n from public.booking_resources where tenant_id = p_tenant and kind = 'vaga';
-      insert into public.booking_resources (tenant_id, kind, name, min_minutes, max_minutes, advance_days) select p_tenant, 'vaga', 'Vaga de evento ' || lpad((n + q)::text, 2, '0'), 5, 43200, 366 from generate_series(1, app.ops_n(d, 'count', 1, 50)::int) q; n := app.ops_n(d, 'count', 1, 50)::int;
+      insert into public.booking_resources (tenant_id, kind, name, min_minutes, max_minutes, advance_days) select p_tenant, 'vaga', 'Vaga de evento ' || lpad((n + q)::text, greatest(2, length((n + q)::text)), '0'), 5, 43200, 366 from generate_series(1, app.ops_n(d, 'count', 1, 50)::int) q; n := app.ops_n(d, 'count', 1, 50)::int;
     end if;
     return jsonb_build_object('id', p_id, 'state', 'ok', 'count', n);
   elsif p_action = 'limit_save' then
@@ -355,7 +362,7 @@ begin
   return res;
 end $$;
 -- Eventos minimizados: referência curta e irreversível e instantes. Sem nome, unidade, telefone ou texto.
-create function app.sim_events(p_tenant uuid, p_rule text, p_source text, f timestamptz, t timestamptz) returns table (ref text, a timestamptz, b timestamptz, c timestamptz) language plpgsql stable security definer set search_path = '' as $$
+create function app.sim_events(p_tenant uuid, p_rule text, p_source text, f timestamptz, t timestamptz, p_max int default 500) returns table (ref text, a timestamptz, b timestamptz, c timestamptz) language plpgsql stable security definer set search_path = '' as $$
 begin
   if p_source = 'ficticia' then
     if p_rule = 'reminder' then return query select 'F-' || lpad(i::text, 3, '0'), x.r, x.r + interval '1 hour', case when i % 7 <> 0 then x.r + make_interval(hours => 3 + (i * i * 37) % 160) end from generate_series(1, 60) i, lateral (select date_trunc('hour', f) + make_interval(mins => (i * 7919) % 8640) r) x;
@@ -363,11 +370,11 @@ begin
     else return query select 'F-' || lpad(i::text, 3, '0'), x.r, x.r + interval '10 minutes', case when i % 8 <> 0 then x.r + make_interval(mins => 1 + (i * i * 13) % 45) end from generate_series(1, 30) i, lateral (select date_trunc('hour', f) + make_interval(mins => (i * 4409) % 9360) r) x; end if;
   elsif p_rule = 'reminder' then
     return query select 'E-' || upper(left(app.sha256_hex(p.id::text), 6)), p.received_at, p.resident_release_at, coalesce(p.picked_up_at, p.resolved_at) from public.packages p
-      where p.tenant_id = p_tenant and p.status <> 'PRE_REGISTRADA' and p.rejected_at is null and p.received_at <= t and p.received_at > f - interval '30 days' and coalesce(p.picked_up_at, p.resolved_at, t) > f and app.package_reminder_has_target(p.tenant_id, p.unit_id) order by p.received_at desc limit 500;
+      where p.tenant_id = p_tenant and p.status <> 'PRE_REGISTRADA' and p.rejected_at is null and p.received_at <= t and p.received_at > f - interval '30 days' and coalesce(p.picked_up_at, p.resolved_at, t) > f and app.package_reminder_has_target(p.tenant_id, p.unit_id) order by p.received_at desc limit p_max;
   elsif p_rule = 'stay' then
-    return query select 'V-' || upper(left(app.sha256_hex(v.id::text), 6)), v.checked_in_at, null::timestamptz, v.checked_out_at from public.visitor_visits v where v.tenant_id = p_tenant and not v.denied and v.checked_in_at between f and t order by v.checked_in_at desc limit 500;
+    return query select 'V-' || upper(left(app.sha256_hex(v.id::text), 6)), v.checked_in_at, null::timestamptz, v.checked_out_at from public.visitor_visits v where v.tenant_id = p_tenant and not v.denied and v.checked_in_at between f and t order by v.checked_in_at desc limit p_max;
   else
-    return query select 'A-' || upper(left(app.sha256_hex(z.id::text), 6)), z.created_at, z.due_at, coalesce(z.acked_at, z.resolved_at) from public.ops_alerts z where z.tenant_id = p_tenant and z.created_at between f and t order by z.created_at desc limit 500;
+    return query select 'A-' || upper(left(app.sha256_hex(z.id::text), 6)), z.created_at, z.due_at, coalesce(z.acked_at, z.resolved_at) from public.ops_alerts z where z.tenant_id = p_tenant and z.created_at between f and t order by z.created_at desc limit p_max;
   end if;
 end $$;
 -- Um evento sob uma política: quantos avisos gera e se é falso bloqueio.
@@ -397,12 +404,12 @@ create function app.sim_run(p_tenant uuid, d jsonb) returns jsonb language plpgs
 declare rl text := app.ops_in(d, 'rule', array['reminder', 'stay', 'alert']); src text := app.ops_in(d, 'source', array['auto', 'ficticia', 'condominio'], 'auto'); t timestamptz := app.now(); f timestamptz := app.now() - interval '7 days';
   z text := (select timezone from public.tenants where id = p_tenant); cur jsonb := app.sim_policy(p_tenant, rl); pro jsonb := app.sim_proposed(p_tenant, rl, d); base int; r jsonb;
 begin
-  select count(*) into base from app.sim_events(p_tenant, rl, 'condominio', f, t); if src = 'auto' then src := case when base >= 10 then 'condominio' else 'ficticia' end; end if;
+  select count(*) into base from app.sim_events(p_tenant, rl, 'condominio', f, t, 100000); if src = 'auto' then src := case when base >= 10 then 'condominio' else 'ficticia' end; end if;
   with e as materialized (select x.*, k.n cn, k.bad cb, k.days cd, q.n pn, q.bad pb, q.days pd from app.sim_events(p_tenant, rl, src, f, t) x, lateral app.sim_one(rl, cur, x.a, x.b, x.c, f, t, z) k, lateral app.sim_one(rl, pro, x.a, x.b, x.c, f, t, z) q),
     -- Causa: o parâmetro que, trocado sozinho, já muda o resultado do item. Nenhum sozinho: combinação.
     g as materialized (select e.*, coalesce((select array_agg(y.key order by y.key) from jsonb_each(pro) y, lateral app.sim_one(rl, cur || jsonb_build_object(y.key, y.value), e.a, e.b, e.c, f, t, z) w where y.value is distinct from cur->y.key and (w.n <> e.cn or w.days is distinct from e.cd)), array['combinacao']) why
       from e where e.cn <> e.pn or e.cd is distinct from e.pd)
-  select jsonb_build_object('rule', rl, 'source', src, 'base', base, 'from', f, 'until', t, 'items', (select count(*) from e),
+  select jsonb_build_object('rule', rl, 'source', src, 'base', base, 'from', f, 'until', t, 'items', (select count(*) from e), 'cut', src = 'condominio' and base > (select count(*) from e),
     'current', jsonb_build_object('policy', cur, 'volume', (select coalesce(sum(cn), 0) from e), 'affected', (select count(*) from e where cn > 0), 'false_blocks', (select count(*) from e where cb)),
     'proposed', jsonb_build_object('policy', pro, 'volume', (select coalesce(sum(pn), 0) from e), 'affected', (select count(*) from e where pn > 0), 'false_blocks', (select count(*) from e where pb)),
     'changed', (select count(*) from g), 'fewer', (select count(*) from g where pn < cn), 'more', (select count(*) from g where pn > cn), 'new_false', (select count(*) from e where pb and not cb),
@@ -451,9 +458,9 @@ create index e75_rule_doubts_idx on public.e75_rule_doubts (tenant_id, created_a
 
 -- Radicais do dicionário português do PostgreSQL, sem palavras de ligação, com poucos sinônimos do dia a dia.
 create function app.rules_words(p text) returns text[] language sql stable set search_path = '' as $$
-  select coalesce(array_agg(distinct case when x.w in ('ruid', 'som', 'silenci', 'music') then 'barulh' when x.w in ('cachorr', 'cao', 'cae', 'gat', 'pet', 'anim') then 'animal' when x.w = 'reform' then 'obra' when x.w in ('garag', 'estacion') then 'vag' when x.w in ('sala', 'event') then 'fest' when x.w in ('residu', 'descart', 'colet') then 'lix' when x.w = 'visitant' then 'visit' when x.w = 'aluguel' then 'alug' else x.w end), '{}')
+  select coalesce(array_agg(distinct case when x.w in ('ruid', 'som', 'silenci', 'music') then 'barulh' when x.w in ('cachorr', 'cao', 'cae', 'gat', 'pet', 'anim') then 'animal' when x.w = 'reform' then 'obra' when x.w in ('garag', 'estacion') then 'vag' when x.w in ('sala', 'event') then 'fest' when x.w in ('residu', 'descart', 'colet') then 'lix' when x.w = 'visitant' then 'visit' when x.w = 'aluguel' then 'alug' when x.w = 'comport' then 'cab' else x.w end), '{}')
     from (select regexp_replace(lexeme, '(.{2,})s$', '\1') w from unnest(to_tsvector('pg_catalog.portuguese', lower(coalesce(app.norm_text(p), ''))))) x
-   where length(x.w) > 1 and x.w !~ '^[0-9]' and x.w not in ('pos', 'poss', 'pod', 'faz', 'qua', 'onde', 'ter', 'ha', 'nao', 'ate', 'condomini', 'morador', 'regr', 'regiment', 'regul', 'dev', 'precis', 'quer', 'sab', 'usar', 'uso', 'exist', 'predi', 'diz', 'sobr', 'art', 'artig', 'permit', 'proib', 'hor', 'horari', 'dia', 'quant', 'ser', 'so', 'apart', 'ca', 'unidad', 'numer', 'funcion')
+   where length(x.w) > 1 and x.w !~ '^[0-9]' and x.w not in ('pos', 'poss', 'pod', 'faz', 'qua', 'onde', 'ter', 'ha', 'nao', 'ate', 'condomini', 'morador', 'regr', 'regiment', 'regul', 'dev', 'precis', 'quer', 'sab', 'usar', 'uso', 'exist', 'predi', 'diz', 'sobr', 'art', 'artig', 'permit', 'proib', 'hor', 'horari', 'dia', 'quant', 'ser', 'so', 'apart', 'ca', 'unidad', 'numer', 'funcion', 'abre', 'abr', 'abert', 'fech', 'comec', 'termin', 'deix', 'coloc', 'jog', 'noit', 'manh', 'tard')
 $$;
 -- Divide o texto em artigos, cláusulas ou itens numerados (ou parágrafos, quando não há numeração). "Página N" em linha própria marca a página.
 create function app.rules_sections(p text) returns table (ord int, label text, chapter text, page int, body text) language plpgsql immutable set search_path = '' as $$
@@ -505,8 +512,9 @@ begin
     secs as materialized (select d.doc_id, d.title, d.kind, d.version_id, d.number, d.published_at, s.ord, s.label, s.chapter, s.page, s.body, x.ok, app.rules_words(s.body) w, app.rules_words(concat_ws(' ', d.title, s.chapter)) tw
       from docs d, lateral (select d.body t, true ok where d.body is not null union all select d.extra, d.confidence >= 85 where d.extra is not null) x, lateral app.rules_sections(x.t) s),
     idf as materialized (select k, ln(1 + (select count(*) from secs)::numeric / greatest(count(s.ord), 1)) v from unnest(q) k left join secs s on k = any (s.w) or k = any (s.tw) group by k),
-    ranked as (select s.*, (select sum(case when i.k = any (s.w) then i.v when i.k = any (s.tw) then 0.6 * i.v else 0 end) / nullif(sum(i.v), 0) from idf i) score, array(select k from unnest(q) k where k = any (s.w) order by k) hit from secs s)
-  select coalesce(jsonb_agg((to_jsonb(r) - 'w' - 'tw') order by r.score desc, r.ok desc, r.published_at desc, r.ord), '[]'::jsonb) into hits from (select * from ranked where score >= 0.5 and cardinality(hit) > 0 order by score desc, ok desc, published_at desc, ord limit 8) r;
+    -- A palavra que mais distingue a pergunta precisa estar no trecho: cobrir só o assunto geral ("salão", "piscina") não responde preço, aluguel ou wifi.
+    ranked as (select s.*, not exists (select 1 from idf i where not (i.k = any (s.w) or i.k = any (s.tw)) and i.v >= (select max(j.v) from idf j where j.k = any (s.w) or j.k = any (s.tw))) core, (select sum(case when i.k = any (s.w) then i.v when i.k = any (s.tw) then 0.6 * i.v else 0 end) / nullif(sum(i.v), 0) from idf i) score, array(select k from unnest(q) k where k = any (s.w) order by k) hit from secs s)
+  select coalesce(jsonb_agg((to_jsonb(r) - 'w' - 'tw' - 'core') order by r.score desc, r.ok desc, r.published_at desc, r.ord), '[]'::jsonb) into hits from (select * from ranked where score >= 0.5 and core and cardinality(hit) > 0 order by score desc, ok desc, published_at desc, ord limit 8) r;
   select coalesce(jsonb_agg(jsonb_build_object('doc_id', x.doc_id, 'title', x.title)), '[]'::jsonb) into nt from (select * from app.rules_docs(p_tenant) y where y.body is null and (y.extra is null or y.confidence < 85) and y.files limit 5) x;
   b := hits->0;
   if b is null then return jsonb_build_object('state', case when jsonb_array_length(nt) > 0 then 'sem_texto' else 'sem_fonte' end, 'open', nt, 'sources', src); end if;
@@ -538,10 +546,12 @@ declare mgr boolean := app.has_perm(p_tenant, 'settings'); q text; r jsonb; x pu
 begin
   if p_action = 'ask' then
     if not app.module_enabled(p_tenant, 'documents') then perform app.ops_fail('A consulta usa os documentos publicados, e o módulo Documentos está desligado.'); end if;
+    if (select count(*) from public.e75_rule_asks where tenant_id = p_tenant and user_id = auth.uid() and at > app.now() - interval '1 minute') >= 10 then perform app.ops_fail('Muitas perguntas seguidas. Aguarde um minuto.'); end if;
     q := app.ops_s(d, 'question', 5, 300, 'Pergunta'); r := app.rules_search(p_tenant, q);
     insert into public.e75_rule_asks (id, tenant_id, user_id, outcome, version_id, at) values (p_id, p_tenant, auth.uid(), r->>'state', (r->'sources'->0->>'version_id')::uuid, app.now());
     if r->>'state' <> 'respondida' and not mgr then
-      if (select count(*) from public.e75_rule_doubts where tenant_id = p_tenant and user_id = auth.uid() and state = 'aberta' and md5(app.norm_text(question)) <> md5(app.norm_text(q))) >= 5 then r := r || '{"doubt":"limite"}'::jsonb;
+      if (select count(*) from public.e75_rule_doubts where tenant_id = p_tenant and user_id = auth.uid() and state = 'aberta' and md5(app.norm_text(question)) <> md5(app.norm_text(q))) >= 5
+        or (select count(*) from public.e75_rule_doubts where tenant_id = p_tenant and user_id = auth.uid() and created_at > app.now() - interval '1 hour') >= 8 then r := r || '{"doubt":"limite"}'::jsonb;
       else
         insert into public.e75_rule_doubts (id, tenant_id, user_id, question, cause, version_ids, created_at) values (p_id, p_tenant, auth.uid(), q, r->>'state', (select coalesce(array_agg((s->>'version_id')::uuid), '{}') from jsonb_array_elements(r->'sources') s), app.now())
           on conflict (tenant_id, user_id, md5(app.norm_text(question))) where state = 'aberta' do nothing returning * into x;
@@ -693,7 +703,7 @@ begin
     end loop;
     insert into public.e75_meter_imports values (p_id, p_tenant, m.id, cn, auth.uid(), app.now());
     if lo is not null then perform app.meter_recalc(m.id, lo); s := app.meter_evaluate(m.id); if exists (select 1 from public.e75_meter_reads where meter_id = m.id and at > app.now() - make_interval(mins => m.silent_minutes)) then perform app.ops_clear(p_tenant, 'meter:' || m.id, 'Leituras voltaram'); end if; end if;
-    return jsonb_build_object('id', p_id, 'state', coalesce(s, 'sem_novidade'), 'counts', cn, 'lines', (select coalesce(jsonb_agg(e), '[]'::jsonb) from (select e from jsonb_array_elements(out_) with ordinality z(e, o) order by o limit 100) q),
+    return jsonb_build_object('id', p_id, 'state', coalesce(s, 'sem_novidade'), 'open', exists (select 1 from public.e75_meter_cases where meter_id = m.id and state = 'aberto'), 'counts', cn, 'lines', (select coalesce(jsonb_agg(e), '[]'::jsonb) from (select e from jsonb_array_elements(out_) with ordinality z(e, o) order by o limit 100) q),
       'flags', (select coalesce(jsonb_object_agg(q.quality, q.c), '{}'::jsonb) from (select quality, count(*) c from public.e75_meter_reads where meter_id = m.id and import_id = p_id and quality <> 'ok' group by 1) q));
   elsif p_action = 'inspect' then
     select * into c from public.e75_meter_cases where tenant_id = p_tenant and id = app.ops_id(d, 'id') and state <> 'encerrado' for update; if not found then perform app.ops_fail('Desvio não encontrado ou já encerrado.'); end if;
@@ -714,9 +724,9 @@ end $$;
 insert into app.ops_ticks values ('tick_meters', 75);
 
 select app.ops_seal('e75_events', 'e75_event_spots', 'e75_sector_limits', 'e75_event_tries', 'e75_dock_links', 'e75_dock_etas', 'e75_dock_marks', 'e75_sim_reviews', 'e75_rule_texts', 'e75_rule_asks', 'e75_rule_doubts', 'e75_meters', 'e75_meter_reads', 'e75_meter_imports', 'e75_meter_cases');
-revoke all on function app.event_checks(uuid, uuid, uuid[], int, int, timestamptz, timestamptz), app.event_slots(uuid, uuid, uuid[], int, int, timestamptz, timestamptz, int), app.event_can(public.bookings), app.event_plan(uuid, jsonb),
+revoke all on function app.event_checks(uuid, uuid, uuid[], int, int, timestamptz, timestamptz), app.event_slots(uuid, uuid, uuid[], int, int, timestamptz, timestamptz, int), app.event_can(public.bookings), app.event_plan(uuid, jsonb, boolean),
   app.dock_mark(), app.dock_minutes(uuid, timestamptz, timestamptz), app.dock_slot(public.bookings, timestamptz), app.dock_board(uuid), app.dock_eta(public.bookings, timestamptz, text, text, text, uuid),
-  app.sim_policy(uuid, text), app.sim_rounds(jsonb, timestamptz, timestamptz, timestamptz, timestamptz, text), app.sim_events(uuid, text, text, timestamptz, timestamptz), app.sim_one(text, jsonb, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, text), app.sim_proposed(uuid, text, jsonb), app.sim_run(uuid, jsonb),
+  app.sim_policy(uuid, text), app.sim_rounds(jsonb, timestamptz, timestamptz, timestamptz, timestamptz, text), app.sim_events(uuid, text, text, timestamptz, timestamptz, int), app.sim_one(text, jsonb, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, text), app.sim_proposed(uuid, text, jsonb), app.sim_run(uuid, jsonb),
   app.rules_words(text), app.rules_sections(text), app.rules_focus(text, text[]), app.rules_facts(text), app.rules_clash(text[], text[]), app.rules_stance(text), app.rules_excerpt(text, text[]), app.rules_docs(uuid), app.rules_search(uuid, text),
   app.meter_recalc(uuid, timestamptz), app.meter_points(uuid, timestamptz, timestamptz, int), app.meter_evaluate(uuid), app.meter_case_json(public.e75_meter_cases) from public, anon, authenticated;
 revoke all on function public.dock_link(text, text, jsonb) from public, anon, authenticated;

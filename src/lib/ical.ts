@@ -43,7 +43,7 @@ function parseLine(line: string): Prop | null {
 }
 const unescape = (s: string) => s.replace(/\\([nN\\;,])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 /** Uma linha, sem link, e-mail ou telefone: título de reserva costuma trazer os três. */
-const clean = (s: string, max: number) => unescape(s).replace(/https?:\S+|\S+@\S+|\+?\d[\d\s().-]{6,}\d/gi, '').replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const clean = (s: string, max: number) => unescape(s.slice(0, 600)).replace(/https?:\S+|\S+@\S+|\+?\d[\d\s().-]{6,}\d/gi, '').replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /* Tempo -------------------------------------------------------------------------------------------------------------- */
 const cache = new Map<string, Intl.DateTimeFormat>();

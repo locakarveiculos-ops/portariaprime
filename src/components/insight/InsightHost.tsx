@@ -6,7 +6,7 @@ import { dateTime, STATUS_LABEL, unitName } from '../../lib/format';
 import { navigate, usePath } from '../../lib/router';
 import { useTenant } from '../../lib/tenant';
 import { Alert, Badge, Button, Modal } from '../ui';
-import { decide, eventText, GROUP, type InsightData, type InsightItem, RULE, tone, waited, word } from './logic';
+import { type Decision, decide, eventText, groupName, type InsightData, type InsightItem, OLDEST, RULE, tone, waited, word } from './logic';
 import { type InsightRequest, setInsightHost } from './open';
 import './insight.css';
 
@@ -41,18 +41,18 @@ function Dialog({ req, leaving, close }: { req: InsightRequest; leaving: boolean
   const style = useMemo(() => origin(req.from), [req.from]), key = JSON.stringify(req.args || {});
   const load = useCallback(async () => {
     if (!req.card) return; const g = ++gen.current; setError('');
-    try { const d = await rpc<InsightData>('painel_detalhe', { p_tenant: tenant, p_card: req.card, p_args: JSON.parse(key) }); if (g === gen.current) setData(d); } catch (e: any) { if (g === gen.current) setError(e.message || 'Não foi possível abrir o detalhe.'); }
-  }, [tenant, req.card, key]);
+    try { const d = await rpc<InsightData>('painel_detalhe', { p_tenant: tenant, p_card: req.card, p_args: JSON.parse(key) }); if (g === gen.current) setData({ ...d, ...req.extra, facts: { ...d.facts, ...req.extra?.facts } }); } catch (e: any) { if (g === gen.current) setError(e.message || 'Não foi possível abrir o detalhe.'); }
+  }, [tenant, req.card, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); return () => { gen.current++; }; }, [load]);
   useEffect(() => { if (!req.record?.id) return; let on = true; rpc<Pack>('painel_registro', { p_tenant: tenant, p_area: req.record.area, p_id: req.record.id }).then((r) => on && setTrail(r.history)).catch(() => on && setTrail([])); return () => { on = false; }; }, [tenant, req.record?.area, req.record?.id]);
   const turn = useRef(0);
   const show = async (i: InsightItem) => { setOpen(i); setPack(null); setError(''); const g = ++turn.current; try { const p = await rpc<Pack>('painel_detalhe', { p_tenant: tenant, p_card: 'package', p_args: { id: i.id } }); if (g === turn.current) setPack(p); } catch (e: any) { if (g === turn.current) setError(e.message); } };
   useEffect(() => { if (req.item) void show(req.item); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (to: string) => close(() => navigate(to.startsWith('/') ? to : base + to));
-  const plan = data && !req.record ? decide(data) : null, Icon = req.icon || SearchCheck, rule = req.local?.rule || RULE[req.card || ''];
+  const plan = req.note ? req.note.plan : data && !req.record ? decide(data) : null, Icon = req.icon || SearchCheck, rule = [RULE[req.card || ''], req.local?.rule || req.extra?.rule].filter(Boolean).join(' ');
   // Um valor só não precisa de gráfico: vira uma linha de texto. A causa sempre aparece.
   const filled = (data?.groups || []).filter((g) => g.rows.length), spread = filled.filter((g) => g.key === 'cause' || g.rows.length > 1), single = filled.filter((g) => !spread.includes(g));
-  const drill = ['waiting', 'stale', 'rejected', 'unidentified', 'preregistered', 'location', 'today'].includes(req.card || '');
+  const drill = ['waiting', 'stale', 'rejected', 'unidentified', 'preregistered', 'location', 'today', 'a_received', 'a_rate', 'a_delivered', 'a_time', 'a_48h'].includes(req.card || '');
   const head = <div className="in-head" data-tone={req.tone || 'neutral'}>
     <span className="in-icon" aria-hidden><Icon strokeWidth={1.8} /></span>
     <div className="in-title"><p>{open ? 'Encomenda' : req.record ? 'Detalhe do registro' : 'Detalhe do indicador'}</p><h2>{open ? open.unit || 'Unidade não informada' : req.title}</h2></div>
@@ -64,22 +64,39 @@ function Dialog({ req, leaving, close }: { req: InsightRequest; leaving: boolean
     <Modal title={open ? `Encomenda de ${open.unit || 'unidade não informada'}` : req.title} step={open ? 'encomenda' : 'indicador'} head={head} look="insight" style={style} leaving={leaving} wide onClose={() => close()} footer={footer}>
       <div className="in-body" key={open?.id || 'geral'}>
         {error && <Alert tone="danger">{error} <button className="underline min-h-11" onClick={() => (open ? void show(open) : void load())}>Tentar novamente</button></Alert>}
-        {open ? <PackageView pack={pack} failed={!!error} tz={tz} /> : req.record ? <RecordView req={req} trail={trail} tz={tz} close={close} /> : !data ? !error && <Waiting /> : <>
-          {plan && <section className="in-plan" data-tone={plan.tone} aria-label="Decisão sugerida">
-            <span className="in-plan-icon" aria-hidden>{plan.tone === 'success' ? <CircleCheck /> : plan.tone === 'danger' ? <TriangleAlert /> : <Lightbulb />}</span>
-            <div><p className="in-kicker">Decisão sugerida</p><h3>{plan.title}</h3><p>{plan.why}</p>
-              {plan.steps.length > 0 && <div className="in-steps">{plan.steps.map((s, i) => <Button key={s.label} variant={i ? 'secondary' : 'primary'} onClick={() => go(s.to)}>{s.label}</Button>)}</div>}</div>
-          </section>}
-          {spread.length > 0 && <div className="in-groups">{spread.map((g) => <Bars key={g.key} name={GROUP[g.key] || word(g.key)} label={(k) => (g.key === 'block' ? unitName(k, null, t.unitLabels) : word(k))} rows={g.rows} total={Math.max(1, g.rows.reduce((s, r) => s + r.n, 0))} main={g.key === 'cause'} />)}</div>}
-          {single.length > 0 && <Facts rows={single.map((g) => [GROUP[g.key] || word(g.key), g.key === 'block' ? unitName(g.rows[0].k, null, t.unitLabels) : word(g.rows[0].k)])} />}
+        {open ? <PackageView pack={pack} failed={!!error} tz={tz} /> : req.record ? <RecordView req={req} trail={trail} tz={tz} close={close} /> : req.note ? <NoteView req={req} plan={plan} go={go} /> : !data ? !error && <Waiting /> : <>
+          {plan && <Plan plan={plan} go={go} />}
+          {spread.length > 0 && <div className="in-groups">{spread.map((g) => <Bars key={g.key} name={groupName(data.card, g.key)} label={(k) => (g.key === 'block' ? unitName(k, null, t.unitLabels) : word(k))} rows={g.rows} total={Math.max(1, g.rows.reduce((s, r) => s + r.n, 0))} main={g.key === 'cause'} />)}</div>}
+          {single.length > 0 && <Facts rows={single.map((g) => [groupName(data.card, g.key), g.key === 'block' ? unitName(g.rows[0].k, null, t.unitLabels) : word(g.rows[0].k)])} />}
           {!!data.trend?.length && <Trend d={data} />}
           {data.items.length > 0 && <section className="in-block" aria-label="Casos"><div className="in-block-head"><h3>{data.card === 'occupancy' ? 'Locais, do mais cheio ao mais vazio' : drill || ['access_requests', 'incidents'].includes(data.card) ? 'Casos que pesam mais' : 'Mais recentes'}</h3><span>{n(Math.min(data.items.length, 12))} de {n(data.card === 'occupancy' ? data.items.length : data.total)}</span></div>
             <ul className="in-list">{data.items.map((i, k) => <li key={`${i.id}:${i.cause}:${k}`}><Item i={i} d={data} onOpen={drill ? () => void show(i) : undefined} /></li>)}</ul></section>}
-          <p className="in-foot">{rule && <><strong>Como é calculado:</strong> {rule} </>}Conferido em {dateTime(data.as_of, tz)}.{data.partial && ' Volume alto: causas calculadas sobre os 5.000 casos mais antigos.'}</p>
+          <p className="in-foot">{rule && <><strong>Como é calculado:</strong> {rule} </>}Conferido em {dateTime(data.as_of, tz)}.{data.partial && ` Volume alto: causas calculadas sobre os 5.000 casos ${OLDEST.includes(data.card) ? 'mais antigos' : 'mais recentes'}.`}</p>
         </>}
       </div>
     </Modal>
   );
+}
+
+function Plan({ plan, go }: { plan: Decision; go: (to: string) => void }) {
+  return <section className="in-plan" data-tone={plan.tone} aria-label="Decisão sugerida">
+    <span className="in-plan-icon" aria-hidden>{plan.tone === 'success' ? <CircleCheck /> : plan.tone === 'danger' ? <TriangleAlert /> : <Lightbulb />}</span>
+    <div><p className="in-kicker">Decisão sugerida</p><h3>{plan.title}</h3><p>{plan.why}</p>
+      {plan.steps.length > 0 && <div className="in-steps">{plan.steps.map((s, i) => <Button key={s.label} variant={i ? 'secondary' : 'primary'} onClick={() => go(s.to)}>{s.label}</Button>)}</div>}</div>
+  </section>;
+}
+
+/** Indicador de uma área: o que fazer, o que está em volta e como o número é formado. */
+function NoteView({ req, plan, go }: { req: InsightRequest; plan?: Decision | null; go: (to: string) => void }) {
+  const x = req.note!;
+  return <>
+    {plan && <Plan plan={plan} go={go} />}
+    {!!x.facts?.length && <section className="in-block" aria-label="No mesmo quadro"><h3>No mesmo quadro</h3><Facts rows={x.facts} /></section>}
+    {x.more && <section className="in-block" aria-label="Detalhe"><h3>Detalhe</h3>{x.more}</section>}
+    {!!x.lines?.rows.length && <section className="in-block" aria-label={x.lines.title}><div className="in-block-head"><h3>{x.lines.title}</h3><span>{n(Math.min(x.lines.rows.length, 12))} de {n(x.lines.rows.length)}</span></div>
+      <ul className="in-list">{x.lines.rows.slice(0, 12).map((r, i) => <li key={i}><div className="in-item"><span className="in-item-text"><strong>{r.title}</strong>{r.sub && <small>{r.sub}</small>}</span>{r.tag && <span className="in-item-side"><Badge tone={(r.tag[1] || 'neutral') as any}>{r.tag[0]}</Badge></span>}</div></li>)}</ul></section>}
+    {x.calc && <p className="in-foot"><strong>Como é calculado:</strong> {x.calc}</p>}
+  </>;
 }
 
 const Waiting = () => <div role="status" aria-label="Buscando o detalhe" className="in-wait"><span /><span /><span /></div>;
@@ -99,7 +116,7 @@ function Trend({ d }: { d: InsightData }) {
 function Item({ i, d, onOpen }: { i: InsightItem; d: InsightData; onOpen?: () => void }) {
   const place = i.capacity != null, title = place ? i.place : d.card === 'access_requests' || ['visits', 'denied', 'inside', 'passes', 'incidents', 'notification_failures', 'receipt_failures'].includes(d.card) ? i.who || i.unit : i.unit || 'Unidade não informada';
   const sub = place ? [`${n(i.used)} de ${n(i.capacity)} vagas`, i.old ? `${n(i.old)} há 72 h ou mais` : ''] : [title === i.unit ? i.who : i.unit, i.carrier, i.place, i.channel && word(i.channel), i.kind && word(i.kind), i.note, i.last && `avisada ${waited(i.last, d.as_of)}`];
-  const body = <><span className="in-item-text"><strong>{title}</strong><small>{sub.filter(Boolean).join(' · ')}</small></span><span className="in-item-side">{i.cause && <Badge tone={tone(i.cause)}>{word(i.cause)}</Badge>}{!place && <small>{waited(i.at, d.as_of)}</small>}</span></>;
+  const body = <><span className="in-item-text"><strong>{title}</strong><small>{sub.filter(Boolean).join(' · ')}</small></span><span className="in-item-side">{i.cause && <Badge tone={tone(i.cause)}>{word(i.cause)}</Badge>}{!place && i.at && <small>{waited(i.at, d.as_of)}</small>}</span></>;
   return onOpen ? <button type="button" className="in-item" onClick={onOpen} aria-label={`Ver a história da encomenda de ${title}`}>{body}<ChevronRight aria-hidden /></button> : <div className="in-item">{body}</div>;
 }
 

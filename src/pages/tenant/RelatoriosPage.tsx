@@ -3,6 +3,7 @@ import { PackageTrackingModal, type TrackingItem } from './PackageTrackingModal'
 import { LateLine, NoticeModal, useNotices, type NoticePackage } from './PackageNotice';
 import { Download, FileSpreadsheet, FileText, X } from 'lucide-react';
 import { rpc } from '../../lib/api';
+import { OpenCard } from '../../components/insight/OpenCard';
 import { useTenant } from '../../lib/tenant';
 import { useUnitLabels } from '../../hooks/useUnitLabels';
 import { onLink, query, useQuery } from '../../lib/router';
@@ -29,16 +30,38 @@ type PkgFilters = Partial<Record<'block' | 'unit' | 'carrier' | 'status' | 'rece
 
 const NOTICE_SET: Record<string, string> = { agora: 'Podem receber aviso agora', depois: 'Esperam o próximo horário', recusada: 'Recusadas pelo morador' };
 /** Prazo do atalho: 1 a 720 horas; fora disso, 72. */
+/** Instante do cartão que abriu a lista. Só vale recente: passado de um dia ou no futuro, conta de novo agora. */
+const cardMoment = (v: string | null) => { const at = Date.parse(v || ''); return Number.isFinite(at) && at <= Date.now() + 60e3 && at > Date.now() - 864e5 ? new Date(at).toISOString() : ''; };
 const waitingLimit = (v: string | null) => (/^\d{1,3}$/.test(v || '') && Number(v) >= 1 && Number(v) <= 720 ? String(Number(v)) : '72');
 
 /** Remove vazios (o servidor recusa chaves desconhecidas, aceita vazias, mas a URL fica limpa). */
 const clean = <T extends Record<string, string | undefined>>(f: T) => Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as T;
 
+type Plan = import('../../components/insight/logic').Decision;
+/** Leitura de cada total do relatório: o que ele pede e quais encomendas da própria lista estão por trás. */
+function packageNote(label: string, s: any, rows: any[], tz: string, labels: any, filters: string[]) {
+  const late = (p: any) => (p.picked_up_at ? Date.parse(p.picked_up_at) - Date.parse(p.received_at) : 0), open = (p: any) => ['RECEBIDA', 'ARMAZENADA'].includes(p.status), out = (p: any) => ['CANCELADA', 'DEVOLVIDA', 'EXTRAVIADA'].includes(p.status);
+  const [plan, list]: [Plan, any[]] = label === 'Aguardando retirada' ? [s.pending ? { title: 'Avisar quem ainda não retirou', why: `${n(s.pending)} das ${n(s.total)} deste filtro continuam na portaria. Comece pelas mais antigas.`, tone: 'warning', steps: [{ label: 'Ver paradas há 72 h ou mais', to: 'relatorios?status=PENDENTES&antigas=1' }] } : { title: 'Nada parado neste filtro', why: 'Todas já saíram.', tone: 'success', steps: [] }, rows.filter(open).sort((a, b) => a.received_at.localeCompare(b.received_at))]
+    : label === 'Exceções' ? [s.exceptions ? { title: 'Conferir o motivo de cada exceção', why: 'Devolução, cancelamento e extravio saem do estoque sem retirada. O motivo fica em cada linha.', tone: 'warning', steps: [] } : { title: 'Nenhuma exceção', why: 'Nenhuma encomenda devolvida, cancelada ou extraviada neste filtro.', tone: 'success', steps: [] }, rows.filter(out)]
+    : label === 'Tempo médio até retirada' ? [{ title: s.avg_pickup_h > 48 ? 'Encurtar o tempo de guarda' : s.avg_pickup_h == null ? 'Ainda sem base' : 'Tempo de guarda curto', why: s.avg_pickup_h == null ? 'Nenhuma retirada neste filtro.' : 'A média sobe com poucos casos muito longos. Veja abaixo os que mais pesaram.', tone: s.avg_pickup_h > 48 ? 'warning' : 'accent', steps: s.avg_pickup_h > 48 ? [{ label: 'Ajustar lembretes', to: 'configuracoes?m=comunicacoes' }] : [] }, rows.filter((p) => p.picked_up_at).sort((a, b) => late(b) - late(a))]
+    : label === 'Retiradas' ? [{ title: 'Só acompanhar', why: `${n(s.picked)} de ${n(s.total)} deste filtro já saíram.`, tone: 'accent', steps: [] }, rows.filter((p) => p.picked_up_at)]
+    : [{ title: 'Só acompanhar', why: s.by_carrier?.[0] ? `${s.by_carrier[0].carrier} trouxe mais: ${n(s.by_carrier[0].n)}.` : 'Mude os filtros para comparar.', tone: 'accent', steps: [] }, rows];
+  return { plan, calc: `${filters.join(', ')}. O total considera todas; os casos abaixo saem das linhas já carregadas na tela.`, facts: ([['Encomendas', n(s.total)], ['Aguardando retirada', n(s.pending)], ['Retiradas', n(s.picked)], ['Exceções', n(s.exceptions)]] as [string, string][]).filter(([k]) => k !== label),
+    lines: { title: 'Casos nesta lista', rows: list.map((p) => ({ title: unitName(p.unit_block, p.unit_label, labels) || 'Unidade não informada', sub: [p.carrier, `recebida em ${dateTime(p.received_at, tz)}`, p.picked_up_at && `retirada em ${dateTime(p.picked_up_at, tz)}`, p.resolution_reason].filter(Boolean).join(' · '), tag: [STATUS_LABEL[p.status] || p.status] as [string] })) } };
+}
+function residentNote(label: string, s: any, rows: any[], labels: any) {
+  const empty = s.units - s.occupied, plan: Plan = label === 'Cadastros pendentes' ? (s.pending ? { title: 'Aprovar ou recusar os pedidos', why: 'Sem aprovação, a pessoa não recebe avisos.', tone: 'warning', steps: [{ label: 'Revisar pedidos', to: 'pessoas?aba=solicitacoes' }] } : { title: 'Nenhum cadastro esperando', why: 'Todos foram decididos.', tone: 'success', steps: [] })
+    : empty > 0 ? { title: 'Convidar as unidades sem morador', why: `${n(empty)} de ${n(s.units)} unidades não têm morador ativo: ninguém recebe aviso.`, tone: 'warning', steps: [{ label: 'Abrir moradores', to: 'pessoas' }] } : { title: 'Todas as unidades têm morador', why: 'Os avisos têm para quem ir.', tone: 'success', steps: [] };
+  const list = label === 'Cadastros pendentes' ? rows.filter((r) => r.status === 'pending') : label === 'Unidades no recorte' ? rows.filter((r) => !r.full_name) : rows.filter((r) => r.status === 'active');
+  return { plan, calc: 'Conta as unidades e pessoas dos filtros da tela.', facts: ([['Unidades no recorte', n(s.units)], ['Com morador ativo', n(s.occupied)], ['Moradores ativos', n(s.active)], ['Cadastros pendentes', n(s.pending)]] as [string, string][]).filter(([k]) => k !== label),
+    lines: { title: label === 'Unidades no recorte' ? 'Sem morador nesta lista' : 'Pessoas nesta lista', rows: list.map((r) => ({ title: r.full_name || unitName(r.block, r.label, labels) || 'Unidade', sub: r.full_name ? unitName(r.block, r.label, labels) : 'Sem morador cadastrado' })) } };
+}
+
 export function RelatoriosPage() {
   const t = useTenant();
   const [kind, setKind] = useState<'encomendas' | 'moradores' | 'envios'>(() => { const q = query('tipo'); return q === 'moradores' || q === 'envios' ? q : 'encomendas'; });
   // O atalho do painel e o "Limpar filtro" mudam só a URL: a lista acompanha sem sair da página.
-  const status = useQuery('status'), old = useQuery('antigas'), wait = useQuery('horas');
+  const status = useQuery('status'), old = useQuery('antigas'), wait = useQuery('horas'), moment = useQuery('em');
   const [opt, setOpt] = useState<Opt | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { rpc<Opt>('report_filter_options', { p_tenant: t.tenant.id }).then(setOpt).catch((e) => setError(e.message)); }, [t.tenant.id]);
@@ -53,7 +76,7 @@ export function RelatoriosPage() {
           ))}
         </div>
       </div>
-      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport key={`${status}|${old}|${wait}`} opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
+      {!opt ? <Spinner /> : kind === 'encomendas' ? <PackagesReport key={`${status}|${old}|${wait}|${moment}`} opt={opt} /> : kind === 'moradores' ? <ResidentsReport opt={opt} /> : <SendsReport opt={opt} />}
     </div>
   );
 }
@@ -68,7 +91,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
   const manager = t.link.role === 'admin';
   const notices = useNotices(t.tenant.id, manager);
   // Atalho do painel: o prazo do cartão vem no endereço; o antigo, sem prazo, continua valendo 72 h.
-  const oldOnly = query('antigas') === '1', limit = oldOnly ? waitingLimit(query('horas')) : '';
+  const oldOnly = query('antigas') === '1', limit = oldOnly ? waitingLimit(query('horas')) : '', [from, setFrom] = useState(() => (oldOnly ? cardMoment(query('em')) : ''));
   const [f, setF] = useState<PkgFilters>(() => ({
     received_from: oldOnly ? '' : ymd(tz, -29), received_to: oldOnly ? '' : ymd(tz), status: query('status') || (oldOnly ? 'PENDENTES' : ''), waiting_hours: limit,
   }));
@@ -97,16 +120,16 @@ function PackagesReport({ opt }: { opt: Opt }) {
     const g = ++gen.current;
     setRows(null); setSum(null); setError(null);
     try {
-      const list = (f: object) => rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: f, p_limit: 100 }), total = rpc<any>('report_packages_summary', { p_tenant: t.tenant.id, p_filters: filters });
+      const list = (f: object) => rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: f, p_limit: 100 }), total = rpc<any>('report_packages_summary', { p_tenant: t.tenant.id, p_filters: filters.waiting_hours && from ? { ...filters, as_of: from } : filters });
       // Por tempo de espera, a lista usa o mesmo instante do total; páginas e exportação repetem esse instante.
-      const [r, s] = filters.waiting_hours ? await total.then(async (s) => [await list({ ...filters, as_of: s.as_of }), s] as const) : await Promise.all([list(filters), total]);
+      const [r, s] = filters.waiting_hours ? await total.then(async (s) => [await list({ ...filters, as_of: from || s.as_of }), s] as const) : await Promise.all([list(filters), total]);
       if (g !== gen.current) return;
       setRows(r); setSum(s); setMore(r.length === 100);
     } catch (e: any) { if (g === gen.current) setError(e.message); }
-  }, [t.tenant.id, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t.tenant.id, key, from]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setTimeout(load, 250); return () => clearTimeout(id); }, [load]);
 
-  const exact = filters.waiting_hours && sum?.as_of ? { ...filters, as_of: sum.as_of } : filters;
+  const exact = filters.waiting_hours && (from || sum?.as_of) ? { ...filters, as_of: from || sum.as_of } : filters;
   const loadMore = async () => {
     const last = rows![rows!.length - 1];
     const r = await rpc<any[]>('report_packages', { p_tenant: t.tenant.id, p_filters: exact, p_limit: 100, p_cursor_at: last.received_at, p_cursor_id: last.id });
@@ -129,7 +152,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
     picked: dateTime(p.picked_up_at, tz), via: VIA[p.registered_via] || p.registered_via });
   const base = f.waiting_hours ? `encomendas-${t.tenant.slug}-aguardando-${f.waiting_hours}h` : `encomendas-${t.tenant.slug}-${f.received_from || 'inicio'}-a-${f.received_to || 'hoje'}`;
   const describe = () => [
-    f.waiting_hours ? `Aguardando há ${f.waiting_hours} h ou mais em ${dateTime(sum?.as_of || new Date().toISOString(), tz)}` : f.received_from || f.received_to ? `Recebidas de ${f.received_from || 'início'} a ${f.received_to || 'hoje'}` : 'Todo o período',
+    f.waiting_hours ? `Aguardando há ${f.waiting_hours} h ou mais em ${dateTime(from || sum?.as_of || new Date().toISOString(), tz)}` : f.received_from || f.received_to ? `Recebidas de ${f.received_from || 'início'} a ${f.received_to || 'hoje'}` : 'Todo o período',
     f.block && unitName(f.block, null, labels), f.unit && (() => { const u = opt.units.find((x) => x.id === f.unit); return u ? unitName(u.block, u.label, labels) : null; })(),
     f.status && (f.status === 'PENDENTES' ? 'Pendentes' : STATUS_LABEL[f.status]), f.carrier && f.carrier,
     f.operator && `Equipe: ${opt.operators.find((o) => o.id === f.operator)?.name}`, f.picked_from || f.picked_to ? `Retiradas de ${f.picked_from || 'início'} a ${f.picked_to || 'hoje'}` : null,
@@ -179,7 +202,7 @@ function PackagesReport({ opt }: { opt: Opt }) {
       {editing && <PackageTrackingModal key={editing.id} edit={correcting} item={editing} tenantId={t.tenant.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast.success('Rastreio atualizado.'); void load(); }}
         onCorrected={(_, message) => { setEditing(null); toast.success(message); void load(); }} />}
       {notice && <NoticeModal pkg={notice} state={notices.map[notice.id]} known={notices.known} onRefresh={notices.reload} onClose={() => setNotice(null)} onDone={(message) => { setNotice(null); toast.success(message); void notices.reload(); }} />}
-      {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há {limit} h ou mais. <a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
+      {oldOnly && <Alert tone="info">Mostrando encomendas aguardando há {limit} h ou mais.{from ? <> Contadas em {dateTime(from, tz)}, o mesmo instante do painel. <button type="button" className="underline min-h-11" onClick={() => setFrom('')}>Contar agora</button> · </> : ' '}<a className="underline" href={`/c/${t.tenant.slug}/relatorios`} onClick={onLink}>Limpar filtro</a></Alert>}
       <Card className="space-y-2">
         <form onSubmit={runAsk} className="flex flex-wrap gap-2 items-end">
           <div className="flex-1 min-w-[14rem]"><Field label="Pergunte ao relatório" hint='Ex.: "pendentes do apartamento 204 do bloco A", "ranking das 10 unidades que mais receberam no ano", "retiradas em março"'>
@@ -228,11 +251,11 @@ function PackagesReport({ opt }: { opt: Opt }) {
       {error && <Alert tone="danger">{error}</Alert>}
       {sum && <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {([['Encomendas', sum.total], ['Aguardando retirada', sum.pending], ['Retiradas', sum.picked], ['Exceções', sum.exceptions], ['Tempo médio até retirada', sum.avg_pickup_h == null ? '—' : `${String(sum.avg_pickup_h).replace('.', ',')} h`]] as [string, any][]).map(([l, v]) => (
-          <Card key={l}><p className="text-xs text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums mt-1">{typeof v === 'number' ? n(v) : v}</p></Card>
+          <OpenCard key={l} title={l} value={typeof v === 'number' ? n(v) : v} note={packageNote(l, sum, rows || [], tz, labels, describe())}><p className="text-xs text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums mt-1">{typeof v === 'number' ? n(v) : v}</p></OpenCard>
         ))}
       </div>}
       {sum?.late && <Card className="space-y-2 text-sm">
-        <p><strong>Atrasada não é o mesmo que poder avisar de novo.</strong> Das {n(sum.late.agora + sum.late.depois + sum.late.recusada)} deste filtro, {n(sum.late.agora)} podem receber aviso manual agora, {n(sum.late.depois)} ainda esperam o próximo horário e {n(sum.late.recusada)} foram recusadas pelo morador.</p>
+        <p><strong>Atrasada não é o mesmo que poder avisar de novo.</strong> Das {n(sum.late.agora + sum.late.depois + sum.late.recusada)} deste filtro, {n(sum.late.agora)} {sum.late.agora === 1 ? 'pode' : 'podem'} receber aviso manual agora, {n(sum.late.depois)} {sum.late.depois === 1 ? 'ainda espera' : 'ainda esperam'} o próximo horário e {n(sum.late.recusada)} {sum.late.recusada === 1 ? 'foi recusada' : 'foram recusadas'} pelo morador.</p>
         <div role="group" aria-label="Aviso manual" className="flex flex-wrap gap-2">{([['', 'Todas as atrasadas'], ...Object.entries(NOTICE_SET)] as [string, string][]).map(([k, l]) => <Button key={k} variant="secondary" className="text-xs" aria-pressed={(f.notice || '') === k} onClick={() => setF({ ...f, notice: k })}>{l}</Button>)}</div>
         <p className="text-xs text-muted">O próximo horário aparece em cada encomenda. Os lembretes automáticos seguem o intervalo do condomínio.</p>
       </Card>}
@@ -456,7 +479,7 @@ function ResidentsReport({ opt }: { opt: Opt }) {
       {error && <Alert tone="danger">{error}</Alert>}
       {stats && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {([['Unidades no recorte', stats.units], ['Com morador ativo', stats.occupied], ['Moradores ativos', stats.active], ['Cadastros pendentes', stats.pending]] as [string, number][]).map(([l, v]) =>
-          <Card key={l}><p className="text-xs text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums mt-1">{n(v)}</p></Card>)}
+          <OpenCard key={l} title={l} value={n(v)} note={residentNote(l, stats, rows || [], labels)}><p className="text-xs text-muted">{l}</p><p className="text-2xl font-semibold tabular-nums mt-1">{n(v)}</p></OpenCard>)}
       </div>}
       <Card>
         {!rows ? <Spinner /> : rows.length === 0 ? <Empty title="Nada com esses filtros" /> : (

@@ -26,13 +26,21 @@ export function noticeLines(view: NoticeView, hour: (iso: string) => string): No
     if (!all.length) continue;
     const n = Object.fromEntries(STATES.map((s) => [s, all.reduce((t, c) => t + c[s], 0)])) as Record<(typeof STATES)[number], number>;
     const next = all.map((c) => c.next_at).filter((x): x is string => !!x && Date.parse(x) > now).sort()[0];
-    const parts = [n.confirmado && `${n.confirmado} com entrega confirmada`, n.enviado && `${n.enviado} enviado, sem confirmação de entrega`,
+    const parts = [n.confirmado && `${n.confirmado} com entrega confirmada`, n.enviado && `${n.enviado} ${n.enviado === 1 ? 'enviado' : 'enviados'}, sem confirmação de entrega`,
       n.fila && `${n.fila} na fila de envio${next ? `, a partir de ${hour(next)}` : ''}`, n.sem_retorno && `${n.sem_retorno} sem confirmação do provedor`,
-      n.falha && `${n.falha} com falha`, n.desligado && `${n.desligado} não enviado: canal desligado ou não autorizado`].filter(Boolean) as string[];
+      n.falha && `${n.falha} com falha`, n.desligado && `${n.desligado} não ${n.desligado === 1 ? 'enviado' : 'enviados'}: canal desligado ou não autorizado`].filter(Boolean) as string[];
     const bad = n.falha + n.sem_retorno + n.desligado > 0;
     out.push({ key: name, label: NAME[name], tone: bad ? 'bad' : n.fila || n.enviado ? 'wait' : 'ok', text: `${parts.join('; ')}.${bad ? ` ${FIX[name]}` : ''}` });
   }
   return out;
+}
+
+/** Uma frase com o que está comprovado agora, para depois de uma ação que fecha a tela. Falha de consulta não vira promessa. */
+export async function noticeNow(tenant: string, id: string, tz: string): Promise<string> {
+  const v = await rpc<NoticeView>('package_notice_status', { p_tenant: tenant, p_packages: [id], p_event: 'package_received' }).catch(() => null);
+  if (!v?.items?.length) return 'A situação do aviso ainda não foi conferida.';
+  const lines = noticeLines(v, (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }));
+  return lines.length ? `Aviso: ${lines.map((l) => `${l.label}: ${l.text}`).join(' ')}` : 'Nenhum aviso criado: confira o contato da unidade.';
 }
 
 const ICON = { ok: CircleCheck, wait: Clock3, bad: CircleAlert }, COLOR = { ok: 'text-success', wait: 'text-muted', bad: 'text-warning' };

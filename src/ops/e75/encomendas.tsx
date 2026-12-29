@@ -7,16 +7,15 @@ import { Panel } from '../../components/desk';
 import { usePortalHost } from '../../components/portal-host';
 import { friendly, newKey, rpc } from '../../lib/api';
 import { useTenant } from '../../lib/tenant';
-import { ActionSpec, AreaSpec, Row, state, tools, Tools, Tone, unitField, useDialog, useOps } from '../kit';
+import { ActionSpec, AreaSpec, Row, state, tools, Tools, Tone, unitField, useDialog, useOps, Numbers } from '../kit';
 
 const staff: ('admin' | 'porteiro')[] = ['admin', 'porteiro'], G = 'Encomendas';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const Numbers = ({ list }: { list: [string, React.ReactNode][] }) => <dl className="dk-numbers">{list.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>;
 const none = (v: unknown, unit = '') => (v == null ? 'Sem dados' : `${Number(v).toLocaleString('pt-BR')}${unit}`);
 
 /* A1 · recibo de lote ---------------------------------------------------------------------------------------------- */
 const CONDITION: [string, string][] = [['embalagem_avariada', 'Embalagem avariada'], ['embalagem_aberta', 'Embalagem aberta'], ['volume_molhado', 'Volume molhado'], ['sem_contagem_conjunta', 'Entregador não conferiu junto']];
-const OUTCOME: Record<string, string> = { emissao: 'Protocolo emitido', chegou_depois: 'Volume que faltava chegou', declaracao_corrigida: 'Total declarado corrigido', contagem_corrigida: 'Contagem corrigida', excesso_devolvido: 'Volume a mais devolvido', falta_confirmada: 'Falta confirmada', excesso_confirmado: 'Volume a mais confirmado' };
+const OUTCOME: Record<string, string> = { emissao: 'Protocolo emitido', chegou_depois: 'Volume que faltava chegou', declaracao_corrigida: 'Total declarado corrigido', contagem_corrigida: 'Contagem corrigida', excesso_devolvido: 'Volume a mais devolvido', falta_confirmada: 'Falta confirmada', excesso_confirmado: 'Volume a mais confirmado', leitura_concluida: 'Leitura das fotos concluída' };
 const RECEIPT: Record<string, [string, Tone]> = { conferido: ['Sem divergência', 'success'], divergente: ['Com divergência', 'warning'], resolvido: ['Divergência resolvida', 'success'] };
 const gap = (r: Row) => (r.missing ? `Falta: ${r.missing}` : r.extra ? `A mais: ${r.extra}` : 'Total conferido');
 const issue: ActionSpec = { a: 'issue', l: 'Gerar protocolo', tone: 'primary', x: (r) => ({ batch_id: r!.id }), ok: (r) => `Protocolo ${r.code} gerado.`, help: 'Conte os volumes no balcão. Foto repetida não soma volume.',
@@ -63,7 +62,7 @@ export function ReceiptBox({ batchId, rev }: { batchId: string; rev: string }) {
     <h3 className="font-semibold">Recibo do lote</h3>
     {ops.error ? <Alert tone="warning">Não foi possível abrir o recibo. {ops.error} <button type="button" className="underline min-h-11" onClick={() => void reload()}>Tentar novamente</button></Alert> : !ops.view ? <p role="status" className="text-sm text-muted">Carregando o recibo…</p> : r ? <>
       <p className="flex flex-wrap items-center gap-2 text-sm"><strong className="font-mono">{r.code}</strong><Badge tone={RECEIPT[r.state][1]}>{RECEIPT[r.state][0]}</Badge><span className="text-muted">Versão {r.version} · {x.when(r.updated_at)}</span></p>
-      <Numbers list={reconcile(r)} /><ReceiptWarnings r={r} /><div className="flex flex-wrap gap-2"><ProtocolButton p={r.public} /><Button type="button" variant="ghost" onClick={() => dlg.open(resolve, r)}>Corrigir ou resolver</Button></div>
+      <dl className="dk-numbers">{reconcile(r).map(([l, n]) => <div key={l}><dt>{l}</dt><dd>{n}</dd></div>)}</dl><ReceiptWarnings r={r} /><div className="flex flex-wrap gap-2"><ProtocolButton p={r.public} /><Button type="button" variant="ghost" onClick={() => dlg.open(resolve, r)}>Corrigir ou resolver</Button></div>
     </> : <form onSubmit={save} className="space-y-3">
       <p className="text-sm text-muted">Conte os volumes no balcão com o entregador.{c ? ` ${plural(c.photos, 'foto', 'fotos')} no lote: foto não conta como volume.` : ''}</p>
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Total declarado pelo entregador"><Input type="number" inputMode="numeric" min={0} max={500} required value={declared} onChange={(e) => setDeclared(e.target.value)} /></Field><Field label="Volumes que você contou"><Input type="number" inputMode="numeric" min={0} max={500} required value={physical} onChange={(e) => setPhysical(e.target.value)} /></Field></div>

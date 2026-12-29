@@ -10,7 +10,15 @@
 
 ## Voltar a Vercel não desfaz o banco
 
-A volta do aplicativo é segura porque as mudanças são aditivas. O que muda de comportamento mesmo com o aplicativo anterior: a auditoria das áreas ganha um campo e o aceite da operação remota exige operador e supervisão. Nenhum dos dois quebra a tela anterior.
+A volta do aplicativo é segura porque as mudanças são aditivas. O que muda de comportamento mesmo com o aplicativo anterior:
+
+- a auditoria das áreas ganha um campo;
+- o aceite da operação remota exige operador e supervisão;
+- empresa não reserva em nome de unidade que não é dela;
+- convite da empresa cai quando quem aprovou deixa o condomínio;
+- cancelar, revogar e devolver continuam com o módulo pausado.
+
+São recusas ou liberações do servidor com mensagem própria. Nenhuma muda o formato que a tela anterior lê.
 
 ## Filas em andamento
 

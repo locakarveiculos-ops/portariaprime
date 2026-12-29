@@ -9,11 +9,10 @@ import { friendly, newKey, rpc } from '../../lib/api';
 import { onLink } from '../../lib/router';
 import { useTenant } from '../../lib/tenant';
 import { CargoCard } from '../../pages/CargaPage';
-import { Actions, ActionSpec, AreaSpec, Files, Header, List, ListSpec, opt, Ops, reason, Row, state, Tabs, toInstant, toLocal, tools, Tone, Tools, useDialog, useOps, word } from '../kit';
+import { Actions, ActionSpec, AreaSpec, Files, Header, List, ListSpec, opt, Ops, reason, Row, state, Tabs, toInstant, toLocal, tools, Tone, Tools, useDialog, useOps, word, Numbers } from '../kit';
 import { ConsumptionChart, MEASURE, num } from './consumo';
 
 const all: ('admin' | 'porteiro' | 'morador')[] = ['admin', 'porteiro', 'morador'], staff: ('admin' | 'porteiro')[] = ['admin', 'porteiro'];
-const Numbers = ({ list }: { list: [string, React.ReactNode][] }) => <dl className="dk-numbers">{list.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>;
 const count = (n: unknown, unit = '') => (n == null ? 'Sem dados' : `${Number(n).toLocaleString('pt-BR')}${unit}`);
 /** Moldura comum: cabeçalho, erro com nova tentativa, carregando e o conteúdo quando há dados. */
 function Frame({ spec, ops, children }: { spec: AreaSpec; ops: Omit<Ops, 'open'>; children: (v: Row) => React.ReactNode }) {
@@ -61,7 +60,7 @@ function EventPage({ spec }: { spec: AreaSpec }) {
   const confirm = () => run(async () => {
     if ((d.title || '').trim().length < 2) throw new Error('Dê um nome ao evento.');
     const r = await ops.run('confirm', { ...body(), title: d.title, unit_id: unit || undefined, company_id: d.company_id || undefined, accept_rules: !!d.accept_rules, ...(needsEx ? { exception: d.exception } : {}) }, request.current); request.current = newKey();
-    if (r.state === 'conflito') { setPlan({ ok: false, ...r }); setError('A disponibilidade mudou antes da confirmação. Nada foi reservado.'); return; }
+    if (r.state === 'conflito') { const near = await rpc<Row>('ops_view', { p_tenant: t.tenant.id, p_area: spec.area, p_args: { preview: body() } }).catch(() => null); setPlan(near?.plan || { ok: false, ...r }); setError('A disponibilidade mudou antes da confirmação. Nada foi reservado.'); return; }
     toast.success(r.state === 'pendente' ? 'Pedido enviado para aprovação. Os itens ficam guardados até a resposta.' : 'Evento reservado com todos os itens.'); setPlan(null); setD({ kind: 'evento', extras: [], people: '', vehicles: '', starts_at: '', ends_at: '' }); setTab('eventos'); await ops.reload();
   });
   return <Frame spec={spec} ops={ops}>{(v) => <>
@@ -84,8 +83,8 @@ function EventPage({ spec }: { spec: AreaSpec }) {
       <p className="text-xs text-muted">Simular não reserva nada. Ao confirmar, tudo é conferido de novo: ou entram todos os itens, ou nenhum.</p>
     </form></Panel>}
     <Tabs value={tab} set={setTab} list={[['eventos', 'Eventos'], ...(v.can_manage ? [['limites', 'Vagas e limites']] as [string, string][] : [])]} />
-    <div id="ops-panel"><List key={tab} spec={tab === 'limites' && v.can_manage ? SETUP : EVENTS} view={v} x={x} open={dlg.open} /></div>
-    {v.metrics && <Panel title="Últimos 90 dias"><div className="dk-pad"><Numbers list={[['Tentativas de reserva', count(v.metrics.tries)], ['Conflitos evitados', count(v.metrics.conflicts)], ['Conflitos por 100 eventos', count(v.metrics.per_100)]]} /></div></Panel>}{dlg.node}</>}</Frame>;
+    <div id="ops-panel"><List key={tab} spec={tab === 'limites' && v.can_manage ? SETUP : EVENTS} view={v} x={x} open={dlg.open} area={spec.area} /></div>
+    {v.metrics && <Panel title="Últimos 90 dias"><div className="dk-pad"><Numbers list={[['Tentativas de reserva', count(v.metrics.tries)], ['Conflitos evitados', count(v.metrics.conflicts)], ['Conflitos por 100 eventos', count(v.metrics.per_100)]]} around={[EVENTS, v, x]} /></div></Panel>}{dlg.node}</>}</Frame>;
 }
 
 /* S6 · fila de docas ------------------------------------------------------------------------------------------------ */
@@ -106,8 +105,8 @@ function DockPage({ spec }: { spec: AreaSpec }) {
   const spec1 = dockList((r) => (['agendada', 'atrasada'].includes(r.cargo) ? <div className="flex flex-wrap items-center gap-3 text-sm"><Button variant="ghost" loading={busy === r.id} onClick={() => void make(r)}><Link2 className="w-4 h-4" aria-hidden /> {r.link_until ? 'Trocar link do motorista' : 'Gerar link do motorista'}</Button>{r.link_until && <span className="text-muted">Link vale até {x.when(r.link_until)}{r.link_used ? `, usado em ${x.when(r.link_used)}` : ', ainda não usado'}</span>}</div> : null));
   return <Frame spec={spec} ops={ops}>{(v) => !v.agenda ? <Alert tone="warning">A Agenda está desligada neste condomínio. As docas são recursos da agenda.</Alert> : <>
     <Panel title="Docas agora"><ul className="dk-pad flex flex-wrap gap-2">{v.docks.map((k: Row) => <li key={k.id}><Badge tone={k.blocked ? 'danger' : k.busy ? 'warning' : 'success'}>{k.name}: {k.blocked ? 'bloqueada' : k.busy ? 'em atendimento' : 'livre'}</Badge></li>)}{!v.docks.length && <li className="text-sm text-muted">Cadastre docas em Agenda e reservas.</li>}</ul><p className="dk-pad pt-0 text-xs text-muted">Estimativa calculada em {x.when(v.as_of)}. A previsão não autoriza entrada: a portaria confere carga e documento.</p></Panel>
-    <List spec={spec1} view={v} x={x} open={dlg.open} />
-    <Panel title="Últimos 30 dias"><ul className="dk-rows">{v.metrics.map((m: Row) => <li key={m.dock} className="dk-line dk-block space-y-2"><strong>{m.dock}</strong><Numbers list={[['Atendimentos', count(m.served)], ['Espera mediana', count(m.wait_minutes, ' min')], ['Atendimento mediano', count(m.service_minutes, ' min')], ['Reagendamentos', count(m.moved)]]} /></li>)}</ul></Panel>
+    <List spec={spec1} view={v} x={x} open={dlg.open} area={spec.area} />
+    <Panel title="Últimos 30 dias"><ul className="dk-rows">{v.metrics.map((m: Row) => <li key={m.dock} className="dk-line dk-block space-y-2"><strong>{m.dock}</strong><Numbers list={[['Atendimentos', count(m.served)], ['Espera mediana', count(m.wait_minutes, ' min')], ['Atendimento mediano', count(m.service_minutes, ' min')], ['Reagendamentos', count(m.moved)]]} label={m.dock} around={[spec1, v, x]} /></li>)}</ul></Panel>
     {dlg.node}{link && <Modal title="Link do motorista" onClose={() => setLink(null)}><div className="space-y-4"><Alert tone="warning">Mostrado só agora. Vale para {link.title}, até {x.when(link.expires_at)}. Um novo link cancela este.</Alert>
       <Field label="Link"><Input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} /></Field><div className="text-center"><div className="bg-white p-3 inline-block rounded-xl"><QRCodeDisplay value={link.url} size={180} /></div></div>
       <div className="flex flex-wrap gap-2"><Button onClick={() => void copy()}><Copy className="w-4 h-4" aria-hidden /> Copiar link</Button>{DEMO && <Button variant="secondary" onClick={() => { setDriver(link.secret); setLink(null); }}><Eye className="w-4 h-4" aria-hidden /> Ver como motorista</Button>}</div><p className="text-sm text-muted">O motorista só informa quando chega e vê o próprio atendimento.</p></div></Modal>}
@@ -137,7 +136,7 @@ function SimPage({ spec }: { spec: AreaSpec }) {
         <Field label="Eventos usados" hint="Do condomínio: sem nome, unidade ou contato."><Select value={source} onChange={(e) => { setSource(e.target.value); setR(null); }}><option value="auto">Escolher sozinho</option><option value="condominio">Últimos 7 dias do condomínio</option><option value="ficticia">Amostra fictícia de 7 dias</option></Select></Field></div>
       {error && <Alert tone="danger">{error}</Alert>}<Button type="submit" loading={busy}>Comparar com a regra atual</Button></form></Panel>
     {r && <div aria-live="polite" className="dk-stack"><Panel title="Resultado" tools={<Badge tone={r.source === 'ficticia' ? 'warning' : 'neutral'}>{r.source === 'ficticia' ? 'Amostra fictícia' : 'Registros sem identificação'}</Badge>}><div className="dk-pad space-y-4">
-      <p className="text-sm text-muted">{r.items} {R.thing}, de {x.when(r.from)} a {x.when(r.until)}, com o mesmo relógio para as duas regras.</p>
+      {r.cut && <Alert tone="warning">Comparação feita com os {r.items} mais recentes de {r.base}. Volume e efeito do período inteiro são maiores.</Alert>}<p className="text-sm text-muted">{r.items} {R.thing}, de {x.when(r.from)} a {x.when(r.until)}, com o mesmo relógio para as duas regras.</p>
       <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th className="p-2">Medida</th><th className="p-2">Hoje</th><th className="p-2">Proposta</th></tr></thead><tbody>{([['Volume de avisos', 'volume'], ['Itens com aviso', 'affected'], ['Falsos bloqueios', 'false_blocks']] as const).map(([l, k]) => <tr key={k} className="border-t border-line"><th className="p-2 font-normal">{l}</th><td className="p-2 font-semibold">{r.current[k]}</td><td className="p-2 font-semibold">{r.proposed[k]}</td></tr>)}</tbody></table></div>
       <p className="text-sm">{r.changed === 0 ? 'Nenhum item mudaria.' : `${r.changed} item(ns) mudariam: ${r.fewer} com menos avisos e ${r.more} com mais.`} Falso bloqueio: {R.bad}</p>
       {r.causes.length > 0 && <div><h3 className="text-sm font-semibold">Causas</h3><ul className="text-sm">{r.causes.map((c: Row) => <li key={c.cause}>{CAUSE[c.cause]}: {c.items} item(ns)</li>)}</ul></div>}
@@ -145,7 +144,7 @@ function SimPage({ spec }: { spec: AreaSpec }) {
       {r.sample.length > 0 && <div className="overflow-x-auto"><h3 className="text-sm font-semibold">Amostra para conferir</h3><table className="w-full text-sm text-left"><thead><tr><th className="p-2">Item</th><th className="p-2">Começou</th><th className="p-2">Hoje</th><th className="p-2">Proposta</th><th className="p-2">Por quê</th></tr></thead><tbody>{r.sample.map((s: Row) => <tr key={s.ref} className="border-t border-line"><td className="p-2 whitespace-nowrap">{s.ref}</td><td className="p-2">{x.when(s.at)}</td><td className="p-2">{s.current}</td><td className="p-2">{s.proposed}</td><td className="p-2">{s.why.map((w: string) => CAUSE[w]).join(', ')}{s.false_block && <span className="block text-danger">Falso bloqueio</span>}</td></tr>)}</tbody></table></div>}
       <Actions list={[review]} view={v} open={dlg.open} small={false} />
       <p className="text-sm">Para aplicar, uma pessoa com permissão altera a regra em {R.where}. <a className="underline inline-flex items-center min-h-11" href={`/c/${t.tenant.slug}/${R.href}`} onClick={onLink}>Abrir</a></p></div></Panel></div>}
-    <List spec={SIM_REVIEWS} view={v} x={x} open={dlg.open} />{dlg.node}</>}</Frame>;
+    <List spec={SIM_REVIEWS} view={v} x={x} open={dlg.open} area={spec.area} />{dlg.node}</>}</Frame>;
 }
 
 /* X2 · consulta ao regimento ---------------------------------------------------------------------------------------- */
@@ -171,10 +170,10 @@ function RulesPage({ spec }: { spec: AreaSpec }) {
     {!v.documents && <Alert tone="warning">O módulo Documentos está desligado. Sem ele, não há fonte para consultar.</Alert>}
     <Panel title="Sua pergunta"><form className="dk-pad space-y-3" onSubmit={(e) => { e.preventDefault(); void ask(); }}><Field label="O que você quer saber?" hint="Exemplo: até que horas posso usar a piscina?"><Input value={q} maxLength={300} onChange={(e) => setQ(e.target.value)} /></Field>{error && <Alert tone="danger">{error}</Alert>}<Button type="submit" loading={busy} disabled={!v.documents}>Consultar documentos</Button><p className="text-xs text-muted">Busca por palavras nos documentos do condomínio, sem inteligência artificial. Não aplica multa nem dá parecer.</p></form></Panel>
     {r && <div aria-live="polite"><Panel title={r.state === 'respondida' ? 'O que o documento diz' : 'Precisa de uma pessoa'}><div className="dk-pad space-y-4">{r.state !== 'respondida' && <Alert tone="warning">{WHY[r.state]}{r.open?.length > 0 && ` Documento: ${r.open.map((o: Row) => o.title).join(', ')}.`} {SENT[r.doubt] || ''}</Alert>}
-      {r.sources?.map((s: Row, i: number) => <article key={i} className="space-y-2 border-l-4 border-line pl-4" data-source><blockquote className="whitespace-pre-wrap break-words">{s.excerpt}{s.cut && ' […]'}</blockquote><p className="text-sm font-semibold">{[s.title, `versão ${s.version}`, s.section, s.page && `página ${s.page}`].filter(Boolean).join(' · ')}</p><p className="text-xs text-muted">Publicado em {x.when(s.published_at)}</p><div className="flex flex-wrap gap-3"><a className="underline text-sm inline-flex items-center min-h-11" href={docs} onClick={onLink}>Abrir em Documentos</a><Files list={s.files} /></div></article>)}
+      {r.sources?.map((s: Row, i: number) => <article key={i} className="space-y-2 border-l-4 border-line pl-4" data-source><blockquote className="whitespace-pre-wrap break-words">{s.excerpt}{s.cut && ' […]'}</blockquote><p className="text-sm font-semibold">{[s.title, `versão ${s.version}`, s.section, s.page && `página ${s.page}`].filter(Boolean).join(' · ')}</p><p className="text-xs text-muted">Publicado em {x.when(s.published_at)}</p><div className="flex flex-wrap gap-3"><a className="underline text-sm inline-flex items-center min-h-11" href={`${docs}&ref=${s.doc_id}`} onClick={onLink}>Abrir este documento</a><Files list={s.files} /></div></article>)}
       {r.state === 'respondida' && (rated ? <p className="text-sm" role="status">Obrigado. Isso ajuda a conferir as respostas.</p> : <div className="flex flex-wrap items-center gap-2 text-sm"><span>A fonte está certa?</span><Button variant="secondary" onClick={() => void rate(true)}>Sim</Button><Button variant="secondary" onClick={() => void rate(false)}>Não</Button></div>)}</div></Panel></div>}
-    <Tabs value={tab} set={setTab} list={[['duvidas', v.can_manage ? 'Dúvidas para responder' : 'Minhas dúvidas'], ['fontes', 'Documentos usados']]} /><div id="ops-panel"><List key={tab} spec={tab === 'fontes' ? SOURCES : { ...DOUBTS, l: v.can_manage ? 'Dúvidas para responder' : 'Minhas dúvidas' }} view={v} x={x} open={dlg.open} /></div>
-    {v.metrics && <Panel title="Últimos 90 dias"><div className="dk-pad"><Numbers list={[['Consultas', count(v.metrics.asks)], ['Respondidas com fonte', count(v.metrics.answered)], ['Enviadas a uma pessoa', count(v.metrics.abstained)], ['Fonte certa', count(v.metrics.right)], ['Fonte errada', count(v.metrics.wrong)]]} /></div></Panel>}{dlg.node}</>}</Frame>;
+    <Tabs value={tab} set={setTab} list={[['duvidas', v.can_manage ? 'Dúvidas para responder' : 'Minhas dúvidas'], ['fontes', 'Documentos usados']]} /><div id="ops-panel"><List key={tab} spec={tab === 'fontes' ? SOURCES : { ...DOUBTS, l: v.can_manage ? 'Dúvidas para responder' : 'Minhas dúvidas' }} view={v} x={x} open={dlg.open} area={spec.area} /></div>
+    {v.metrics && <Panel title="Últimos 90 dias"><div className="dk-pad"><Numbers list={[['Consultas', count(v.metrics.asks)], ['Respondidas com fonte', count(v.metrics.answered)], ['Enviadas a uma pessoa', count(v.metrics.abstained)], ['Fonte certa', count(v.metrics.right)], ['Fonte errada', count(v.metrics.wrong)]]} around={[DOUBTS, v, x]} /></div></Panel>}{dlg.node}</>}</Frame>;
 }
 
 /* X5 · desvio de consumo -------------------------------------------------------------------------------------------- */
@@ -203,16 +202,18 @@ export function meterRows(text: string, tz: string) {
     return { at: toInstant(iso, tz), value: value.includes(',') ? value.replace(/\./g, '').replace(',', '.') : value, unit: u === 'l' ? 'L' : u === 'kwh' ? 'kWh' : u, ...(seq ? { seq } : {}) };
   });
 }
+/** Verde só com base suficiente e nenhum desvio aberto. */
+const IMPORTED: Record<string, [string, 'success' | 'warning' | 'info']> = { desvio: ['Há um desvio aberto, à espera de inspeção.', 'warning'], isolado: ['Há leitura fora da faixa, ainda sem persistência.', 'warning'], normal: ['Nenhum desvio persistente.', 'success'], normalizado: ['O consumo voltou ao padrão. Confira o chamado antes de encerrar.', 'success'], sem_base: ['Ainda não há histórico suficiente para comparar.', 'info'], sem_novidade: ['Nenhuma leitura nova. A situação do medidor não mudou.', 'info'] };
 function WatchPage({ spec }: { spec: AreaSpec }) {
   const t = useTenant(), x = useX(), ops = useOps(spec.area, undefined, 60000), dlg = useDialog(spec, ops), [tab, setTab] = useState('medidores'), [meter, setMeter] = useState(''), [text, setText] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [out, setOut] = useState<Row | null>(null), sent = useRef<{ text: string; keys: string[] }>({ text: '', keys: [] });
   const file = async (f?: File) => { if (!f) return; if (f.size > 2 * 1024 * 1024) return setError('Arquivo acima de 2 MB. Divida por período.'); setError(''); setText(await f.text()); };
   const send = async (id: string) => {
     setBusy(true); setError(''); setOut(null);
     try {
-      const rows = meterRows(text, t.tenant.timezone); if (!rows.length) throw new Error('Cole as leituras ou escolha o arquivo.'); const counts: Row = {}, flags: Row = {}; let st = '';
+      const rows = meterRows(text, t.tenant.timezone); if (!rows.length) throw new Error('Cole as leituras ou escolha o arquivo.'); const counts: Row = {}, flags: Row = {}; let st = '', open = false;
       if (sent.current.text !== id + text) sent.current = { text: id + text, keys: [] };      // nova tentativa do mesmo arquivo usa as mesmas chaves
-      for (let i = 0; i * 1000 < rows.length; i++) { const r = await ops.run('import', { meter_id: id, rows: rows.slice(i * 1000, (i + 1) * 1000) }, (sent.current.keys[i] ||= newKey())); for (const [k, n] of Object.entries(r.counts || {})) counts[k] = (counts[k] || 0) + Number(n); for (const [k, n] of Object.entries(r.flags || {})) flags[k] = (flags[k] || 0) + Number(n); st = r.state; }
-      setOut({ counts, flags, state: st }); setText(''); sent.current = { text: '', keys: [] }; await ops.reload();
+      for (let i = 0; i * 1000 < rows.length; i++) { const r = await ops.run('import', { meter_id: id, rows: rows.slice(i * 1000, (i + 1) * 1000) }, (sent.current.keys[i] ||= newKey())); for (const [k, n] of Object.entries(r.counts || {})) counts[k] = (counts[k] || 0) + Number(n); for (const [k, n] of Object.entries(r.flags || {})) flags[k] = (flags[k] || 0) + Number(n); if (!st || r.state !== 'sem_novidade') st = r.state; open = !!r.open; }
+      setOut({ counts, flags, state: open ? 'desvio' : st }); setText(''); sent.current = { text: '', keys: [] }; await ops.reload();
     } catch (e) { setError(friendly(e)); } finally { setBusy(false); }
   };
   const list = { medidores: METERS, desvios: CASES, importacoes: IMPORTS }[tab];
@@ -220,13 +221,13 @@ function WatchPage({ spec }: { spec: AreaSpec }) {
     <Alert>Esta tela só compara e avisa. Nenhuma bomba, válvula ou equipamento é comandado.</Alert>
     {!v.maintenance && <Alert tone="warning">A Manutenção está desligada: um desvio gera alerta, mas não abre chamado.</Alert>}
     <Tabs value={tab} set={setTab} list={[['medidores', 'Medidores'], ['desvios', `Desvios (${v.cases.filter((c: Row) => c.state !== 'encerrado').length})`], ['importar', 'Importar leituras'], ['importacoes', 'Importações']]} />
-    <div id="ops-panel">{list ? <List key={tab} spec={list} view={v} x={x} open={dlg.open} /> : <Panel title="Importar leituras"><form className="dk-pad space-y-4" onSubmit={(e) => { e.preventDefault(); if (id) void send(id); else setError('Escolha o medidor.'); }}>
+    <div id="ops-panel">{list ? <List key={tab} spec={list} view={v} x={x} open={dlg.open} area={spec.area} /> : <Panel title="Importar leituras"><form className="dk-pad space-y-4" onSubmit={(e) => { e.preventDefault(); if (id) void send(id); else setError('Escolha o medidor.'); }}>
       <Field label="Medidor"><Select value={id} onChange={(e) => setMeter(e.target.value)}><option value="">Escolha</option>{v.items.map((r: Row) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
       <Field label="Arquivo CSV (opcional)"><input type="file" accept=".csv,text/csv,text/plain" className={inputCls + ' py-2'} onChange={(e) => void file(e.target.files?.[0])} /></Field>
       <Field label="Leituras" hint={`Uma por linha: data e hora;leitura;unidade;sequência. Exemplo: 28/12/2026 14:00;1234,56;${m?.measure || 'm3'};17`}><textarea rows={8} className={inputCls + ' py-2 font-mono text-sm'} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} /></Field>
-      {error && <Alert tone="danger">{error}</Alert>}{out && <Alert tone={out.state === 'desvio' ? 'warning' : 'success'}><span role="status">{Object.entries(out.counts).map(([k, n]) => `${LINE[k] || word(k)}: ${n}`).join(' · ')}. {out.state === 'desvio' ? 'O desvio persiste: há um chamado de inspeção aberto.' : out.state === 'isolado' ? 'Há leitura fora da faixa, ainda sem persistência.' : 'Nenhum desvio persistente.'}{out.flags.reinicio ? ' O contador recomeçou.' : ''}{out.flags.lacuna ? ' Há lacuna entre leituras.' : ''}</span></Alert>}
+      {error && <Alert tone="danger">{error}</Alert>}{out && <Alert tone={IMPORTED[out.state]?.[1] || 'info'}><span role="status">{Object.entries(out.counts).map(([k, n]) => `${LINE[k] || word(k)}: ${n}`).join(' · ')}. {IMPORTED[out.state]?.[0]}{out.flags.reinicio ? ' O contador recomeçou.' : ''}{out.flags.lacuna ? ' Há lacuna entre leituras.' : ''}</span></Alert>}
       <Button type="submit" loading={busy}>Importar</Button><p className="text-xs text-muted">Leitura automática por sensor: não configurada.</p></form></Panel>}</div>
-    <Panel title="Últimos 180 dias"><div className="dk-pad"><Numbers list={[['Desvios', count(v.metrics.cases)], ['Perdas confirmadas', count(v.metrics.losses)], ['Alarmes falsos', count(v.metrics.false_alarms)], ['Tempo até inspeção', count(v.metrics.hours_to_inspect, ' h')]]} /></div></Panel>{dlg.node}</>; }}</Frame>;
+    <Panel title="Últimos 180 dias"><div className="dk-pad"><Numbers list={[['Desvios', count(v.metrics.cases)], ['Perdas confirmadas', count(v.metrics.losses)], ['Alarmes falsos', count(v.metrics.false_alarms)], ['Tempo até inspeção', count(v.metrics.hours_to_inspect, ' h')]]} around={[CASES, v, x]} /></div></Panel>{dlg.node}</>; }}</Frame>;
 }
 
 export const DECISAO: AreaSpec[] = [

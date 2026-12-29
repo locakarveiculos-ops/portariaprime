@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Spinner, toast } from '../../components/ui';
 import { friendly, rpc } from '../../lib/api';
 import { DEMO } from '../../demo/mode';
 import { useTenant } from '../../lib/tenant';
-import { ActionSpec, AreaSpec, Header, List, ListSpec, Row, saveFile, Tabs, Tone, tools, Tools, useDialog, useOps, Opt } from '../kit';
+import { ActionSpec, AreaSpec, Header, List, ListSpec, Row, saveFile, Tabs, Tone, tools, Tools, useDialog, useOps, Opt, Numbers } from '../kit';
 
 const STATUS: Record<string, [string, Tone]> = { ok: ['Funcionou', 'success'], parcial: ['Em parte', 'warning'], falhou: ['Não funcionou', 'danger'], nao_suportado: ['Não oferece', 'neutral'], invalidado: ['Ensaio não vale mais', 'danger'], sem_evidencia: ['Sem evidência', 'neutral'] };
 const ORIGIN: Record<string, [string, Tone]> = { sintetico: ['Ensaio sintético', 'warning'], bancada: ['Bancada', 'neutral'], campo: ['No local', 'success'] };
@@ -67,8 +67,8 @@ function SurveyPage({ spec }: { spec: AreaSpec }) {
   const all: Row[] = v.items.flatMap((i: Row) => i.rows), n = (s: string) => all.filter((r) => r.status === s).length, fv = v.first_visit, unproved = v.items.reduce((k: number, i: Row) => k + i.unproved.length, 0), list = LISTS.find((l) => l.k === tab)!;
   const cur: ListSpec = tab === 'laudos' ? { ...list, more: (r) => <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => void open(r.id, 'tecnico')}>Abrir laudo técnico</Button><Button variant="secondary" onClick={() => void open(r.id, 'comercial')}>Abrir versão comercial</Button></div> } : list;
   return <div className="dk-page"><Header spec={spec} ops={ops} />{v.synthetic && <Alert tone="warning">Há ensaio sintético nesta lista. Ele aparece identificado e não comprova o equipamento no local.</Alert>}
-    <dl className="dk-panel p-4 grid gap-3 grid-cols-2 lg:grid-cols-4 text-sm">{[['Funções que funcionaram', n('ok')], ['Sem evidência ou vencidas', n('sem_evidencia') + n('invalidado')], ['Promessas sem evidência', unproved], ['Concluídas na primeira visita', fv.installed ? `${fv.first} de ${fv.installed}` : 'sem visitas']].map(([l, k]) => <div key={l}><dt className="text-muted">{l}</dt><dd className="text-xl font-semibold">{k}</dd></div>)}</dl>
-    <Tabs value={tab} set={(k) => { setTab(k); setDoc(null); }} list={LISTS.map((l) => [l.k, l.l])} />{doc && <SurveyDoc r={doc} x={x} onClose={() => setDoc(null)} />}<div id="ops-panel" role="tabpanel" aria-labelledby={`ops-tab-${tab}`}><List key={tab} spec={cur} view={v} x={x} open={dlg.open} /></div>{DEMO && tab === 'laudos' && <p className="text-sm text-muted">Na demonstração, o laudo mostra equipamentos fictícios.</p>}{dlg.node}</div>;
+    <Numbers list={[['Funções que funcionaram', n('ok')], ['Sem evidência ou vencidas', n('sem_evidencia') + n('invalidado')], ['Promessas sem evidência', unproved], ['Concluídas na primeira visita', fv.installed ? `${fv.first} de ${fv.installed}` : 'sem visitas']]} around={[LISTS[0], v, x]} />
+    <Tabs value={tab} set={(k) => { setTab(k); setDoc(null); }} list={LISTS.map((l) => [l.k, l.l])} />{doc && <SurveyDoc r={doc} x={x} onClose={() => setDoc(null)} />}<div id="ops-panel" role="tabpanel" aria-labelledby={`ops-tab-${tab}`}><List key={tab} spec={cur} view={v} x={x} open={dlg.open} area={spec.area} /></div>{DEMO && tab === 'laudos' && <p className="text-sm text-muted">Na demonstração, o laudo mostra equipamentos fictícios.</p>}{dlg.node}</div>;
 }
 
 export const LAUDO: AreaSpec = {

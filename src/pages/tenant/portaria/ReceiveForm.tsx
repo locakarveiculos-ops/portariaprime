@@ -15,7 +15,7 @@ import { GalleryPhoto, PhotoGallery, preparePhoto, uploadGallery } from '../../.
 import { DemoLabelSample } from '../../../demo/samples';
 import { PrimeSteps } from '../../prime/context';
 import { CourierPicker } from './CourierPicker';
-import { NoticeStatus } from '../../../components/NoticeStatus';
+import { NoticeStatus, noticeNow } from '../../../components/NoticeStatus';
 import { CarrierChoice, CarrierLogo } from '../../../components/CarrierLogo';
 
 interface Match {
@@ -248,7 +248,7 @@ export function ReceiveForm({ units, storage, onDone, onClose, preregistered }: 
       setTracking(''); setRecipient(''); setNotes(''); setVolume(''); setUnidentified(''); setUnitId(null); setUnitQuery('');
       if (!preregistered) { setLoc(''); refreshAvail(); }
       onDone();
-      if (preregistered) { toast.success(`Recebimento confirmado para ${where}. O aviso ao morador entrou na fila.`); onClose(); } else setStep(3);
+      if (preregistered) { const said = await noticeNow(t.tenant.id, pkg.id, t.tenant.timezone); toast.success(`Recebimento confirmado para ${where}. ${said}`); onClose(); } else setStep(3);
     } catch (err: any) {
       // Outro volume do mesmo envio (ou número de nota lido como rastreio) esbarra no rastreio já pendente: dizer a saída.
       setError(/Já existe uma encomenda pendente com o rastreio/.test(err.message || '')

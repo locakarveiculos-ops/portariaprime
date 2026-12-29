@@ -23,7 +23,7 @@ create unique index e75_batch_receipts_batch_uq on public.e75_batch_receipts (ba
 create index e75_batch_receipts_tenant_idx on public.e75_batch_receipts (tenant_id, issued_at desc);
 -- Cada versão entregue fica guardada: corrigir ou resolver acrescenta, nunca reescreve.
 create table public.e75_batch_receipt_versions (
-  tenant_id uuid not null, receipt_id uuid not null, version int not null, outcome text not null check (outcome in ('emissao', 'chegou_depois', 'declaracao_corrigida', 'contagem_corrigida', 'excesso_devolvido', 'falta_confirmada', 'excesso_confirmado')),
+  tenant_id uuid not null, receipt_id uuid not null, version int not null, outcome text not null check (outcome in ('emissao', 'chegou_depois', 'declaracao_corrigida', 'contagem_corrigida', 'excesso_devolvido', 'falta_confirmada', 'excesso_confirmado', 'leitura_concluida')),
   declared int not null, physical int not null, counts jsonb not null, note text check (length(note) <= 300), by_user uuid references auth.users(id) on delete set null, at timestamptz not null,
   primary key (receipt_id, version), foreign key (tenant_id, receipt_id) references public.e75_batch_receipts (tenant_id, id) on delete cascade
 );
@@ -50,6 +50,19 @@ create function app.e75_receipt_json(r public.e75_batch_receipts) returns jsonb 
     'versions', (select jsonb_agg(jsonb_build_object('version', v.version, 'outcome', v.outcome, 'declared', v.declared, 'physical', v.physical, 'note', v.note, 'by', app.who(v.by_user), 'at', v.at) order by v.version desc) from public.e75_batch_receipt_versions v where v.receipt_id = r.id))
     from (select c, (c->>'identified')::int + (c->>'review')::int + (c->>'reading')::int used from (select case when r.batch_id is null then r.counts else app.e75_batch_counts(r.batch_id) end c) y) x
 $$;
+
+-- Protocolo emitido com fotos ainda em leitura: quando a última termina, sai uma versão nova com os números finais. Declarado e contado não mudam.
+create function app.tick_batch_receipt() returns int language plpgsql security definer set search_path = '' as $$
+declare r public.e75_batch_receipts; c jsonb; n int := 0;
+begin
+  for r in select x.* from public.e75_batch_receipts x where (x.counts->>'reading')::int > 0 and x.batch_id is not null and x.issued_at > app.now() - interval '35 days'
+      and not exists (select 1 from public.package_batch_items i where i.batch_id = x.batch_id and i.status in ('queued', 'reading')) order by x.issued_at limit 100 for update skip locked loop
+    c := app.e75_batch_counts(r.batch_id); update public.e75_batch_receipts set version = version + 1, counts = c, updated_at = app.now() where id = r.id;
+    insert into public.e75_batch_receipt_versions values (r.tenant_id, r.id, r.version + 1, 'leitura_concluida', r.declared, r.physical, c, null, null, app.now()); n := n + 1;
+  end loop;
+  return n;
+end $$;
+insert into app.ops_ticks values ('tick_batch_receipt', 31);
 
 insert into app.ops_areas values ('batch_receipt', 'batch_receipt', 'staff', array['resolve']);
 create function app.batch_receipt_view(p_tenant uuid, p_args jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -230,12 +243,16 @@ begin
     if cardinality(ok) <> cardinality(ids) then perform app.ops_fail(no); end if;
     select * into e from public.e75_pickup_etas where unit_id = u and closed_at is null for update;
     if e.id is not null and (e.expires_at <= app.now() or not app.e75_eta_holder(p_tenant, u, e.requested_by)) then perform app.e75_eta_close(e.id, 'expirado', 'Prazo encerrado sem retirada.'); e := null; end if;
+    if e.id is not null and not (e.eta_at >= app.now() + make_interval(mins => n)) then      -- pedido aberto acompanha a previsão nova, até uma hora depois de criado
+      if app.now() + make_interval(mins => n) > e.created_at + interval '60 minutes' then perform app.ops_fail('O pedido aberto desta unidade só vai até ' || to_char((e.created_at + interval '60 minutes') at time zone (select timezone from public.tenants where id = p_tenant), 'HH24:MI') || '. Escolha menos tempo, ou desista dele e peça de novo.'); end if;
+      update public.e75_pickup_etas set eta_at = app.now() + make_interval(mins => n), expires_at = greatest(expires_at, least(app.now() + make_interval(mins => n + 10), created_at + interval '60 minutes')) where id = e.id returning * into e;
+    end if;
     if e.id is null then
       insert into public.e75_pickup_etas (id, tenant_id, unit_id, requested_by, created_at, eta_at, expires_at) values (p_id, p_tenant, u, auth.uid(), app.now(), app.now() + make_interval(mins => n), app.now() + make_interval(mins => n + 10)) returning * into e; joined := false;
     end if;
     insert into public.e75_pickup_eta_items (tenant_id, eta_id, package_id, shelf_id) select p_tenant, e.id, p.id, p.storage_location_id from public.packages p where p.id = any (ok)
       on conflict (eta_id, package_id) do update set state = 'aberto', prepared_at = null, prepared_by = null, shelf_id = excluded.shelf_id where e75_pickup_eta_items.state <> 'aberto';
-    return jsonb_build_object('id', e.id, 'state', e.state, 'eta_at', e.eta_at, 'expires_at', e.expires_at, 'joined', joined);      -- entrar no pedido aberto não estica o prazo
+    return jsonb_build_object('id', e.id, 'state', e.state, 'eta_at', e.eta_at, 'expires_at', e.expires_at, 'joined', joined);
   elsif p_action = 'give_up' then
     select * into e from public.e75_pickup_etas where tenant_id = p_tenant and id = app.ops_id(d, 'id') for update;
     if not found or not app.acts_for(p_tenant, e.unit_id, 'encomendas') then raise exception 'Pedido não encontrado.' using errcode = 'P0002'; end if;

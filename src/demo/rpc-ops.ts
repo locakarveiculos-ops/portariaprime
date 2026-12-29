@@ -1,5 +1,6 @@
 import { store, uid } from './store';
 import { fail, tenant, type Handler } from './rpc';
+import { TRAIL } from './rpc-painel';
 import { E75_DO, E75_RPC, E75_VIEW } from './e75';
 import type { Role } from './e75/types';
 
@@ -50,6 +51,15 @@ function touch(node: any, id: string, patch: any) {
   else if (node && typeof node === 'object') { if (node.id === id && 'state' in node) Object.assign(node, patch); else Object.values(node).forEach((x) => touch(x, id, patch)); }
 }
 const role = () => store.user.role;
+async function act(a: any): Promise<any> {
+    tenant(a); const s = await load(); if (!s.views[a.p_area]?.[role()] && a.p_area !== 'setup' && !E75_VIEW[a.p_area]) fail('Sem permissão para esta área.');
+    const id = a.p_data?.id || a.p_request, state = NEXT[a.p_action];
+    const own = E75_DO[a.p_area]?.(a.p_action, a.p_data || {}, { id: a.p_request, role: role() as Role, view: s.views[a.p_area]?.[role()], views: s.views[a.p_area] || {} });
+    if (own !== undefined) return structuredClone(own);
+    if (state) for (const v of Object.values(s.views[a.p_area] || {})) touch(v, id, { state });
+    if (a.p_action === 'preview' || a.p_action === 'commit') { const lines = (a.p_data.rows || []).map((r: any, i: number) => ({ line: r.line ?? i + 1, name: r.full_name, unit: '', result: 'nova' })); return { id: a.p_action === 'commit' ? a.p_request : null, changed: lines.length, counts: { nova: lines.length }, lines }; }
+    return { id, state: state || 'registrado', results: (a.p_data?.notes || []).map((n: any) => ({ id: n.id, state: 'conferir' })) };
+}
 export const OPS_HANDLERS: Record<string, Handler> = {
   ops_view: async (a) => {
     tenant(a); const live = E75_VIEW[a.p_area]; if (live) return structuredClone(live(a.p_args || {}));
@@ -64,14 +74,11 @@ export const OPS_HANDLERS: Record<string, Handler> = {
     return structuredClone(v);
   },
   ops_do: async (a) => {
-    tenant(a); const s = await load(); if (!s.views[a.p_area]?.[role()] && a.p_area !== 'setup' && !E75_VIEW[a.p_area]) fail('Sem permissão para esta área.');
-    const id = a.p_data?.id || a.p_request, state = NEXT[a.p_action];
-    const own = E75_DO[a.p_area]?.(a.p_action, a.p_data || {}, { id: a.p_request, role: role() as Role, view: s.views[a.p_area]?.[role()], views: s.views[a.p_area] || {} });
-    if (own !== undefined) return structuredClone(own);
-    if (state) for (const v of Object.values(s.views[a.p_area] || {})) touch(v, id, { state });
-    if (a.p_action === 'preview' || a.p_action === 'commit') { const lines = (a.p_data.rows || []).map((r: any, i: number) => ({ line: r.line ?? i + 1, name: r.full_name, unit: '', result: 'nova' })); return { id: a.p_action === 'commit' ? a.p_request : null, changed: lines.length, counts: { nova: lines.length }, lines }; }
-    return { id, state: state || 'registrado', results: (a.p_data?.notes || []).map((n: any) => ({ id: n.id, state: 'conferir' })) };
+    const r = await act(a), id = a.p_data?.id || r?.id;      // guardar anotação de quem fez só depois de dar certo
+    if (id) TRAIL.push({ at: new Date().toISOString(), area: a.p_area, what: `ops.${a.p_area}.${a.p_action}`, id, who: store.user.name || 'Você', state: r?.state ?? null });
+    return r;
   },
+
   module_diagnostics: async (a) => { tenant(a); if (role() !== 'admin') fail('Sem permissão.'); return structuredClone((await load()).diagnostics); },
   module_configure: async (a) => { tenant(a); if (role() !== 'admin') fail('Sem permissão.'); const d = (await load()).diagnostics, m = d.modules.find((x: any) => x.key === a.p_module); if (a.p_member) { const p = d.team.find((x: any) => x.id === a.p_member); p.denied = a.p_deny ? [...p.denied, a.p_module] : p.denied.filter((k: string) => k !== a.p_module); } else if (m) Object.assign(m, { paused: !!a.p_paused, enabled: !a.p_paused }); return { ok: true }; },
   tenant_access_view: async (a) => { tenant(a); if (role() !== 'admin') fail('Sem permissão.'); return structuredClone((await load()).access); },

@@ -70,7 +70,7 @@ begin
   elsif r.state = 'contingencia' and r.due_at <= app.now() then
     if not app.module_enabled(r.tenant_id, 'assisted_help') then update public.e75_help_requests set due_at = null where id = r.id; return; end if;
     update public.e75_help_requests set rounds = rounds + 1, due_at = app.now() + interval '5 minutes' where id = r.id;
-    if r.rounds < 12 then foreach u in array app.on_duty(r.tenant_id) loop perform app.ops_notify(r.tenant_id, u, 'Pedido de ajuda aberto', 'Um pedido segue sem atendimento. Abra Ajuda com retorno.'); end loop; end if;
+    if r.rounds < 12 or r.rounds % 12 = 0 then foreach u in array app.on_duty(r.tenant_id) loop perform app.ops_notify(r.tenant_id, u, 'Pedido de ajuda aberto', 'Um pedido segue sem atendimento. Abra Ajuda com retorno.'); end loop; end if;
   end if;
 end $$;
 create function app.help_due(p_tenant uuid, p_limit int) returns int language plpgsql security definer set search_path = '' as $$
@@ -157,6 +157,7 @@ begin
     select * into r from public.e75_help_requests where tenant_id = p_tenant and requester = auth.uid() and closed_at is null and need = app.ops_in(d, 'need', array['retirada', 'visita', 'acesso', 'informacao', 'outro'], 'outro') and created_at > app.now() - interval '2 minutes' limit 1;
     if r.id is not null then return app.help_json(r, false) || '{"repeated":true}'::jsonb; end if;
     if (select count(*) from public.e75_help_requests where tenant_id = p_tenant and requester = auth.uid() and closed_at is null) >= 3 then perform app.ops_fail('Você já tem 3 pedidos abertos. Acompanhe por eles.'); end if;
+    if (select count(*) from public.e75_help_requests where tenant_id = p_tenant and requester = auth.uid() and created_at > app.now() - interval '1 hour') >= 10 then perform app.ops_fail('Muitos pedidos na última hora. Se for urgente, ligue para a portaria.'); end if;
     return app.help_json(app.help_open(p_tenant, d, p_id, 'app', auth.uid(), null, null), false);
   elsif p_action = 'settings_save' then
     perform app.require(app.has_perm(p_tenant, 'settings'));
@@ -280,8 +281,8 @@ begin
     if split_part(coalesce(prev, ''), '|', 1) = st or coalesce((o->>'open')::boolean, false) then continue; end if;      -- já mostrado, ou aberto em módulo desligado
     if k like 'visit:%' and split_part(coalesce(prev, ''), '|', 3) <> '1' then continue; end if;                          -- saída comum de visita não é fato do turno
     if o->>'twin' is not null and app.digest_origin(p_tenant, o->>'twin') is not null then continue; end if;
-    n := n + 1; exit when n > 40;
-    out := out || jsonb_build_object('ref', k, 'kind', case split_part(k, ':', 1) when 'case' then 'ocorrencia' when 'task' then 'tarefa' when 'alert' then 'alerta' when 'custody' then 'chave' when 'visit' then 'visita' when 'help' then 'ajuda' else split_part(k, ':', 1) end, 'title', coalesce(o->>'title', 'Pendência encerrada na origem'), 'at', o->>'at', 'open', false, 'state', st, 'from', nullif(split_part(coalesce(prev, ''), '|', 1), ''), 'change', 'encerrado', 'urgent', false, 'late', false, 'unowned', false, 'owner', o->>'by', 'area', coalesce(o->>'area', 'plantao'), 'stamp', st || '||0');
+    n := n + 1; exit when n > 1000;
+    out := out || jsonb_build_object('ref', k, 'kind', case split_part(k, ':', 1) when 'case' then 'ocorrencia' when 'task' then 'tarefa' when 'alert' then 'alerta' when 'custody' then 'chave' when 'visit' then 'visita' when 'help' then 'ajuda' else split_part(k, ':', 1) end, 'title', coalesce(o->>'title', 'Pendência encerrada na origem'), 'at', o->>'at', 'open', false, 'state', st, 'from', nullif(nullif(split_part(coalesce(prev, ''), '|', 1), ''), 'nao_lido'), 'change', 'encerrado', 'urgent', false, 'late', false, 'unowned', false, 'owner', o->>'by', 'area', coalesce(o->>'area', 'plantao'), 'stamp', st || '||0');
   end loop;
   return (select coalesce(jsonb_agg(x order by (x->>'open')::boolean desc, ((x->>'urgent')::boolean or (x->>'late')::boolean) desc, (x->>'unowned')::boolean desc, (x->>'change') = 'segue', (x->>'here')::boolean desc nulls last, x->>'at'), '[]'::jsonb) from jsonb_array_elements(out) x);
 end $$;
@@ -311,7 +312,7 @@ end $$;
 create trigger concierge_shifts_read_snapshot after update of received_at on public.concierge_shifts for each row when (old.received_at is null and new.received_at is not null) execute function app.shift_read_snapshot();
 
 create function app.shift_digest_view(p_tenant uuid, p_args jsonb) returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare s public.concierge_shifts; h public.concierge_shifts; p public.concierge_shifts; q public.e75_shift_reads; f jsonb; o jsonb; m text; here uuid; cut timestamptz;
+declare s public.concierge_shifts; h public.concierge_shifts; p public.concierge_shifts; q public.e75_shift_reads; f jsonb; o jsonb; m text; here uuid; cut timestamptz; n int;
 begin
   perform app.require_module(p_tenant, 'portaria_plus'); perform app.require_module(p_tenant, 'concierge');
   if p_args ? 'ref' then            -- abrir o registro: módulo, papel e condomínio conferidos agora, não quando o resumo foi montado
@@ -321,7 +322,9 @@ begin
   end if;
   select * into s from public.concierge_shifts where tenant_id = p_tenant and closed_at is null; select * into h from public.concierge_shifts where tenant_id = p_tenant and closed_at is not null order by closed_at desc limit 1;
   p := app.shift_last_ack(p_tenant); select * into q from public.e75_shift_reads where shift_id = p.id; f := app.digest_facts(p_tenant, q.seen, p.received_at); here := app.ops_current_post(p_tenant); cut := coalesce(p.received_at, app.now() - interval '24 hours');
-  return jsonb_build_object('as_of', app.now(), 'since', p.received_at, 'since_by', app.who(p.received_by), 'items', f, 'team', app.ops_team(p_tenant), 'post', (select name from public.guard_posts where id = here),
+  n := (select count(*) from jsonb_array_elements(f) x where not (x->>'open')::boolean) - 40;      -- na tela, os 40 encerramentos mais recentes; o resto volta no próximo resumo
+  if n > 0 then f := (select jsonb_agg(keep.fact order by keep.pos) from (select z.fact, z.pos, row_number() over (partition by (z.fact->>'open')::boolean order by z.fact->>'at' desc nulls last) num from jsonb_array_elements(f) with ordinality z(fact, pos)) keep where (keep.fact->>'open')::boolean or keep.num <= 40); end if;
+  return jsonb_build_object('more', greatest(n, 0), 'as_of', app.now(), 'since', p.received_at, 'since_by', app.who(p.received_by), 'items', f, 'team', app.ops_team(p_tenant), 'post', (select name from public.guard_posts where id = here),
     'counts', (select jsonb_build_object('open', count(*) filter (where (x->>'open')::boolean), 'unowned', count(*) filter (where (x->>'unowned')::boolean), 'news', count(*) filter (where x->>'change' in ('novo', 'mudou', 'responsavel')), 'closed', count(*) filter (where not (x->>'open')::boolean)) from jsonb_array_elements(f) x),
     'parcels', jsonb_build_object('received', (select count(*) from public.packages k where k.tenant_id = p_tenant and k.received_at > cut and k.status <> 'PRE_REGISTRADA'), 'picked', (select count(*) from public.packages k where k.tenant_id = p_tenant and k.status = 'RETIRADA' and k.picked_up_at > cut and k.received_at > cut - interval '180 days')),
     'shift', case when s.id is not null then jsonb_build_object('id', s.id, 'by', app.who(s.opened_by), 'mine', s.opened_by = auth.uid(), 'opened_at', s.opened_at) end,
@@ -329,22 +332,25 @@ begin
     || case when app.has_perm(p_tenant, 'settings') then jsonb_build_object('metrics', (select jsonb_build_object('reads', count(*), 'median_minutes', round((percentile_cont(0.5) within group (order by extract(epoch from r.at - c.closed_at) / 60))::numeric, 1), 'unowned', sum(r.unowned), 'carried', sum(r.carried), 'arrived', sum(r.arrived)) from public.e75_shift_reads r join public.concierge_shifts c on c.id = r.shift_id where r.tenant_id = p_tenant and r.at > app.now() - interval '30 days')) else '{}'::jsonb end;
 end $$;
 create function app.shift_digest_do(p_tenant uuid, p_action text, d jsonb, p_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare a jsonb; old_ jsonb; shown jsonb := d->'seen'; n int; keep jsonb; i uuid := app.ops_id(d, 'id');
+declare a jsonb; old_ jsonb; late jsonb; since timestamptz; shown jsonb := d->'seen'; n int; keep jsonb; i uuid := app.ops_id(d, 'id');
 begin
   perform app.require_module(p_tenant, 'portaria_plus'); perform app.require_module(p_tenant, 'concierge');
   if p_action = 'assign' then return app.handover_do(p_tenant, 'assign', d, p_id);          -- mesma pendência, mesmo registro: só muda o responsável
   elsif p_action = 'ack' then
     if jsonb_typeof(shown) is distinct from 'object' then raise exception 'Abra o resumo antes de confirmar o aceite.' using errcode = '22023'; end if;
     if exists (select 1 from jsonb_each_text(shown) where key !~ '^[a-z_]+:[0-9a-f-]{36}$' or value !~ '^[a-z_]+\|([0-9a-f-]{36})?\|[01]$') then raise exception 'Resumo inválido. Atualize a tela.' using errcode = '22023'; end if;
-    select app.digest_carry(p_tenant, seen) into old_ from public.e75_shift_reads where shift_id = (app.shift_last_ack(p_tenant)).id;
+    since := (app.shift_last_ack(p_tenant)).received_at;
+    select app.digest_carry(p_tenant, seen), (select jsonb_object_agg(key, value) from jsonb_each_text(coalesce(seen, '{}'::jsonb)) where value like 'nao_lido|%') into old_, late from public.e75_shift_reads where shift_id = (app.shift_last_ack(p_tenant)).id;
     a := public.concierge_shift_ack(p_tenant, i);
     if (a->>'replayed')::boolean then return jsonb_build_object('id', i, 'state', 'lida', 'repeated', true, 'by', (select app.who(received_by) from public.concierge_shifts where id = i), 'arrived', 0); end if;
     -- Vale como visto só o que estava na tela, no estado em que estava. O resto volta no próximo resumo.
     select jsonb_object_agg(key, value) into keep from jsonb_each_text(shown) where app.digest_origin(p_tenant, key) is not null or key in (select x->>'ref' from jsonb_array_elements(app.pendings(p_tenant)) x);
     keep := coalesce(old_, '{}'::jsonb) || coalesce(keep, '{}'::jsonb);
-    select count(*) into n from jsonb_array_elements(app.digest_facts(p_tenant, keep, app.now())) x where x->>'change' <> 'segue' and not (shown ? (x->>'ref') and shown->>(x->>'ref') = x->>'stamp');
+    -- Encerramento que não coube na tela fica marcado como não lido: sem isso, o aceite seguinte começaria depois dele e ninguém o veria.
+    select count(*), jsonb_object_agg(x->>'ref', 'nao_lido||' || (x->>'ref' like 'visit:%')::int) filter (where not (x->>'open')::boolean) into n, late from jsonb_array_elements(app.digest_facts(p_tenant, coalesce(late, '{}'::jsonb) || keep, since)) x where x->>'change' <> 'segue' and not (shown ? (x->>'ref') and shown->>(x->>'ref') = x->>'stamp');
+    keep := keep || coalesce(late, '{}'::jsonb);
     update public.e75_shift_reads set seen = keep, via = 'resumo', arrived = n where shift_id = i;
-    return jsonb_build_object('id', i, 'state', 'lida', 'arrived', n, 'note', case when n = 0 then 'Aceite registrado.' when n = 1 then 'Aceite registrado. 1 fato chegou durante a leitura e fica no próximo resumo.' else 'Aceite registrado. ' || n || ' fatos chegaram durante a leitura e ficam no próximo resumo.' end);
+    return jsonb_build_object('id', i, 'state', 'lida', 'arrived', n, 'note', case when n = 0 then 'Aceite registrado.' when n = 1 then 'Aceite registrado. 1 fato não estava nesta tela e fica no próximo resumo.' else 'Aceite registrado. ' || n || ' fatos não estavam nesta tela e ficam no próximo resumo.' end);
   end if;
   return null;
 end $$;

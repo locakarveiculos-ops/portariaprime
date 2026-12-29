@@ -76,7 +76,7 @@ export default function TotemPage({ slug }: { slug: string }) {
   return <main className="min-h-dvh flex items-center justify-center px-4 py-4 sm:py-8"><Card className="max-w-xl w-full space-y-5">
     <PortariaPrimeLogo /><h1 className="text-2xl font-semibold">Entrega na portaria</h1>
     {done ? <div className="space-y-4">
-      <Alert tone="success">Encomenda registrada e disponível para os moradores da unidade. Avisos colocados na fila de envio.</Alert>
+      <Alert tone="success">Encomenda registrada. O morador é avisado conforme os contatos e os horários do condomínio.</Alert>
       <p className="text-lg font-semibold">Deposite a encomenda em: {done.location}</p>
       <Button className="w-full" onClick={() => setDone(null)}>Registrar outra encomenda</Button>
     </div> : <form onSubmit={submit} className="space-y-4">

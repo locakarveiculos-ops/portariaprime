@@ -6,7 +6,7 @@ import { onLink } from '../../lib/router';
 import { rpc } from '../../lib/api';
 import { useRefreshWhileVisible, useTenant } from '../../lib/tenant';
 import { useRemote } from '../bare';
-import { ActionSpec, AreaSpec, Header, List, ListSpec, Row, state, team, Tone, tools, Tools, useDialog, useOps } from '../kit';
+import { ActionSpec, AreaSpec, Header, List, ListSpec, Row, state, team, Tone, tools, Tools, useDialog, useOps, Numbers, OpenCard } from '../kit';
 
 const S: Record<string, [string, Tone]> = { ok: ['Normal', 'success'], atencao: ['Atenção', 'warning'], critico: ['Falha', 'danger'], incerto: ['Incerto', 'warning'], nao_usa: ['Não usa', 'neutral'] };
 const ago = (sec: number) => (sec < 90 ? `${Math.round(sec)} s` : sec < 5400 ? `${Math.round(sec / 60)} min` : sec < 172800 ? `${Math.round(sec / 3600)} h` : `${Math.round(sec / 86400)} dias`);
@@ -21,11 +21,13 @@ export function signalText(s: Row, x: Tools): string {
   if (s.key === 'autonomia') return `${s.value}${s.unit}`;
   return `${s.value} ${s.unit}`;
 }
+const PLAN: Record<string, any> = { ok: { title: 'Nada a fazer agora', why: 'O sinal está atual e dentro do esperado.', tone: 'success', steps: [] }, nao_usa: { title: 'Recurso não usado', why: 'Não conta como falha.', tone: 'neutral', steps: [] }, critico: { title: 'Assumir o chamado e seguir a contingência', why: 'Falha confirmada: coloque uma pessoa no local.', tone: 'danger', steps: [{ label: 'Abrir contingência', to: 'areas?a=contingencia' }] }, atencao: { title: 'Conferir antes que vire falha', why: 'O sinal saiu do normal.', tone: 'warning', steps: [{ label: 'Abrir alertas e plantão', to: 'areas?a=alertas' }] }, incerto: { title: 'Confirmar por telefone', why: 'O sinal venceu. Sem informação não quer dizer que está tudo bem.', tone: 'warning', steps: [{ label: 'Abrir contingência', to: 'areas?a=contingencia' }] } };
 function Signals({ v, x }: { v: Row; x: Tools }) {
-  return <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Sinais">{v.signals.map((s: Row) => <li key={s.key} data-signal={s.key} data-state={s.state}><Card className="h-full space-y-1"><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{s.label}</h3><Badge tone={S[s.state][1]}>{S[s.state][0]}</Badge></div><p className="font-semibold">{signalText(s, x)}</p>{s.why && <p className="text-sm text-muted">{s.why}</p>}</Card></li>)}</ul>;
+  const open = (v.tickets || []).filter((r: Row) => !r.closed_at);
+  return <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Sinais">{v.signals.map((s: Row) => <li key={s.key} data-signal={s.key} data-state={s.state}><OpenCard className="h-full space-y-1" title={s.label} value={signalText(s, x)} tone={s.state === 'critico' ? 'danger' : ['atencao', 'incerto'].includes(s.state) ? 'warning' : 'neutral'} note={{ plan: PLAN[s.state], calc: `${s.why ? `${s.why} ` : ''}${s.at ? `Último sinal em ${x.when(s.at)}.` : 'Nenhum sinal recebido.'}`, lines: { title: 'Chamados em aberto', rows: open.map((r: Row) => ({ title: `${r.number} · ${r.title}`, sub: when(r, x).filter(Boolean).join(' · '), tag: state(r.state) })) } }}><div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{s.label}</h3><Badge tone={S[s.state][1]}>{S[s.state][0]}</Badge></div><p className="font-semibold">{signalText(s, x)}</p>{s.why && <p className="text-sm text-muted">{s.why}</p>}</OpenCard></li>)}</ul>;
 }
 function Times({ t }: { t: Row }) {
-  return <dl className="dk-panel p-4 grid gap-3 sm:grid-cols-3 text-sm">{[['Tempo para detectar', t.detect], ['Tempo para assumir', t.assume], ['Tempo para recuperar', t.recover]].map(([l, m]) => <div key={l}><dt className="text-muted">{l}, metade dos casos</dt><dd className="font-semibold">{mins(m)}</dd></div>)}</dl>;
+  return <Numbers label="Tempos, metade dos casos" list={[['Tempo para detectar', mins(t.detect)], ['Tempo para assumir', mins(t.assume)], ['Tempo para recuperar', mins(t.recover)]]} />;
 }
 const when = (r: Row, x: Tools) => [`Começou em ${x.when(r.since)}, detectado em ${x.when(r.opened_at)}`, r.recovered_at && `Sinal voltou em ${x.when(r.recovered_at)}`, r.returns > 0 && `O problema voltou ${r.returns}x`];
 const close: ActionSpec = { a: 'close', l: 'Encerrar', when: (r) => !!r.recovered_at && !r.closed_at, f: [{ n: 'note', l: 'O que foi feito', t: 'area', r: true, max: 300 }], ok: 'Chamado encerrado.' };
@@ -38,7 +40,7 @@ function BoardPage({ spec }: { spec: AreaSpec }) {
   if (ops.error || !v) return <div className="dk-page"><Header spec={spec} />{ops.error ? <Alert tone="danger">{ops.error} <button className="underline min-h-11" onClick={() => void ops.reload()}>Tentar novamente</button></Alert> : <Spinner />}</div>;
   if (v.tenant.id !== t.tenant.id) return <div className="dk-page"><Header spec={spec} /><Alert tone="danger">Os dados não são deste condomínio. Atualize a página.</Alert></div>;
   return <div className="dk-page"><Header spec={spec} ops={ops} />{v.worst === 'critico' && <Alert tone="danger">Há falha confirmada. Assuma o chamado e siga a contingência com uma pessoa no local.</Alert>}{v.worst === 'incerto' && <Alert tone="warning">Há sinal vencido. Sem informação não quer dizer que está tudo bem: confirme por telefone.</Alert>}
-    <Signals v={v} x={x} /><List spec={LISTS[0]} view={v} x={x} open={dlg.open} /><Times t={v.times} />
+    <Signals v={v} x={x} /><List spec={LISTS[0]} view={v} x={x} open={dlg.open} area={spec.area} /><Times t={v.times} />
     <Panel title="Contingência humana"><div className="dk-pad text-sm space-y-2"><p>De plantão agora: <strong>{v.human.on_duty.filter(Boolean).join(', ') || 'ninguém definido'}</strong></p><p>Telefone de contingência: {v.human.phone ? <a className="underline font-semibold" href={`tel:${v.human.phone}`}>{v.human.phone}</a> : 'não cadastrado'}</p>{v.human.local && <p className="whitespace-pre-wrap">{v.human.local}</p>}<p>Procedimentos: {v.human.procedures.join(', ') || 'nenhum escrito'}</p><p className="text-muted">Quando o sinal volta, nenhum comando é repetido. Confira a posição de portas no local.</p><a className="underline font-semibold min-h-11 inline-flex items-center" href={`/c/${t.tenant.slug}/areas?a=contingencia`} onClick={onLink}>Abrir contingência</a></div></Panel>{dlg.node}</div>;
 }
 

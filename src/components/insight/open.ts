@@ -7,8 +7,12 @@ export interface InsightRequest {
   title: string; value?: React.ReactNode; hint?: React.ReactNode; tone?: 'action' | 'warning' | 'danger' | 'neutral'; icon?: React.ElementType;
   /** Destino de sempre do cartão: continua a um toque de distância. */
   href?: string; hrefLabel?: string;
-  /** Detalhe já calculado na tela (Análise). */
+  /** Detalhe já calculado na tela. */
   local?: import('./logic').InsightData;
+  /** O que a tela já sabe do mesmo conjunto (série, comparação, regra): completa a resposta do servidor. */
+  extra?: Partial<import('./logic').InsightData>;
+  /** Indicador de uma área: o que ele mede, o que fazer e o que está em volta dele. */
+  note?: { calc?: string; plan?: import('./logic').Decision; facts?: [string, React.ReactNode][]; lines?: { title: string; rows: { title: string; sub?: string; tag?: [string, string?] }[] }; more?: React.ReactNode };
   /** Registro de uma área: conteúdo e ações da própria lista, mais a trilha de quem fez o quê. */
   record?: { area: string; id?: string; facts: string[]; tags: [string, string?][]; more?: React.ReactNode; actions?: (close: (then?: () => void) => void) => React.ReactNode };
   /** Abre direto num caso (linha da atividade recente). */

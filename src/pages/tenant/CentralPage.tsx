@@ -49,7 +49,7 @@ export function CentralPage() {
     <div className="dk-stats" data-tour="central-cards" data-n={1 + (ov.visitors ? 2 : 0) + (visits && ov.open_incidents != null ? 1 : 0)}>
       <Stat icon={Package} tone="amber" label="Encomendas aguardando" value={ov.parcels.waiting} hint={`Hoje: ${ov.parcels.received_today} recebida(s), ${ov.parcels.picked_today} entregue(s)`} href={`${base}/portaria`} detail="waiting" />
       {ov.visitors && <Stat icon={UsersRound} tone="sea" label="No condomínio agora" value={ov.visitors.inside} hint={ov.visitors.overstay ? `${ov.visitors.overstay} além do tempo de permanência` : 'visitante(s)'} href={`${base}/visitantes`} detail="inside" />}
-      {ov.visitors && <Stat icon={Ticket} label="Convites nas próximas 12 h" value={ov.visitors.expected_today} hint="válido(s)" href={`${base}/visitantes?aba=convites`} detail="passes" />}
+      {ov.visitors && <Stat icon={Ticket} label="Convites nas próximas 12 h" value={ov.visitors.expected_today} hint="válido(s)" href={`${base}/visitantes?aba=convites`} detail="expected" />}
       {visits && ov.open_incidents != null && <Stat icon={NotebookPen} tone={ov.open_incidents ? 'red' : 'neutral'} label="Ocorrências abertas" value={ov.open_incidents} href={`${base}/visitantes?aba=ocorrencias`} detail="incidents" />}
     </div>
   );
