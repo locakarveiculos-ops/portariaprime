@@ -9,6 +9,8 @@ import {
   Preset, PRESETS, presetRange, rangeError, todayIn, unitLabel,
 } from '../../lib/dashboard';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Select, toast } from '../../components/ui';
+import { insightClick } from '../../components/insight/open';
+import type { InsightData } from '../../components/insight/logic';
 
 const DOW = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const CH: Record<string, string> = { whatsapp: 'WhatsApp', email: 'E-mail', push: 'Push' };
@@ -25,7 +27,25 @@ function Change({ value, previous, change, invert, fmt = num }: { value: number 
   return <span className="inline-flex items-center gap-1"><span className={`inline-flex items-center font-semibold ${good ? 'text-success' : 'text-danger'}`}><Icon className="w-3 h-3" aria-hidden /><span className="sr-only">{up ? 'Aumento de' : 'Queda de'} </span>{pct(Math.abs(change))}</span> vs. anterior ({fmt(previous)})</span>;
 }
 
-function KpiCard({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'warning' | 'danger' }) {
+/** Os números já calculados viram a base do detalhe; nada é consultado de novo. */
+function periodInsight(card: string, d: any, total: number, facts: Record<string, unknown>, keys: ('carrier' | 'block' | 'hour')[]): InsightData {
+  const hours = new Map<string, number>(); for (const h of d.heatmap || []) hours.set(`${String(h.hour).padStart(2, '0')}h`, (hours.get(`${String(h.hour).padStart(2, '0')}h`) || 0) + h.n);
+  const rows = { carrier: (d.carriers || []).map((c: any) => ({ k: c.carrier, n: c.n })), block: (d.blocks || []).map((b: any) => ({ k: b.block || 'Sem bloco', n: b.received })), hour: [...hours].map(([k, n]) => ({ k, n })) };
+  const series = (d.series || []).slice(-14);
+  return { card, as_of: d.as_of, total, facts, items: [], groups: keys.map((key) => ({ key, rows: rows[key].sort((a: any, b: any) => b.n - a.n).slice(0, 6) })),
+    trend: series.map((s: any) => ({ d: s.start, a: s.received, b: s.delivered })), trendNames: ['Recebidas', 'Entregues'], trendTitle: `Movimento ${GRAN[d.granularity]}${(d.series || []).length > 14 ? ', últimos 14 intervalos' : ''}`,
+    rule: `Calculado no período de ${periodLabel(d.from, d.to)}, com os filtros da tela.` };
+}
+
+interface KpiOpen { card: string; args?: Record<string, unknown>; local?: InsightData; href?: string }
+function KpiCard({ label, value, hint, tone, open }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'warning' | 'danger'; open?: KpiOpen }) {
+  if (open) return (
+    <button type="button" className="min-w-0 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm" data-insight={open.card} aria-haspopup="dialog" onClick={insightClick({ title: label, value, tone: tone || 'neutral', card: open.local ? undefined : open.card, args: open.args, local: open.local, href: open.href })}>
+      <span className="block text-xs text-muted">{label}</span>
+      <span className={`block text-2xl sm:text-3xl font-semibold mt-1 tabular-nums ${tone === 'danger' ? 'text-danger' : tone === 'warning' ? 'text-warning' : ''}`}>{value}</span>
+      {hint && <span className="block text-xs text-muted mt-1">{hint}</span>}
+    </button>
+  );
   return (
     <Card className="min-w-0">
       <p className="text-xs text-muted">{label}</p>
@@ -268,15 +288,15 @@ export function Analysis() {
       ) : !d ? <Skeleton /> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <KpiCard label="Recebidas no período" value={num(d.received.value)} hint={<Change {...d.received} />} />
-            <KpiCard label="Entregues no período" value={num(d.delivered.value)} hint={<Change {...d.delivered} />} />
-            <KpiCard label="Taxa de retirada" value={pct(d.cohort.rate)} hint={d.cohort.received ? `${num(d.cohort.picked)} de ${num(d.cohort.received)} recebidas no período já retiradas` : 'Sem recebidas no período'} />
-            <KpiCard label="Aguardando retirada agora" value={num(d.pending_now)} hint="independe do período" />
-            <KpiCard label={`Atrasadas (${d.overdue_hours} h ou mais)`} value={num(d.overdue_now)} tone={d.overdue_now ? 'warning' : undefined} hint="aguardando agora" />
+            <KpiCard label="Recebidas no período" value={num(d.received.value)} hint={<Change {...d.received} />} open={{ card: 'a_received', local: periodInsight('a_received', d, d.received.value, { change: d.received.change, previous: d.received.previous }, ['carrier', 'block', 'hour']) }} />
+            <KpiCard label="Entregues no período" value={num(d.delivered.value)} hint={<Change {...d.delivered} />} open={{ card: 'a_delivered', local: periodInsight('a_delivered', d, d.delivered.value, { received: d.received.value }, ['block', 'carrier']) }} />
+            <KpiCard label="Taxa de retirada" value={pct(d.cohort.rate)} hint={d.cohort.received ? `${num(d.cohort.picked)} de ${num(d.cohort.received)} recebidas no período já retiradas` : 'Sem recebidas no período'} open={{ card: 'a_rate', local: periodInsight('a_rate', d, d.cohort.received, { rate: d.cohort.received ? d.cohort.picked / d.cohort.received : null, received: d.cohort.received, picked: d.cohort.picked }, ['block', 'carrier']), href: 'relatorios?status=PENDENTES' }} />
+            <KpiCard label="Aguardando retirada agora" value={num(d.pending_now)} hint="independe do período" open={{ card: 'waiting', href: 'relatorios?status=PENDENTES' }} />
+            <KpiCard label={`Atrasadas (${d.overdue_hours} h ou mais)`} value={num(d.overdue_now)} tone={d.overdue_now ? 'warning' : undefined} hint="aguardando agora" open={{ card: 'stale', args: { hours: d.overdue_hours }, href: `relatorios?status=PENDENTES&antigas=1&horas=${d.overdue_hours}` }} />
             <KpiCard label="Tempo médio até retirada" value={hours(d.pickup_time.avg_h)}
-              hint={d.pickup_time.n ? <><span>mediana {hours(d.pickup_time.median_h)} · </span><Change value={d.pickup_time.avg_h} previous={d.pickup_time.avg_h_previous} change={d.pickup_time.change} invert fmt={hours} /></> : 'Sem entregas no período'} />
-            <KpiCard label="Unidades movimentadas" value={num(d.units_moved.value)} hint={<Change {...d.units_moved} />} />
-            <KpiCard label="Entregues em até 48 h" value={pct(d.efficiency.within_48h)} hint={d.efficiency.within_24h == null ? 'Sem entregas no período' : `${pct(d.efficiency.within_24h)} em até 24 h`} />
+              hint={d.pickup_time.n ? <><span>mediana {hours(d.pickup_time.median_h)} · </span><Change value={d.pickup_time.avg_h} previous={d.pickup_time.avg_h_previous} change={d.pickup_time.change} invert fmt={hours} /></> : 'Sem entregas no período'} open={{ card: 'a_time', local: periodInsight('a_time', d, d.pickup_time.n, { median: d.pickup_time.median_h, without: d.efficiency.receipt_to_notice.without_notice || 0 }, ['block', 'carrier']) }} />
+            <KpiCard label="Unidades movimentadas" value={num(d.units_moved.value)} hint={<Change {...d.units_moved} />} open={{ card: 'a_units', local: periodInsight('a_units', d, d.units_moved.value, { received: d.received.value }, ['block', 'hour']) }} />
+            <KpiCard label="Entregues em até 48 h" value={pct(d.efficiency.within_48h)} hint={d.efficiency.within_24h == null ? 'Sem entregas no período' : `${pct(d.efficiency.within_24h)} em até 24 h`} open={{ card: 'a_48h', local: periodInsight('a_48h', d, d.pickup_time.n, { median: d.pickup_time.median_h, without: d.efficiency.receipt_to_notice.without_notice || 0 }, ['block', 'carrier']) }} />
           </div>
 
           {tips.length > 0 && <Card>

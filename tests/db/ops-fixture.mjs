@@ -20,6 +20,8 @@ export async function world({ modules = [...BASE, ...NEW, ...E75] } = {}) {
   db.rpc = (uid, fn, args = {}) => { const keys = Object.keys(args); return db.as(uid, `select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map((k) => args[k])).then((r) => r[0].r); };
   await db.sql("update subscriptions set trial_ends_at = '2030-01-01'");
   for (const m of modules) await x.setModule(A, m, true);
+  // Contrato anterior aos cenários com data fixa: sem isso, eles vencem quando o relógio real passa da data.
+  await db.sql("update tenant_module_entitlements set valid_from = least(valid_from, timestamptz '2026-11-01') where valid_from is not null");
   const unit = async (T, block, label) => (await db.sql('insert into units (tenant_id, block, label) values ($1,$2,$3) returning id', [T, block, label]))[0].id;
   const member = async (T, role, email, u = null, perms = []) => {
     const id = await db.createUser(email, { name: email.split('@')[0] });

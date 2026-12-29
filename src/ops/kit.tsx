@@ -2,7 +2,7 @@
  * Kit das áreas da entrega 51. Cada área é descrita por dados (listas, formulários, ajuda); a leitura e a gravação passam
  * só por ops_view / ops_do. O banco decide módulo, papel, vínculo e repetição: a tela apenas mostra o que ele devolve.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleHelp, Inbox, Printer, RefreshCw } from 'lucide-react';
 import { Alert, Badge, Button, Card, Field, Input, inputCls, Modal, Select, Spinner, toast } from '../components/ui';
 import { EmptyState, NoResults, PageHead, Panel, SearchBox } from '../components/desk';
@@ -14,6 +14,7 @@ import { reencode } from '../lib/files';
 import { TenantState, useRefreshWhileVisible, useTenant } from '../lib/tenant';
 import { useSession } from '../lib/session';
 import { DEMO } from '../demo/mode';
+import { insightReady, openInsight, watchInsight } from '../components/insight/open';
 
 export type Row = Record<string, any>;
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
@@ -208,9 +209,11 @@ export function Actions({ list, row, view, open, small = true }: { list?: Action
   return <div className="flex flex-wrap gap-2">{shown.map((a) => <Button key={a.a + (typeof a.l === 'string' ? a.l : '')} variant={a.tone === 'danger' ? 'ghost' : a.tone || 'secondary'} className={a.tone === 'danger' ? 'text-danger' : small ? 'px-3' : ''} onClick={() => open(a, row)}>{typeof a.l === 'function' ? a.l(row || {}) : a.l}</Button>)}</div>;
 }
 
+const plainText = (n: React.ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(plainText).join('') : React.isValidElement(n) ? plainText((n.props as any).children) : '');
 const norm = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Lista de uma seção: quem ou o quê, situação, detalhes e ações na mesma linha; no celular, um cartão por registro. */
-export function List({ spec, view, x, open }: { spec: ListSpec; view: Row; x: Tools; open: (a: ActionSpec, row?: Row) => void }) {
+export function List({ spec, view, x, open, area }: { spec: ListSpec; view: Row; x: Tools; open: (a: ActionSpec, row?: Row) => void; /** Com a área, o título abre o pop-up de detalhe para a administração. */ area?: string }) {
+  const detailed = useSyncExternalStore(watchInsight, insightReady, () => false) && !!area;
   const [q, setQ] = useState(''), [all, setAll] = useState(false);
   const rows = spec.rows(view) || [], hit = q ? rows.filter((r) => norm(JSON.stringify(r)).includes(norm(q))) : rows, shown = all ? hit : hit.slice(0, 30);
   const find = spec.search || rows.length > 8, add = (spec.add || []).some((a) => !a.when || a.when({}, view)), blocks = new Map<string, { at: number; rows: Row[] }>();
@@ -218,7 +221,7 @@ export function List({ spec, view, x, open }: { spec: ListSpec; view: Row; x: To
   const line = (r: Row, i: number) => {
     const sub = (spec.sub?.(r, x) || []).filter(Boolean) as string[], tags = spec.badge?.(r, x) || [], more = spec.more?.(r, x, view);
     return <li key={r.id || i} className="dk-item" data-wide={sub.length > 4 || undefined}>
-      <div><h3>{spec.title(r, view)}</h3>{tags.length > 0 && <span className="dk-tags">{tags.map(([l, tone]) => <Badge key={l} tone={tone}>{l}</Badge>)}</span>}</div>
+      <div><h3>{detailed ? <button type="button" className="in-open" aria-haspopup="dialog" onClick={(e) => openInsight({ title: plainText(spec.title(r, view)) || spec.l, tone: 'neutral', from: e.currentTarget.getBoundingClientRect(), record: { area: area!, id: /^[0-9a-f-]{36}$/.test(String(r.id || '')) ? r.id : undefined, facts: sub, tags: tags as [string, string?][], more, actions: (close) => <Actions list={spec.actions} row={r} view={view} open={(a, row) => close(() => open(a, row))} /> } })}>{spec.title(r, view)}</button> : spec.title(r, view)}</h3>{tags.length > 0 && <span className="dk-tags">{tags.map(([l, tone]) => <Badge key={l} tone={tone}>{l}</Badge>)}</span>}</div>
       <div className="dk-lines">{sub.map((s, j) => <p key={j}>{s}</p>)}</div><div className="dk-item-do"><Actions list={spec.actions} row={r} view={view} open={open} /></div>{more && <div className="dk-item-more">{more}</div>}</li>;
   };
   return <Panel title={spec.l} count={q ? `${hit.length} de ${rows.length}` : rows.length} tools={(find || add) && <>{find && <SearchBox label={`Buscar em ${spec.l}`} placeholder="Buscar" value={q} onChange={setQ} />}<Actions list={spec.add} view={view} open={open} small={false} /></>}>
@@ -253,7 +256,7 @@ export function OpsPage({ spec }: { spec: AreaSpec }) {
   const lists = (spec.lists || []).filter((l) => !l.when || (base.view && l.when(base.view))), [tab, setTab] = useState(lists[0]?.k || ''), cur = lists.find((l) => l.k === tab) || lists[0];
   return <div className="dk-page"><Header spec={spec} ops={base} />
     {base.error ? <Alert tone="danger">{base.error} <button className="underline min-h-11" onClick={() => void base.reload()}>Tentar novamente</button></Alert> : !base.view ? <Spinner /> : <>
-      {spec.top?.(base.view, x, ops)}<Tabs list={lists.map((l) => [l.k, l.l])} value={cur?.k || ''} set={setTab} />{cur && <div id="ops-panel" role={lists.length > 1 ? 'tabpanel' : undefined} aria-labelledby={lists.length > 1 ? 'ops-tab-' + cur.k : undefined}><List key={cur.k} spec={cur} view={base.view} x={x} open={dlg.open} /></div>}</>}
+      {spec.top?.(base.view, x, ops)}<Tabs list={lists.map((l) => [l.k, l.l])} value={cur?.k || ''} set={setTab} />{cur && <div id="ops-panel" role={lists.length > 1 ? 'tabpanel' : undefined} aria-labelledby={lists.length > 1 ? 'ops-tab-' + cur.k : undefined}><List key={cur.k} spec={cur} view={base.view} x={x} open={dlg.open} area={spec.area} /></div>}</>}
     {dlg.node}</div>;
 }
 

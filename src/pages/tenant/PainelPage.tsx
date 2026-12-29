@@ -6,11 +6,16 @@ import { navigate, onLink, query, useQuery } from '../../lib/router';
 import { dateTime } from '../../lib/format';
 import { Alert, Button, Card, Empty, Spinner } from '../../components/ui';
 import { Analysis } from './PainelAnalise';
+import { insightClick, type InsightRequest } from '../../components/insight/open';
 import { HeadSlot, PushSlot } from './atlantico/context';
 
 const n = (v: unknown) => Number(v || 0).toLocaleString('pt-BR');
 
-function Kpi({ label, value, hint, href, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; href?: string; tone?: 'warning' | 'danger' }) {
+type Detail = Pick<InsightRequest, 'card' | 'args' | 'hrefLabel'> & { icon?: React.ElementType };
+/** Clique abre o detalhe; o endereço de sempre continua no cartão e dentro do pop-up. */
+const detail = (d: Detail | undefined, x: Omit<InsightRequest, 'from'>) => (e: React.MouseEvent<HTMLElement>) => { if (!d || !insightClick({ ...x, ...d })(e)) onLink(e as React.MouseEvent<HTMLAnchorElement>); };
+
+function Kpi({ label, value, hint, href, tone, open }: { label: string; value: React.ReactNode; hint?: React.ReactNode; href?: string; tone?: 'warning' | 'danger'; open?: Detail }) {
   const body = (
     <>
       <p className="text-xs text-muted">{label}</p>
@@ -19,14 +24,14 @@ function Kpi({ label, value, hint, href, tone }: { label: string; value: React.R
     </>
   );
   return href
-    ? <a href={href} onClick={onLink} className="block rounded-2xl border border-line bg-surface p-4 hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-accent">{body}</a>
+    ? <a href={href} onClick={detail(open, { title: label, value, tone: tone || 'neutral', href })} data-insight={open?.card} aria-haspopup={open ? 'dialog' : undefined} className="block rounded-2xl border border-line bg-surface p-4 hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-accent">{body}</a>
     : <Card>{body}</Card>;
 }
 
 /** Indicador da operação: rótulo, valor e observação do servidor, com ícone decorativo. */
-function Indicator({ label, value, hint, href, tone, icon: Icon }: { label: string; value: React.ReactNode; hint: React.ReactNode; href: string; tone: 'action' | 'warning' | 'neutral'; icon: React.ElementType }) {
+function Indicator({ label, value, hint, href, tone, icon: Icon, open }: { label: string; value: React.ReactNode; hint: React.ReactNode; href: string; tone: 'action' | 'warning' | 'neutral'; icon: React.ElementType; open: Detail }) {
   return (
-    <a href={href} onClick={onLink} className="at-kpi" data-tone={tone}>
+    <a href={href} onClick={detail(open, { title: label, value, tone, icon: Icon, href })} data-insight={open.card} aria-haspopup="dialog" className="at-kpi" data-tone={tone}>
       <span className="at-chip" aria-hidden><Icon /></span>
       <p className="at-kpi-label">{label}</p>
       <p className="at-kpi-value">{value}</p>
@@ -44,10 +49,10 @@ function ConciergeKpis() {
   if (!k) return null;
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-tour="painel-portaria">
-      <Kpi label="Visitas (30 dias)" value={n(k.visits)} hint={`${n(k.by_method?.qr)} por convite · ${n(k.by_method?.manual)} sem convite`} href={`${base}/visitantes?aba=historico`} />
-      <Kpi label="Entradas negadas" value={n(k.denied)} tone={k.denied ? 'warning' : undefined} hint="pessoas bloqueadas" href={`${base}/visitantes?aba=historico`} />
-      <Kpi label="Convites criados" value={n(k.passes_created)} hint={k.avg_stay_minutes ? `permanência média ${n(k.avg_stay_minutes)} min` : 'últimos 30 dias'} />
-      {k.open_incidents !== null && <Kpi label="Ocorrências abertas" value={n(k.open_incidents)} tone={k.open_incidents ? 'danger' : undefined} href={`${base}/visitantes?aba=ocorrencias`} />}
+      <Kpi label="Visitas (30 dias)" value={n(k.visits)} hint={`${n(k.by_method?.qr)} por convite · ${n(k.by_method?.manual)} sem convite`} href={`${base}/visitantes?aba=historico`} open={{ card: 'visits', icon: UserCheck }} />
+      <Kpi label="Entradas negadas" value={n(k.denied)} tone={k.denied ? 'warning' : undefined} hint="pessoas bloqueadas" href={`${base}/visitantes?aba=historico`} open={{ card: 'denied', icon: Ban }} />
+      <Kpi label="Convites criados" value={n(k.passes_created)} hint={k.avg_stay_minutes ? `permanência média ${n(k.avg_stay_minutes)} min` : 'últimos 30 dias'} href={`${base}/visitantes?aba=convites`} open={{ card: 'passes', icon: CalendarDays }} />
+      {k.open_incidents !== null && <Kpi label="Ocorrências abertas" value={n(k.open_incidents)} tone={k.open_incidents ? 'danger' : undefined} href={`${base}/visitantes?aba=ocorrencias`} open={{ card: 'incidents', icon: TriangleAlert }} />}
     </div>
   );
 }
@@ -113,16 +118,16 @@ function Operation() {
   const rejected = flags.filter((f) => f.rejected_at).length;
   const unidentified = flags.filter((f) => f.unidentified_reason && !f.rejected_at).length;
   // Prioridade: ação que bloqueia pessoas > risco físico > comunicação > administrativo.
-  const items: [number, string, string, string, React.ElementType, string][] = ([
-    [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`, Ban, 'danger'],
-    [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`, UserRoundSearch, 'warning'],
-    [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`, UserCheck, 'warning'],
-    [a.stale_packages, `Encomendas aguardando há ${d.stale_hours} h ou mais`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`, Clock3, 'warning'],
-    [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`, Warehouse, 'warning'],
-    [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, MailWarning, 'danger'],
-    [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, FileWarning, 'danger'],
-    [a.preregistered, 'Pré-registros antigos do totem a conferir', 'Conferir', `${base}/portaria`, ClipboardCheck, 'warning'],
-  ] as [number, string, string, string, React.ElementType, string][]).filter(([c]) => c > 0);
+  const items: [number, string, string, string, React.ElementType, string, string, object?][] = ([
+    [rejected, 'Encomendas recusadas pelo morador — devolver', 'Ver na portaria', `${base}/portaria?aba=buscar`, Ban, 'danger', 'rejected'],
+    [t.can('approve') ? unidentified : 0, 'Encomendas com morador não identificado', 'Destinar', `${base}/pessoas?aba=nao-identificado`, UserRoundSearch, 'warning', 'unidentified'],
+    [a.access_requests, 'Solicitações de cadastro aguardando aprovação', 'Revisar', `${base}/pessoas?aba=solicitacoes`, UserCheck, 'warning', 'access_requests'],
+    [a.stale_packages, `Encomendas aguardando há ${d.stale_hours} h ou mais`, 'Ver lista', `${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`, Clock3, 'warning', 'stale', { hours: d.stale_hours }],
+    [a.near_capacity, 'Locais de guarda com 85% ou mais de ocupação', 'Ver locais', `${base}/configuracoes?m=operacao`, Warehouse, 'warning', 'occupancy'],
+    [a.notification_failures, 'Avisos com falha final (WhatsApp, e-mail ou push)', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, MailWarning, 'danger', 'notification_failures'],
+    [a.receipt_failures, 'Comprovantes em PDF com falha', 'Diagnóstico', `${base}/configuracoes?m=integracoes`, FileWarning, 'danger', 'receipt_failures'],
+    [a.preregistered, 'Pré-registros antigos do totem a conferir', 'Conferir', `${base}/portaria`, ClipboardCheck, 'warning', 'preregistered'],
+  ] as [number, string, string, string, React.ElementType, string, string, object?][]).filter(([c]) => c > 0);
   const pend = items.reduce((s, [c]) => s + c, 0);
   return (
     <div className="at-overview">
@@ -134,13 +139,13 @@ function Operation() {
         </div>
         {items.length === 0 ? <p className="at-hero-empty">Nada pendente agora.</p> : (
           <ul>
-            {items.map(([c, label, cta, href, Icon, tone]) => {
-              const [text, detail] = label.split(/ (?=\()/);
+            {items.map(([c, label, cta, href, Icon, tone, card, args]) => {
+              const [text, extra] = label.split(/ (?=\()/);
               return (
                 <li key={label} data-tone={tone} data-first={label.startsWith('Encomendas recusadas') || undefined}>
                   <span className="at-hero-icon" aria-hidden><Icon /></span>
                   <strong>{n(c)}</strong>
-                  <span className="at-hero-text">{text}{detail && <small> {detail}</small>}</span>
+                  <button type="button" className="at-hero-text in-open" aria-haspopup="dialog" data-insight-row={card} onClick={insightClick({ card, args: args as Record<string, unknown>, title: text, value: n(c), tone: tone as 'warning' | 'danger', icon: Icon, href, hrefLabel: cta })}>{text}{extra && <small> {extra}</small>}</button>
                   <a href={href} onClick={onLink}>{cta}<ArrowUpRight aria-hidden /></a>
                 </li>
               );
@@ -152,9 +157,9 @@ function Operation() {
       <div className="at-grid">
         <div className="at-primary">
           <div className="at-kpis" data-tour="painel-kpis">
-            <Indicator icon={Package} tone="action" label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} />
-            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Há ${d.stale_hours} h ou mais`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`} />
-            <Indicator icon={Warehouse} tone="neutral" label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} />
+            <Indicator icon={Package} tone="action" label="Aguardando retirada agora" value={n(d.waiting_now)} hint={d.unstored_now ? `${d.unstored_now} sem local de guarda` : 'na portaria'} href={`${base}/relatorios?status=PENDENTES`} open={{ card: 'waiting' }} />
+            <Indicator icon={Clock3} tone={d.stale_now ? 'warning' : 'neutral'} label={`Há ${d.stale_hours} h ou mais`} value={n(d.stale_now)} hint="aguardando retirada" href={`${base}/relatorios?status=PENDENTES&antigas=1&horas=${d.stale_hours}`} open={{ card: 'stale', args: { hours: d.stale_hours } }} />
+            <Indicator icon={Warehouse} tone="neutral" label="Ocupação dos locais" value={pct === null ? '—' : `${pct}%`} hint={occ.capacity ? `${n(occ.used)} de ${n(occ.capacity)} vagas` : 'Capacidade não definida'} href={`${base}/configuracoes?m=operacao`} open={{ card: 'occupancy', hrefLabel: 'Ajustar locais' }} />
           </div>
           {t.hasModule('visitors') && <div className="at-visitors"><ConciergeKpis /></div>}
           <Card className="at-activity">
@@ -165,7 +170,7 @@ function Operation() {
                 {d.recent.map((r: any) => (
                   <li key={r.id + r.kind} data-kind={r.kind}>
                     <span className="at-move"><span className="at-chip" aria-hidden>{r.kind === 'picked' ? <ArrowUpRight /> : <PackageOpen />}</span>{r.kind === 'picked' ? 'Retirada' : 'Recebida'}</span>
-                    <span className="at-dot"> · </span><span className="at-unit">{r.unit || '—'}</span><span className="at-dot"> · </span><span className="at-from">{r.carrier}</span>
+                    <span className="at-dot"> · </span><button type="button" className="at-unit in-open" aria-haspopup="dialog" aria-label={`Ver detalhes da movimentação de ${r.unit || 'unidade não informada'}`} onClick={insightClick({ card: 'today', title: 'Movimento de hoje', value: n(d.received_today + d.picked_today), tone: 'action', icon: CalendarDays, href: `${base}/relatorios`, item: { id: r.id, unit: r.unit, carrier: r.carrier, at: r.at } })}>{r.unit || '—'}</button><span className="at-dot"> · </span><span className="at-from">{r.carrier}</span>
                     <span className="at-when">{dateTime(r.at, t.tenant.timezone)}</span>
                   </li>
                 ))}
@@ -176,7 +181,7 @@ function Operation() {
 
         <div className="at-secondary">
           <Card className="at-today">
-            <h2><CalendarDays aria-hidden />Hoje</h2>
+            <h2><CalendarDays aria-hidden /><button type="button" className="in-open" aria-haspopup="dialog" data-insight-row="today" onClick={insightClick({ card: 'today', title: 'Movimento de hoje', value: n(d.received_today + d.picked_today), tone: 'action', icon: CalendarDays, href: `${base}/relatorios` })}>Hoje</button></h2>
             <dl><div><dt>Recebidas</dt><dd>{n(d.received_today)}</dd></div><div><dt>Retiradas</dt><dd>{n(d.picked_today)}</dd></div></dl>
             <div className="at-today-actions">
               {t.isStaff && <Button onClick={() => navigate(`${base}/portaria?aba=receber`)}><PackagePlus className="w-4 h-4" aria-hidden /> Receber</Button>}
@@ -195,7 +200,7 @@ function Operation() {
                   const p = Math.round((o.used / o.capacity) * 100);
                   return (
                     <li key={o.id}>
-                      <div className="flex justify-between text-sm gap-2"><span className="min-w-0 break-words">{[o.rack, o.shelf].filter(Boolean).join(' › ') || o.code}{o.is_contingency ? ' (contingência)' : ''}</span><span className="tabular-nums shrink-0">{o.used}/{o.capacity}</span></div>
+                      <div className="flex justify-between text-sm gap-2"><button type="button" className="in-open min-w-0 break-words" aria-haspopup="dialog" data-insight-row="location" onClick={insightClick({ card: 'location', args: { id: o.id }, title: `Local ${[o.rack, o.shelf].filter(Boolean).join(' › ') || o.code}`, value: `${o.used}/${o.capacity}`, tone: p >= 85 ? 'danger' : 'neutral', icon: Warehouse, href: `${base}/configuracoes?m=operacao`, hrefLabel: 'Ajustar locais' })}>{[o.rack, o.shelf].filter(Boolean).join(' › ') || o.code}{o.is_contingency ? ' (contingência)' : ''}</button><span className="tabular-nums shrink-0">{o.used}/{o.capacity}</span></div>
                       <div className="h-2 rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Ocupação ${o.code}: ${p}%`}>
                         <div className={`h-full ${p >= 100 ? 'bg-danger' : p >= 85 ? 'bg-warning' : 'bg-secondary'}`} style={{ width: `${Math.min(p, 100)}%` }} />
                       </div>

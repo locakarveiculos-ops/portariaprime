@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export async function createDb({ seed = false, before = null, skip = null, legacyPlans = true } = {}) {
   const dir = join(root, 'supabase/migrations');
   // PP_E75=encomendas: durante a construção, só as migrations comuns e as do próprio grupo.
-  const mine = process.env.PP_E75 && new RegExp(`_e75_(core|correcoes|${process.env.PP_E75})`);
+  const mine = process.env.PP_E75 && new RegExp(`_e75_(core|correcoes|painel|${process.env.PP_E75})`);
   const files = readdirSync(dir).filter((f) => f.endsWith('.sql') && (!mine || !f.includes('_e75_') || mine.test(f)) && (!before || f < before) && !skip?.test(f)).sort();
   const db = await migrated([['supabase-shim', join(root, 'tests/db/supabase-shim.sql')], ...files.map((f) => [f, join(dir, f)])]);
   await db.exec(`insert into app.config values ('test_clock', 'on')`);

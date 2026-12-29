@@ -1,5 +1,6 @@
 import { STORAGE, nowIso, store, type Pkg } from './store';
 import { admin, PENDING, tenant, unitText, WAITING, type Handler } from './rpc';
+import { PAINEL_HANDLERS } from './rpc-painel';
 
 /** Painel do síndico calculado do mesmo store que a portaria e o morador usam. */
 const TZ = 'America/Sao_Paulo';
@@ -38,6 +39,7 @@ function ranking(pk: Pkg[], from: string, to: string, prevFrom: string, prevTo: 
 }
 
 export const DASH_HANDLERS: Record<string, Handler> = {
+  ...PAINEL_HANDLERS,
   dashboard_operation: (a) => {
     tenant(a); admin();
     const now = nowIso(), today = ymd(now);

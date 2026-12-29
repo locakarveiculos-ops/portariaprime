@@ -101,8 +101,10 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
  * Pop-up. Com `footer` vira passo a passo: no celular ocupa a tela inteira, o conteúdo rola no meio e os
  * botões de ação ficam fixos embaixo (acima da barra do aparelho). `step` é o texto da etapa atual.
  */
-export function Modal({ title, step, onClose, children, wide, footer }: {
+export function Modal({ title, step, onClose, children, wide, footer, head, look, style, leaving }: {
   title: string; step?: string; onClose: () => void; children: React.ReactNode; wide?: boolean; footer?: React.ReactNode;
+  /** Aparência própria (detalhe dos cartões): cabeçalho no lugar do título, atributo para o tema e saída animada. */
+  head?: React.ReactNode; look?: string; style?: React.CSSProperties; leaving?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -141,13 +143,13 @@ export function Modal({ title, step, onClose, children, wide, footer }: {
     return () => { document.removeEventListener('keydown', onKey); prev?.focus(); };
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" data-look={look} data-leaving={leaving || undefined}
       // Passo a passo e formulário já preenchido não fecham com toque fora: evita perder o que foi digitado.
       onMouseDown={(e) => !footer && !filled.current && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} onInput={() => { filled.current = true; }}
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} data-look={look} style={style} onInput={() => { filled.current = true; }}
         className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} ${footer ? 'h-full sm:h-auto' : 'max-h-[92dvh] rounded-t-2xl'} sm:max-h-[92dvh] flex flex-col sm:rounded-2xl bg-surface border border-line shadow-float`}>
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="font-semibold text-text">{title}{step && <span className="block text-xs font-normal text-muted" aria-live="polite">{step}</span>}</h2>
+          {head ?? <h2 className="font-semibold text-text">{title}{step && <span className="block text-xs font-normal text-muted" aria-live="polite">{step}</span>}</h2>}
           <button type="button" onClick={onClose} className="min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-surface-2" aria-label="Fechar"><X className="w-5 h-5" /></button>
         </div>
         <div ref={body} tabIndex={-1} className="p-4 flex-1 min-h-0 overflow-y-auto outline-none">{children}</div>

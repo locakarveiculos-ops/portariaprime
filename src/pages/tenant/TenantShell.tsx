@@ -16,6 +16,7 @@ import { useTour } from '../../components/TourGuide';
 import { articleFor } from '../../lib/help';
 import { loadProgress, saveProgress, toursFor } from '../../lib/tours';
 import { AtlanticoShell } from './atlantico/AtlanticoShell';
+import { InsightHost } from '../../components/insight/InsightHost';
 import { PrimeShell } from '../prime/PrimeShell';
 import { useNav, VISIT_SECTIONS, visitSection } from './nav';
 
@@ -141,7 +142,7 @@ export function TenantShell({ area, children }: { area: string; children: React.
 
   if (admin) return (
     <AtlanticoShell name={name} logo={logo} title={title || name} groups={groups} tabs={tabs} menu={menu} collapsed={collapsed} onToggle={toggleCollapsed}
-      help={help} push={push} notices={notices} context={<><ShiftCountdown /><p>Painel do síndico</p></>} actions={actions}>{children}</AtlanticoShell>
+      help={help} push={push} notices={notices} context={<><ShiftCountdown /><p>Painel do síndico</p></>} actions={actions}>{children}<InsightHost /></AtlanticoShell>
   );
 
   return (

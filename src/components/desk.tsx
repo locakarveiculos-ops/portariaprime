@@ -2,7 +2,8 @@
  * Peças de tela do atendimento (padrão Atlântico), usadas pela portaria, pelo síndico e pelas áreas da equipe.
  * Só apresentação: nenhuma busca dados, confere permissão ou grava. As cores vêm dos temas de cada moldura (--c-* e --dk-*).
  */
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
+import { insightClick, insightReady, watchInsight } from './insight/open';
 import { ChevronDown, ChevronRight, ListFilter, Search } from 'lucide-react';
 import { Button, Modal } from './ui';
 import { onLink } from '../lib/router';
@@ -91,9 +92,10 @@ export function Note({ icon: Icon, tone = 'neutral', children }: { icon: IconTyp
   return <p className="dk-note" data-tone={tone}><Icon aria-hidden /><span>{children}</span></p>;
 }
 /** Número que leva à lista correspondente. */
-export function Stat({ icon: Icon, tone = 'blue', label, value, hint, href }: { icon: IconType; tone?: DeskTone; label: string; value: React.ReactNode; hint?: React.ReactNode; href?: string }) {
+export function Stat({ icon: Icon, tone = 'blue', label, value, hint, href, detail }: { icon: IconType; tone?: DeskTone; label: string; value: React.ReactNode; hint?: React.ReactNode; href?: string; /** Chave do detalhe: para a administração, o cartão abre o pop-up. */ detail?: string }) {
+  const admin = useSyncExternalStore(watchInsight, insightReady, () => false) && !!detail, open = insightClick({ card: detail, title: label, value, tone: tone === 'red' ? 'danger' : tone === 'amber' ? 'warning' : 'neutral', icon: Icon, href });
   const body = <><span className="dk-tile" data-tone={tone} aria-hidden><Icon strokeWidth={1.8} /></span><span className="dk-stat-text"><span className="dk-stat-label">{label}</span><strong>{value}</strong>{hint && <span className="dk-small">{hint}</span>}</span>{href && <ChevronRight className="dk-go" aria-hidden />}</>;
-  return href ? <a href={href} onClick={onLink} className="dk-stat">{body}</a> : <div className="dk-stat">{body}</div>;
+  return href ? <a href={href} onClick={(e) => { if (!admin || !open(e)) onLink(e); }} data-insight={admin ? detail : undefined} aria-haspopup={admin ? 'dialog' : undefined} className="dk-stat">{body}</a> : <div className="dk-stat">{body}</div>;
 }
 
 /** Confirmação curta: “Voltar” não grava; a ação final roda uma vez e fica bloqueada enquanto aguarda a resposta. */
