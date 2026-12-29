@@ -6,7 +6,7 @@ import { chromium } from '@playwright/test';
 
 const APP = process.env.APP || 'http://127.0.0.1:3060', { SHOTS } = process.env, ORIGIN = new URL(APP).origin; assert.ok(['127.0.0.1', 'localhost'].includes(new URL(APP).hostname)); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'msedge' });
-const VIEWS = [[1366, 900, 'light', false], [1366, 900, 'dark', false], [390, 844, 'light', false], [320, 640, 'dark', true]];
+const VIEWS = ([[1366, 900, 'light', false], [1366, 900, 'dark', false], [390, 844, 'light', false], [320, 640, 'dark', true]]).filter((v) => !process.env.W || process.env.W === String(v[0]));
 try {
   for (const [w, h, theme, calm] of VIEWS) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 600, hasTouch: w < 600, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', serviceWorkers: 'block', reducedMotion: calm ? 'reduce' : 'no-preference' });

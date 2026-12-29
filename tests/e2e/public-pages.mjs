@@ -31,7 +31,9 @@ try {
   await page.getByRole('link', { name: /Tutorial completo para morador/ }).waitFor();
   await page.getByRole('heading', { name: 'Receba uma proposta competitiva' }).waitFor();
   await page.getByRole('heading', { name: 'Tenho um orçamento para comparar' }).waitFor();
-  await page.locator('#planos').getByText('Profissional', { exact: true }).first().waitFor();
+  // Catálogo vigente: faixas por unidades desde 16/12/2026 (20261216000100) e PLANO 99 desde 25/12/2026 (20261224000100).
+  await page.locator('#planos').getByText('PLANO 99', { exact: false }).first().waitFor();
+  assert.equal(await page.locator('#planos').getByText('Profissional', { exact: true }).count(), 0, 'plano antigo fora da venda');
   // "Modo Portaria Exclusiva" é o nome do produto (aprovado, em produção desde 29/10/2026); a regra
   // continua barrando "exclusividade"/"exclusivo do mercado" e afins.
   const text = (await page.locator('body').innerText()).toLowerCase().replace(/(modo )?portaria exclusiva/g, '');
@@ -70,7 +72,7 @@ try {
   await page.getByText(/não encontrada|inválid|vencid|indisponível/i).first().waitFor();
 
   step('/planos: ciclos com desconto, contrato preenchido ao vivo e pedido com preço do servidor');
-  await page.goto(`${APP}/planos?plano=profissional&ciclo=yearly`);
+  await page.goto(`${APP}/planos?plano=plano_300&ciclo=yearly&unidades=260`);
   assert.equal(await robots(), null, '/planos indexável');
   await page.getByRole('radio', { name: /Anual.*−15%/ }).waitFor();
   await page.getByRole('radio', { name: /Trimestral.*−5%/ }).waitFor();
