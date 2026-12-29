@@ -1,0 +1,7 @@
+servidor rpc('visitor_check_out' 3 -> 1
+servidor rpc('visitor_pass_revoke' 1 -> 2
+acesso t.isStaff 29 -> 22
+acesso t.hasModule('concierge') 4 -> 3
+acesso t.hasModule('visitors') 6 -> 8
+acesso link.role==='admin' 7 -> 9
+acesso t.can('approve') 10 -> 8

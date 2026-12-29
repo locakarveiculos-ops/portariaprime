@@ -1,0 +1,7 @@
+admin auditoria-portaria títulos: []
+admin configuracoes?m=integracoes títulos: []
+admin configuracoes?m=plano títulos: []
+66 × mudança pedida: aba interna virou item do menu, com o mesmo endereço
+43 × mudança pedida: chegada só no atendimento (Visitantes) e em Convites
+20 × mudança pedida: tutorial fica no menu lateral
+diferenças a explicar: 3

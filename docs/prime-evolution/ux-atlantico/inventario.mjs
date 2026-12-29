@@ -14,7 +14,7 @@ const ROTAS = {
 };
 const slug = (s) => s.normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
 const browser = await chromium.launch({ channel: 'msedge' }), out = {}, erros = [];
-const settle = async (p) => { let last = null, same = 0; for (let i = 0; i < 100 && same < 3; i++) { const now = await p.evaluate(() => document.body.textContent + document.querySelectorAll('.animate-spin').length); same = now === last ? same + 1 : 0; last = now; await p.waitForTimeout(60); } };
+const settle = async (p) => { let last = null, same = 0; await p.waitForFunction(() => document.querySelector('main h1, header h1') && !document.querySelector('.animate-spin'), null, { timeout: 15000 }).catch(() => {}); for (let i = 0; i < 100 && same < 3; i++) { const now = await p.evaluate(() => document.body.textContent + document.querySelectorAll('.animate-spin').length); same = now === last ? same + 1 : 0; last = now; await p.waitForTimeout(60); } };
 const tela = (p) => p.evaluate(() => {
   const see = (e) => e.getClientRects().length > 0, name = (e) => (e.getAttribute('aria-label') || (e.matches('input,select,textarea') ? e.labels?.[0]?.textContent || e.placeholder : e.textContent) || '').replace(/\s+/g, ' ').trim();
   const roots = [...document.querySelectorAll('main, header, [role="dialog"]')].filter((e) => !e.parentElement.closest('main, header, [role="dialog"]') && see(e));

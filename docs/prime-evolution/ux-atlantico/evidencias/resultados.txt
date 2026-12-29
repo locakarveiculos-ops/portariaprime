@@ -1,0 +1,100 @@
+## Revisão f3cfe89: tipos, build, banco, telas e áreas
+revisão f3cfe8971739e7e0680fa987757774e48a46eb71 árvore a3e7c5dd7a1d1322d32dd543aa57df907fa298ba limpa=sim
+## portões 20:23:42
+Código testado: f3cfe8971739e7e0680fa987757774e48a46eb71 árvore a3e7c5dd7a1d1322d32dd543aa57df907fa298ba
+typecheck saida=0 (179 s)
+build saida=0 (88 s)
+test:db saida=0 (1654 s) ℹ tests 334 ℹ pass 333 ℹ fail 0 ℹ skipped 1 
+test:api saida=1 (450 s) ℹ tests 430 ℹ pass 427 ℹ fail 1 ℹ skipped 2 
+test:operations saida=0 (34 s) 1366 central OK
+test:pwa saida=0 (36 s) PASS: novo worker oferece atualização; preserva rascunho até o clique; clique recarrega.
+pwa: troca da versão publicada para esta saida=0 (20 s) PASS: novo worker oferece atualização; preserva rascunho até o clique; clique recarrega.
+FIM-PORTOES
+## telas 21:04:50
+build=0
+prime-modules-off saida=0 (84 s)
+ux-atlantico (partes 1,2,3,4,5) saida=0 (92 s)
+ux-atlantico (partes 7) saida=0 (210 s)
+ux-atlantico (partes 8) saida=0 (238 s)
+ux-atlantico (partes 6) saida=0 (386 s)
+modules-demo saida=0 (35 s)
+portaria-v3-demo saida=0 (29 s)
+concierge-p1-demo saida=0 (25 s)
+demo-offline saida=0 (42 s)
+themes-demo saida=0 (16 s)
+sindico-atlantico (partes 1,2,3,4,5,6,7,8) saida=0 (273 s)
+sindico-atlantico (partes 9,10,11,12) saida=0 (65 s)
+super-admin-grafite saida=0 (145 s)
+portaria-morador-prime (partes 1,2,3,4,5,6,7) saida=0 (293 s)
+portaria-morador-prime (partes 8,9,10,11,12) saida=0 (388 s)
+resident-qr-contrast saida=1, com Vite 0 (48 s)
+tier-admin saida=0 (23 s)
+tier-offers saida=0 (111 s)
+tier-pricing saida=0 (23 s)
+comodato-admin saida=0 (8 s)
+meta-costs-admin saida=0 (14 s)
+ocr-pilot-admin saida=0 (10 s)
+package-corrections saida=0 (28 s)
+sindico-encomendas-demo saida=0 (25 s)
+package-release-demo saida=1, com Vite 0 (24 s)
+pickup-photo-camera saida=1, com Vite 0 (38 s)
+pickup-photo-kiosk saida=1, com Vite 0 (50 s)
+device-ocr-ui saida=0 (18 s)
+portaria-ocr-review saida=1, com Vite 0 (36 s)
+portaria-steps-mobile saida=0 (13 s)
+portaria-suggestions saida=0 (8 s)
+batch-forty saida=1, com Vite 0 (33 s)
+batch-receive saida=0 (28 s)
+announcements-demo saida=0 (10 s)
+announcement-files-demo saida=0 (15 s)
+announcement-video-popup-demo saida=1, com Vite 0 (11 s)
+carriers-demo saida=0 (6 s)
+install-app-demo saida=0 (7 s)
+whatsapp-chat-demo saida=0 (4 s)
+assistant-demo saida=1, com Vite 1 (48 s)
+public-pages saida=1, com Vite 1 (93 s)
+landing-prime saida=0 (263 s)
+planos-digitacao-impressao saida=0 (26 s)
+FIM-TELAS
+## áreas 22:01:38
+areas=0
+ok   PP-50 · morador/biometria/dark
+154/154 telas; erros de console/rede: 0
+## FIM-FINAL 22:13:44
+
+## Revisão d65a141 (src igual a f3cfe89): API e bancada integrada
+revisão d65a141a70c2c3a302e4af6a179610f7115722d6 limpa=sim
+test:api saida=0 (267 s) ℹ tests 430 ℹ pass 428 ℹ fail 0 ℹ skipped 2 
+## stack 23:02:33
+Stack pronta em http://127.0.0.1:54321 (.env.stack.local gravado).
+build-stack=0
+app 200
+3018 200
+ok     supabase-real (10 s)
+ok     jornada (32 s)
+ok     cadastro (51 s)
+ok     totem (33 s)
+ok     termo (79 s)
+ok     divulgacao (77 s)
+ok     painel (17 s)
+ok     concorrencia (14 s)
+ok     jornadas (456 s)
+ok     administracao (102 s)
+ok     offline (41 s)
+ok     inclusao (37 s)
+ok     formularios (341 s)
+ok     carga (215 s)
+## troca de aba 23:29:36
+preparo=0
+tab-switch=1
+## medições 23:29:44
+ok     carga (192 s)
+ok     carga (217 s)
+disputa de avisos=0 39 de 39 disputas com uma rodada só
+drill=0
+verify=0 PASS recuperação: 317 tabelas, 75734 linhas, 81 objetos, backup 43.4 s, restauração 53.5 s, RTO 98 s, RPO 43 s.
+drill-com-carga=0
+verify-com-carga=0 PASS recuperação: 317 tabelas, 75738 linhas, 81 objetos, backup 73.2 s, restauração 40.7 s, RTO 90 s, RPO 73 s.
+Stack encerrada.
+## FIM-2 23:44:57
+tab-switch=0 (repetido com o Chrome instalado: CHROME_BIN)
