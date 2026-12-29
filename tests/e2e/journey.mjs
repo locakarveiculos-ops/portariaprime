@@ -159,7 +159,7 @@ try {
   await p.getByText('Escolha o local e confirme').waitFor();
   await p.getByText(/Guardei fisicamente em/).click();
   await p.getByRole('button', { name: 'Salvar e avançar' }).click();
-  await p.getByText(/Moradores da unidade avisados/).waitFor();
+  { const said = p.getByRole('region', { name: 'Situação do aviso' }); await said.getByText(/na fila de envio|Aparece para o morador|Registrada no aplicativo/).first().waitFor(); assert.equal(await p.getByText(/moradores.*avisados/i).count(), 0, 'E3: nada é dado como avisado sem prova'); }
   await shot(p, 'recebimento');
   await p.getByRole('button', { name: 'Encerrar recebimento' }).click();
   await p.getByRole('list', { name: 'Encomendas recebidas' }).getByText(/101/).waitFor();

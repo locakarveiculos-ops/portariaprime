@@ -84,7 +84,7 @@ try {
   step('aba Análise: números da tela conferem com a definição');
   await s.goto(`${APP}/c/${slug}/painel`);
   await s.getByRole('tab', { name: /Análise/ }).click();
-  const kpi = async (label) => (await s.locator('p.text-xs').filter({ hasText: new RegExp('^' + label + '$') }).first().locator('xpath=following-sibling::p[1]').innerText()).trim();
+  const kpi = async (label) => (await s.locator('p.text-xs, [data-insight] > span.text-xs').filter({ hasText: new RegExp('^' + label + '$') }).first().locator('xpath=following-sibling::*[1]').innerText()).trim();
   await s.getByText('Recebidas no período', { exact: true }).first().waitFor();
   const got = {};
   for (const l of ['Recebidas no período', 'Entregues no período', 'Aguardando retirada agora', 'Unidades movimentadas', 'Taxa de retirada']) got[l] = await kpi(l).catch(() => '?');

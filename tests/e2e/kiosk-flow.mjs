@@ -108,7 +108,7 @@ await ev(`(() => { const s = document.querySelector('select'); if (s && [...s.op
 await click('button', 'Salvar e avançar'); await sleep(800);
 await ev(`(() => { const c = [...document.querySelectorAll('label')].find((l) => l.textContent.includes('Guardei fisicamente'))?.querySelector('input'); if (c && !c.checked) c.click(); return true; })()`);
 await click('button', 'Salvar e avançar');
-await waitFor(() => hasText('Moradores da unidade avisados'), 30000, 'registro confirmado');
+await waitFor(() => hasText('Aviso ao morador'), 30000, 'registro confirmado');
 save('21-registrada');
 assert.ok(await click('button', 'Encerrar recebimento'));
 await waitFor(() => hasText('Resumo do recebimento'), 10000, 'resumo');

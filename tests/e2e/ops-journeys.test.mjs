@@ -36,10 +36,16 @@ test('PP-01 PP-06 · 24 combinações: o perfil só sugere; menu e servidor segu
 async function accept(w, p, { unavailable = [] } = {}) {
   await area(p, APP, w, 'implantacao', 'Entrada em operação'); await tab(p, 'Jornada de teste'); await p.getByRole('button', { name: 'Assinar aceite interno' }).click(); await assert.rejects(submit(p, { Responsável: 'Carla Síndica' }, 'Assinar aceite interno'), /Conclua a jornada/); await discard(p);
   const { steps } = await w.view(w.sind, 'setup'); for (const s of steps) { const li = p.locator('main li').filter({ hasText: s.label }); await li.getByRole('button', { name: 'Registrar' }).click(); await submit(p, unavailable.includes(s.key) ? { Resultado: 'Indisponível agora', Causa: 'Equipamento ainda não homologado' } : { Resultado: 'Funcionou' }); await li.getByText(unavailable.includes(s.key) ? 'Indisponível' : 'Funcionou').waitFor(); }
+  // Operação remota: sem operador e supervisão o aceite é recusado; com os dois, segue.
+  if ((await w.view(w.sind, 'setup')).guide?.operation === 'remota' || w.remote) {
+    await p.getByRole('button', { name: 'Assinar aceite interno' }).click(); await assert.rejects(submit(p, { Responsável: 'Carla Síndica', 'Conheço as funções indisponíveis': true }, 'Assinar aceite interno'), /operador autorizado e supervisão/); await discard(p);
+    const { data } = await svc.from('tenant_memberships').select('id').eq('tenant_id', w.T).eq('user_id', w.por2.id).single(); await w.sind.rpc('prime_operator_set', { p_tenant: w.T, p_member: data.id, p_enabled: true }); await w.act(w.sind, 'remote_desk', 'settings', { supervisor: w.sind.id, sla_minutes: 10, urgent_minutes: 3 });
+  }
   await p.getByRole('button', { name: 'Assinar aceite interno' }).click(); await submit(p, { Responsável: 'Carla Síndica', 'Conheço as funções indisponíveis': true }, 'Assinar aceite interno'); await see(p, /Aceite de Carla Síndica/);
 }
 const start = async (name, profile, operation) => {
   const w = await condo({ name, modules: ['setup_guide'] }); await w.act(w.sind, 'setup', 'profile', { profile, operation, use_suggestion: true }); const { suggested } = await w.view(w.sind, 'setup'); for (const m of suggested) await w.set(m, true); await w.act(w.sind, 'alerts', 'duty_add', { user_id: w.por2.id, position: 1, phone: '11900000012' });
+  w.remote = operation === 'remota';
   return { w, a: await session(w, w.sind), p: await session(w, w.por), m: await session(w, w.mor, 390) };
 };
 const finish = async (...pages) => { for (const p of pages) { assert.deepEqual(p.errors, []); await p.context().close(); } };

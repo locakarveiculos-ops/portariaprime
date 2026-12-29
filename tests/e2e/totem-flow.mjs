@@ -116,7 +116,7 @@ try {
   await page.getByText('Escolha o local e confirme').waitFor();
   await page.getByText(/Guardei fisicamente em/).click();
   await page.getByRole('button', { name: 'Salvar e avançar' }).click();
-  await page.getByText(/Moradores da unidade avisados/).waitFor();
+  { const said = page.getByRole('region', { name: 'Situação do aviso' }); await said.getByText(/na fila de envio|Aparece para o morador|Registrada no aplicativo/).first().waitFor(); assert.equal(await page.getByText(/moradores.*avisados/i).count(), 0, 'E3: nada é dado como avisado sem prova'); }
   await page.getByRole('button', { name: 'Encerrar recebimento' }).click();
   await page.getByRole('button', { name: 'Finalizar' }).click();
   await page.screenshot({ path: `${evidence}/totem-registrar.png`, fullPage: true });
