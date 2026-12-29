@@ -1,6 +1,6 @@
 import { store, uid } from './store';
 import { fail, tenant, type Handler } from './rpc';
-import { E75_DO, E75_RPC } from './e75';
+import { E75_DO, E75_RPC, E75_VIEW } from './e75';
 import type { Role } from './e75/types';
 
 /**
@@ -35,11 +35,11 @@ export const OPS_CATALOG = [
   ['rollout_results', 'Implantação e resultado', 'P3', false, true],
 ] as const;
 
-type Sample = { at: string; views: Record<string, Record<string, any>>; sites: Record<string, any>; diagnostics: any; access: any };
+type Sample = { at: string; views: Record<string, Record<string, any>>; sites: Record<string, any>; diagnostics: any; access: any; release?: any };
 let loading: Promise<Sample> | null = null;
 const ISO = /"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^"]*)"/g, DAY = /"(\d{4}-\d{2}-\d{2})"/g;
 /** As datas da amostra andam junto com o relógio de quem assiste. */
-const load = () => (loading ??= import('./ops-samples.json').then((m) => {
+export const load = () => (loading ??= import('./ops-samples.json').then((m) => {
   const raw = m.default as unknown as Sample, shift = Date.now() - Date.parse(raw.at), days = Math.round(shift / 864e5);
   return JSON.parse(JSON.stringify(raw).replace(ISO, (_, d) => { const t = Date.parse(d), near = Math.abs(t - Date.parse(raw.at)) < 432e5; return `"${new Date(t + (near ? shift : days * 864e5)).toISOString()}"`; }).replace(DAY, (_, d) => `"${new Date(Date.parse(d + 'T12:00:00Z') + days * 864e5).toISOString().slice(0, 10)}"`));
 }));
@@ -52,14 +52,19 @@ function touch(node: any, id: string, patch: any) {
 const role = () => store.user.role;
 export const OPS_HANDLERS: Record<string, Handler> = {
   ops_view: async (a) => {
-    tenant(a); const s = await load(), v = s.views[a.p_area]?.[role()];
+    tenant(a); const live = E75_VIEW[a.p_area]; if (live) return structuredClone(live(a.p_args || {}));
+    const s = await load(), v = s.views[a.p_area]?.[role()];
     if (!v || typeof v === 'string') fail(v || 'Sem permissão para esta área.');
     if (a.p_area === 'sites' && a.p_args?.unit_id) return s.sites[({ [uid(1)]: 'a101', [uid(2)]: 'a102', [uid(5)]: 'b101' } as Record<string, string>)[a.p_args.unit_id] || 'a101'];
     if (a.p_area === 'devices' && a.p_args?.device_id) return { from: a.p_args.from, until: a.p_args.until, ranges: [], gaps: [] };
+    // Prévia só de leitura (lista ou calendário): calculada no aparelho, sem gravar.
+    if (a.p_args?.preview) { const p = E75_DO[a.p_area]?.('preview', a.p_args.preview, { id: '', role: role() as Role, view: v, views: s.views[a.p_area] }); if (p !== undefined) return structuredClone(p); }
+    // Abrir um registro da lista: o banco confere de novo; aqui devolve o que a aba tem.
+    if (typeof a.p_args?.ref === 'string') { const p = E75_DO[a.p_area]?.('open', a.p_args.ref, { id: '', role: role() as Role, view: v, views: s.views[a.p_area] }); if (p !== undefined) return structuredClone(p); }
     return structuredClone(v);
   },
   ops_do: async (a) => {
-    tenant(a); const s = await load(); if (!s.views[a.p_area]?.[role()] && a.p_area !== 'setup') fail('Sem permissão para esta área.');
+    tenant(a); const s = await load(); if (!s.views[a.p_area]?.[role()] && a.p_area !== 'setup' && !E75_VIEW[a.p_area]) fail('Sem permissão para esta área.');
     const id = a.p_data?.id || a.p_request, state = NEXT[a.p_action];
     const own = E75_DO[a.p_area]?.(a.p_action, a.p_data || {}, { id: a.p_request, role: role() as Role, view: s.views[a.p_area]?.[role()], views: s.views[a.p_area] || {} });
     if (own !== undefined) return structuredClone(own);

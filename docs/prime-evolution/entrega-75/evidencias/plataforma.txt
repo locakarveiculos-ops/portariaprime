@@ -1,0 +1,77 @@
+Grupo plataforma (E4, X3, X4, X6). Execução local de 29/12/2026, sobre alterações ainda sem commit. Dados fictícios.
+
+== Banco, todas as migrations
+✔ PP-01 · as 20 capacidades novas nascem desligadas, recusam no servidor e a pausa com a tela aberta nega sem apagar histórico (36312.6615ms)
+✔ PP-05 · tabelas e funções da entrega 75 não ficam abertas a anon nem a authenticated (7177.9795ms)
+✔ E4 PP-01 · situações separadas por recurso; sem evidência é desconhecido; sintético não homologa; pausa, falta e dependência aparecem (11409.9511ms)
+✔ E4 PP-05 · abrir ou exportar não grava nada; detalhe por perfil; versão comercial sem cliente, pessoa, segredo ou identificador (16346.7959ms)
+✔ X3 PP-18 PP-20 · vídeo funcionando com gravação indisponível: cada função tem a sua linha, sem selo geral; perda e retorno de rede (6010.1047ms)
+✔ X3 PP-19 · remapear canal ou atualizar versão derruba só o que foi afetado; sintético fica rotulado e não cobre promessa (8695.8088ms)
+✔ X3 PP-01 · equipamento do gateway: inventário autorizado e sem segredo; troca de fonte ou versão chega sozinha, até com o módulo pausado (10855.6803ms)
+✔ X3 PP-05 · laudo técnico numerado e congelado; versão comercial minimizada; importação com linha do erro; outro condomínio, porteiro e morador negados (14917.5851ms)
+✔ X4 PP-46 PP-43 · gateway ativo com câmera congelada abre um chamado com responsável; repetição não abre outro; volta recupera e só então encerra (9918.1896ms)
+✔ X4 PP-44 · sinal vencido é incerto, nunca ok nem zero; câmera atrás dele não recupera nem abre outro chamado; reconexão não repete comando (10144.4941ms)
+✔ X4 PP-26 · fila sem operador abre chamado para o supervisor; prazo vencido também; assumir recupera; equipamento na bateria (12173.1259ms)
+✔ X4 PP-47 PP-05 · carteira só com metadados delegados; revogar interrompe na hora; plataforma vê detalhe só com autorização vigente; módulo pausado não abre chamado (14542.6344ms)
+✔ X6 PP-49 · mês com volumes, p50 e p95 conferidos à mão, denominador zero, amostra insuficiente e mês em andamento (12237.8674ms)
+✔ X6 PP-02 · antes e depois só em turnos equivalentes, mesmas semanas e amostra dos dois lados; medição manual rotulada; sem marco não compara (11724.203ms)
+✔ X6 PP-39 · custo conhecido por mil operações, parcial ou desconhecido; tempo nunca vira dinheiro; contestações; exportação mínima; outro condomínio (8390.4979ms)
+✔ X6 PP-06 · adoção: primeiro atendimento completo, uso depois de 30 dias e situação do piloto, com espera quando ainda não há prazo (8366.3334ms)
+✔ E4 X3 X4 X6 · prova vermelha: retirada a trava, sintético homologaria, remapeamento passaria, incerto recuperaria, revogação não cortaria e amostra de um viraria percentil (8510.5075ms)
+ℹ tests 17
+ℹ pass 17
+ℹ fail 0
+
+== Contratos de tela e lógica
+✔ E4 · a revisão vem da Vercel ou do Git; sem nenhum dos dois o build segue e o valor é nulo (299.9883ms)
+✔ E4 · versão local e publicada não se confundem; banco atrás, igual, à frente ou desconhecido (0.8734ms)
+✔ E4 X3 X6 · arquivos baixados: comercial sem coluna interna, sintético identificado, dado ausente escrito e célula neutralizada (61.3056ms)
+✔ X6 · seis segmentos, três percursos cada, um por papel: todo destino existe e o papel pode abrir (34.788ms)
+✔ PP-01 PP-05 · cada tela aponta para área, módulo e público que existem no banco (51.1048ms)
+✔ PP-01 · o item de menu só aparece para quem tem ao menos uma área do módulo (4.1642ms)
+✔ PP-14 · atalhos das telas antigas levam a áreas reais, com o mesmo módulo, papel e nome (1.5205ms)
+✔ PP-06 · todo recurso tem passo a passo, exemplo e treinamento (5.9287ms)
+✔ PP-05 · toda ação oferecida na tela é tratada pelo banco na área certa (286.1964ms)
+✔ PP-43 · só entram na fila offline os tipos que o banco aceita; nada de abertura, pagamento, voto ou QR (5.4702ms)
+✔ PP-13 PP-37 · data e hora no fuso do condomínio, com virada do dia e horário de verão (69.9295ms)
+✔ PP-39 PP-40 · dinheiro sempre em centavos exatos; linha incompleta é apontada (2.3808ms)
+✔ PP-05 PP-37 · editar um registro começa com o que já está salvo: nenhum campo volta em branco e apaga dado (1.6735ms)
+✔ demonstração traz todos os módulos novos (7.8498ms)
+✔ menu por tarefa: catálogo leve igual ao índice das telas, sem ampliar público nem permissão (1.6715ms)
+ℹ tests 15
+ℹ pass 15
+ℹ fail 0
+
+== Regressão das áreas de base
+✔ PP-43 · duas anotações sem internet sincronizam uma vez, mesmo com reinício no meio; vencida e conflitante pedem conferência; comando, pagamento e voto não entram (52715.0245ms)
+✔ PP-46 · métrica sem fonte aparece indisponível, não zero; energia e imagem com histórico; escalonamento a outra pessoa (15324.1851ms)
+✔ PP-45 · recusar a foto opcional mantém a retirada; pedido do titular com prazo; descarte por classe leva as cópias e respeita retenção excepcional (17958.6093ms)
+✔ PP-48 · evento repetido, fora de ordem, inválido e de outro cliente; integração parada é retomada sem travar a portaria (12774.5044ms)
+✔ PP-50 · biometria indisponível sem pré-condições; erro leva ao meio alternativo; reconhecimento nunca concede acesso; revogar descarta (7566.5181ms)
+✔ PP-18 PP-01 · remapear canal ou trocar firmware derruba vídeo e funções; reativar o módulo não homologa; função aprovada não vale para outra (18212.9382ms)
+✔ PP-21 PP-46 · porta aberta mostra a câmera do mesmo ponto, idade da imagem e procedimento; imagem parada alerta uma vez, com responsável, e a volta encerra (10126.2819ms)
+✔ PP-20 · ao vivo, arquivo e exportação separados; lacunas visíveis; clipe justificado, com prazo e revogável; canal e trecho exatos (11776.3052ms)
+✔ PP-22 · dois operadores não disputam o motor; concessão vencida, revogada ou sem homologação não move; mosaico só até o medido (14928.2061ms)
+✔ PP-06 PP-01 · 24 combinações de perfil e operação: sugestão editável, só módulos do catálogo, nada contratado nem permitido por ela (21559.4237ms)
+✔ PP-06 · implantação retomável: causa de cada bloqueio, jornada antes do aceite, treinamento por pessoa e retorno à versão anterior (17360.0988ms)
+✔ PP-49 · pico de portarias: p50/p95 com amostra, valores batem com a conta manual e fonte ausente não vira zero (11439.313ms)
+✔ PP-47 · delegação do condomínio com prazo; encerrar vínculo cancela exportação pendente sem afetar outro cliente; suporte só com autorização e metadados (11004.4468ms)
+✔ PP-51 · troca de prestador em cliente fictício: prévia não altera; execução bloqueada sem liberação; acessos antigos caem, histórico e outro cliente continuam (8579.9804ms)
+✔ PP-05 · toda área nova nega outro condomínio, sem sessão, papel errado e vínculo encerrado; tabelas sem leitura direta; funções internas fechadas (14856.652ms)
+ℹ tests 15
+ℹ pass 15
+ℹ fail 0
+
+== Navegador
+X3 · OK · laudo por função, sintético rotulado, mudança de canal derruba só o afetado e versão comercial sem nome
+X4 · OK · câmera parada com gateway ativo, um chamado com responsável, assumir, encerrar só depois da volta
+X6 · OK · mês com situação de cada número, custo parcial, antes informado e depois medido, resumo sem identificação
+E4 · OK · síndico confere versão, situação e retorno; consultar e baixar não mudam os recursos
+X3 X4 X6 E4 · OK · tema claro em 320, 390 e 1366 px: sem rolagem lateral, alvo de 44 px, teclado e nome dos campos
+X3 X4 X6 E4 · OK · tema escuro em 320, 390 e 1366 px: sem rolagem lateral, alvo de 44 px, teclado e nome dos campos
+      35 telas distintas abertas a partir de 54 passos
+X6 · OK · 18 percursos: cada passo abre a tela real com o papel certo, pelo próprio link
+E4 · OK · Super Admin abre a ficha, confere e baixa as duas versões sem mudar nada; financeiro só vê a comercial
+X4 · OK · carteira: troca de condomínio descarta resposta atrasada; delegação revogada fecha o detalhe; plataforma sem autorização não abre
+X4 · OK · trocar de condomínio fecha a câmera e para a renovação do acesso; a sessão do outro não carrega nada do primeiro
+10 de 10 percursos; erros de console ou rede: 0

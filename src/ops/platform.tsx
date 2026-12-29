@@ -4,6 +4,7 @@ import { Alert, Badge, Button, toast } from '../components/ui';
 import { dateTime } from '../lib/format';
 import { friendly, rpc } from '../lib/api';
 import { Bare, useRemote } from './bare';
+import { PlatformRelease } from './e75/conferencia';
 import { Actions, ActionSpec, Metrics, Row, saveFile, tools, useDialog, word } from './kit';
 
 const FN: [string, string][] = [['arquivo', 'Gravação'], ['ptz', 'Movimento'], ['interfone', 'Interfone'], ['leitor', 'Leitor'], ['sensor', 'Sensor'], ['comando', 'Comando']];
@@ -13,7 +14,7 @@ const STEP: Record<string, string> = { exportar: 'Exportar dados', transferir: '
 const box = 'rounded-xl border border-line p-3 space-y-3 text-sm';
 
 export function TenantOps51({ tenantId, capabilities }: { tenantId: string; capabilities: string[] }) {
-  return <Bare id={tenantId}>{capabilities.includes('modules_manage') && <Equipment tenant={tenantId} />}{capabilities.includes('support_manage') && <Support tenant={tenantId} />}{capabilities.includes('modules_manage') && <Offboarding tenant={tenantId} />}</Bare>;
+  return <Bare id={tenantId}><PlatformRelease tenant={tenantId} capabilities={capabilities} />{capabilities.includes('modules_manage') && <Equipment tenant={tenantId} />}{capabilities.includes('support_manage') && <Support tenant={tenantId} />}{capabilities.includes('modules_manage') && <Offboarding tenant={tenantId} />}</Bare>;
 }
 function Equipment({ tenant }: { tenant: string }) {
   const write = async (a: string, d: Row) => { await (a === 'mosaic' ? rpc('platform_mosaic_limit', { p_tenant: tenant, p_tiles: Number(d.tiles), p_measured: Number(d.measured), p_budget: Number(d.budget), p_evidence: d.evidence }) : rpc('platform_device_function_review', { p_tenant: tenant, p_device: d.device, p_fn: d.fn, p_state: d.state, p_protocol: d.protocol, p_channel: d.channel ? Number(d.channel) : null, p_evidence: d.evidence })); return {}; };

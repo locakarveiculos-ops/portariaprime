@@ -4,6 +4,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { legacyCssPlugin } from './scripts/legacy-css.mjs';
+import { buildRevision } from './scripts/build-revision.mjs';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), legacyCssPlugin(), VitePWA({
@@ -28,6 +29,7 @@ export default defineConfig({
   })],
   // NEXT_PUBLIC_* = nomes criados pela integração Supabase da Vercel (somente chaves públicas).
   envPrefix: ['VITE_', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'],
+  define: { __PP_BUILD__: JSON.stringify(buildRevision(__dirname)) }, // revisão mostrada na conferência da versão (E4)
   resolve: { alias: { '@': path.resolve(__dirname, '.') } },
   // Android 8+ (Chrome 64): sintaxe JS rebaixada pelo esbuild; CSS em scripts/legacy-css.mjs.
   build: { target: ['chrome64', 'safari12', 'firefox60', 'edge79'], cssTarget: ['chrome64', 'safari12'], sourcemap: false, rollupOptions: { output: { manualChunks: { supabase: ['@supabase/supabase-js'], react: ['react', 'react-dom'] } } } },

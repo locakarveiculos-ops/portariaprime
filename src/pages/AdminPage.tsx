@@ -13,6 +13,7 @@ import OwnerTour from './admin/OwnerTour';
 import TenantDetailModal from './admin/TenantDetailModal';
 import SupportPanel from './admin/SupportPanel';
 import SupportSettings from './admin/SupportSettings';
+import { PlatformContinuity } from '../ops/e75/painel';
 import OrganizationsPanel from './admin/OrganizationsPanel';
 import DevicesPanel from './admin/DevicesPanel';
 import ComodatoPanel from './admin/ComodatoPanel';
@@ -125,7 +126,7 @@ export default function AdminPage() {
   return <SuperAdminShell items={visibleSections} section={section} onNavigate={navigate} role={context.role}
     tour={context.role === 'owner' && <OwnerTour key={context.user_id} userId={context.user_id} onNavigate={navigate} />}>
     {notice && <Alert tone="success">{notice}</Alert>}
-    {section === 'support' && can('support') ? <><SupportPanel context={context} />{can('support_manage') && <SupportSettings context={context} />}</>
+    {section === 'support' && can('support') ? <><PlatformContinuity /><SupportPanel context={context} />{can('support_manage') && <SupportSettings context={context} />}</>
       : section === 'organizations' && can('organizations') ? <OrganizationsPanel context={context} />
       : section === 'devices' && can('devices') ? <DevicesPanel context={context} />
       : section === 'comodato' && can('comodato') ? <ComodatoPanel context={context} />

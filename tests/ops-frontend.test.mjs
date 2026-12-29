@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 
 // As telas são empacotadas em memória para inspecionar a descrição real (sem servidor, sem navegador).
-const { outputFiles } = await build({ bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent', loader: { '.css': 'empty', '.png': 'empty', '.svg': 'empty', '.webp': 'empty', '.mp4': 'empty' }, define: { 'import.meta.env': '{}' }, external: ['react', 'react-dom', 'react/jsx-runtime', '@supabase/supabase-js', 'qrcode', 'lucide-react', 'hls.js'],
+const { outputFiles } = await build({ bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent', loader: { '.css': 'empty', '.png': 'empty', '.svg': 'empty', '.webp': 'empty', '.jpg': 'empty', '.mp4': 'empty' }, define: { 'import.meta.env': '{}' }, external: ['react', 'react-dom', 'react/jsx-runtime', '@supabase/supabase-js', 'qrcode', 'lucide-react', 'hls.js'],
   // Sem cliente de rede: estas verificações só leem a descrição das telas.
   plugins: [{ name: 'sem-rede', setup(b) { b.onResolve({ filter: /\/supabase$/ }, (a) => ({ path: a.path, namespace: 'local' })); b.onLoad({ filter: /.*/, namespace: 'local' }, () => ({ contents: 'export const supabase = {}, configError = null, supabaseUrl = "";' })); } }],
   stdin: { resolveDir: process.cwd(), loader: 'ts', contents: "export { AREAS } from './src/ops/index'; export { MENU, AREA_LINKS, NAV_GROUPS } from './src/ops/menu'; export { RELATED } from './src/ops/Related'; export { toInstant, toLocal, cents, encode } from './src/ops/kit'; export { NOTE_KINDS } from './src/ops/offline'; export { parseRows } from './src/ops/gestao'; export { OPS_CATALOG } from './src/demo/rpc-ops';" } });

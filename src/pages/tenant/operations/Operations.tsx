@@ -12,7 +12,7 @@ import { useBoardData } from './useBoardData';
 import { Intercom } from './Intercom';
 import { Related } from '../../../ops/Related';
 
-const related: Record<string, string[]> = { cameras: ['mapa'], 'controle-acesso': ['passagens'], interfonia: ['interfone-contingencia', 'teste-interfone'], 'central-remota': ['central-atendimento'], inteligencia: ['indicadores'] };
+const related: Record<string, string[]> = { cameras: ['mapa', 'laudo-instalacao'], 'controle-acesso': ['passagens'], interfonia: ['interfone-contingencia', 'teste-interfone'], 'central-remota': ['central-atendimento', 'painel-continuidade'], inteligencia: ['indicadores', 'resultado'] };
 
 const pages = {
   cameras: ['cctv', 'Câmeras', 'Consulte o estado das fontes e selecione quais deseja acompanhar.'],
