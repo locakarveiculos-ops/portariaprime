@@ -21,7 +21,7 @@ const gap = (r: Row) => (r.missing ? `Falta: ${r.missing}` : r.extra ? `A mais: 
 const issue: ActionSpec = { a: 'issue', l: 'Gerar protocolo', tone: 'primary', x: (r) => ({ batch_id: r!.id }), ok: (r) => `Protocolo ${r.code} gerado.`, help: 'Conte os volumes no balcão. Foto repetida não soma volume.',
   f: [{ n: 'declared', l: 'Total declarado pelo entregador', t: 'number', r: true }, { n: 'physical', l: 'Volumes que você contou', t: 'number', r: true }, { n: 'conditions', l: 'Ressalvas', t: 'multi', o: CONDITION }] };
 const resolve: ActionSpec = { a: 'resolve', l: 'Corrigir ou resolver', x: (r) => ({ version: r!.version }), ok: (r) => `Versão ${r.version} guardada.`, help: 'A versão anterior continua no histórico.',
-  f: [{ n: 'outcome', l: 'O que aconteceu', t: 'select', r: true, o: Object.entries(OUTCOME).filter(([k]) => k !== 'emissao') as [string, string][] },
+  f: [{ n: 'outcome', l: 'O que aconteceu', t: 'select', r: true, o: Object.entries(OUTCOME).filter(([k]) => !['emissao', 'leitura_concluida'].includes(k)) as [string, string][] },
     { n: 'physical', l: 'Volumes sob custódia agora', t: 'number', r: true, d: (_, r) => r?.physical, when: (v) => ['chegou_depois', 'contagem_corrigida', 'excesso_devolvido'].includes(v.outcome) }, { n: 'declared', l: 'Total declarado correto', t: 'number', r: true, d: (_, r) => r?.declared, when: (v) => v.outcome === 'declaracao_corrigida' },
     { n: 'note', l: 'O que foi apurado', t: 'area', r: true, max: 300, h: 'Nota interna. Não sai no protocolo.' }] };
 

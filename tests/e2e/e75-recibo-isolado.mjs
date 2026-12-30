@@ -127,6 +127,26 @@ async function testar(width, theme, declarado, contado, ativo = true) {
       await page.getByRole('region', { name: 'Lotes recentes' }).getByRole('listitem')
         .filter({ hasText: nome }).getByRole('button', { name: /^(Resolver|Ver)$/ }).click();
       assert.equal(await conferir(), codigo, 'a reabertura recupera o mesmo protocolo');
+      // O volume que faltava chega: versão nova, mesmo código. Só aparecem os motivos que uma pessoa pode escolher.
+      await botao(recibo, 'Corrigir ou resolver').click();
+      const correcao = page.getByRole('dialog', { name: 'Corrigir ou resolver' }), motivo = correcao.getByLabel('O que aconteceu');
+      const motivos = (await motivo.locator('option').allInnerTexts()).join(' | ');
+      assert.doesNotMatch(motivos, /Protocolo emitido|Leitura das fotos/, 'registro automático não é escolha da pessoa');
+      await motivo.selectOption({ label: 'Volume que faltava chegou' });
+      await correcao.getByLabel('Volumes sob custódia agora').fill('6');
+      await correcao.getByLabel('O que foi apurado').fill('Nota interna do ensaio');
+      await botao(correcao, 'Corrigir ou resolver').click();
+      await correcao.waitFor({ state: 'detached' });
+      await recibo.getByText('Divergência resolvida').waitFor();
+      assert.match(await recibo.innerText(), /Versão 2/);
+      await botao(recibo, 'Ver protocolo').click();
+      const novo = page.locator('[data-protocol]');
+      await novo.waitFor();
+      const texto = await novo.innerText();
+      assert.ok(texto.includes(codigo) && /versão 2/.test(texto) && /Volumes recebidos e contados\s*6/.test(texto) && /Falta declarada\s*0/.test(texto), texto);
+      assert.doesNotMatch(texto, /Nota interna do ensaio/);
+      await page.keyboard.press('Escape');
+      await novo.waitFor({ state: 'detached' });
     }
     console.log('OK A1', width, theme, 'fotos/declarados/contados', [6, declarado, contado].join('/'));
   } finally {
