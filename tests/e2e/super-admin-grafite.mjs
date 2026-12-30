@@ -40,6 +40,7 @@ const RPC = {
   funnel_summary: () => [['landing_view', 289], ['pricing_view', 6], ['cta_trial_click', 4], ['signup_started', 35], ['signup_completed', 16]].map(([event, visitors]) => ({ event, visitors })),
   platform_tenant_detail: () => ({ tenant: base, subscription: { status: 'trialing', plan_code: 'plano_400', trial_ends_at: base.trial_ends_at }, counts: { members: 12, units: 400, concierges: 1 }, courtesies: [] }),
   platform_tenant_modules: () => ({ modules: [{ key: 'visitors', name: 'Visitantes', phase: '1', available: true, requires_hardware: false, enabled: false, explicit: false, version: null, reason: null, updated_at: null }], audit: [] }),
+  platform_continuity: () => ({ as_of: AT, items: [] }),
   platform_meta_channel: () => ({ active: false }), platform_package_mandates: () => ({ admins: [], mandates: [] }),
   org_platform_list: () => [{ id: id(90), name: 'Administradora Fictícia', status: 'active', document: '11222333000181', members_active: 2, created_at: AT, links: [{ id: id(91), tenant_name: NAME, status: 'active', source: 'platform' }] }],
   platform_devices: () => ({ release: null, tenants: [{ tenant_id: id(10), tenant_name: NAME, total: 1, unmanaged: 0, by_state: { active: 1 } }] }),
