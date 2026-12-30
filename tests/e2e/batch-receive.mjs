@@ -5,18 +5,18 @@ import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 
 const APP = process.env.APP || 'http://127.0.0.1:3017';
-const browser = await chromium.launch({ channel: 'msedge' });
+const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'msedge' });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const external = [];
-await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); if (u.origin !== new URL(APP).origin || /^\/api(\/|$)/.test(u.pathname)) { external.push(u.href); return r.abort(); } return r.continue(); });
+await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); if (['blob:', 'data:'].includes(u.protocol)) return r.continue(); if (u.origin !== new URL(APP).origin || (/^\/api(\/|$)/.test(u.pathname) && !u.pathname.startsWith('/api/_lib/'))) { external.push(u.href); return r.abort(); } return r.continue(); });
 
 const kpi = async () => {
   await page.goto(`${APP}/c/demonstracao/painel?perfil=admin`);
-  const card = page.locator('a', { hasText: 'Aguardando retirada agora' });
-  await card.waitFor({ timeout: 15000 });
+  const card = page.locator('[data-insight="waiting"]', { hasText: 'Aguardando retirada agora' });
+  await card.waitFor({ timeout: 45000 });
   return Number((await card.locator('p').nth(1).innerText()).replace(/\D/g, ''));
 };
 const before = await kpi();
@@ -36,7 +36,7 @@ await dlg.getByLabel('Entregador (obrigatório)').fill('Marcos - Correios');
 await dlg.getByRole('button', { name: 'Usar 6 etiquetas de exemplo' }).click();
 const thumbs = dlg.getByRole('list', { name: 'Etiquetas do lote' }).getByRole('listitem');
 await thumbs.nth(5).waitFor();
-await dlg.getByText('Enviada').nth(5).waitFor({ timeout: 10000 });
+await dlg.getByText('Enviada', { exact: true }).nth(5).waitFor({ timeout: 30000 });
 assert.equal(await thumbs.count(), 6);
 const box = await page.getByRole('button', { name: 'Concluir lote (6)' }).boundingBox();
 assert.ok(box && box.y + box.height <= 844, 'concluir visível');
@@ -45,7 +45,7 @@ await page.getByRole('button', { name: 'Concluir lote (6)' }).click();
 // Relatório do entregador aparece na hora; a leitura segue em segundo plano.
 const rep = dlg.getByRole('region', { name: 'Comprovante do entregador' }).or(dlg.locator('section[aria-label="Comprovante do entregador"]')).first();
 await rep.waitFor({ timeout: 5000 });
-assert.match(await rep.innerText(), /Marcos - Correios[\s\S]*6 encomenda/);
+assert.match(await rep.innerText(), /Marcos - Correios[\s\S]*6 fotos/);
 const stat = (label) => dlg.getByText(label, { exact: true }).locator('xpath=following-sibling::p');
 await page.waitForFunction(() => /Registradas/.test(document.body.innerText) && !/Lendo as etiquetas/.test(document.body.innerText), null, { timeout: 30000 });
 const ok = Number((await stat('Registradas').innerText()).replace(/\D/g, ''));

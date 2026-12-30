@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 const app = process.env.APP || 'http://127.0.0.1:3021';
-const browser = await chromium.launch({ channel: 'msedge' });
+const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'msedge' });
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
   await ctx.route('**/*', r => new URL(r.request().url()).origin === app ? r.continue() : r.abort());
@@ -31,6 +31,6 @@ try {
   await page.getByText('Enviada', {exact:true}).nth(39).waitFor();
   await page.getByRole('button',{name:'Concluir lote (40)'}).click();
   const report = page.getByRole('region',{name:'Comprovante do entregador'});
-  assert.match(await report.innerText(), /40 encomenda/);
+  assert.match(await report.innerText(), /40 fotos/);
   console.log('OK: 40 fotos, sexta recuperada, botão acessível e relatório com 40 itens.');
 } finally { await browser.close(); }

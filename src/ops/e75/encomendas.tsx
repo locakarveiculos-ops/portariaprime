@@ -55,18 +55,27 @@ const reconcile = (r: Row): [string, React.ReactNode][] => [['Declarados', r.dec
 export function ReceiptBox({ batchId, rev }: { batchId: string; rev: string }) {
   const t = useTenant(), x = tools(t.tenant.timezone), ops = useOps('batch_receipt', { batch_id: batchId }), dlg = useDialog({ area: 'batch_receipt', title: 'Recibo do lote' }, ops), host = usePortalHost();
   const [declared, setDeclared] = useState(''), [physical, setPhysical] = useState(''), [cond, setCond] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(newKey()), { reload } = ops;
-  useEffect(() => { void reload(); }, [rev, reload]);
-  const r = ops.view?.receipt as Row | null | undefined, c = ops.view?.batch?.counts as Row | undefined;
-  const save = async (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); setBusy(true); setError(''); try { const x = await ops.run('issue', { batch_id: batchId, declared, physical, conditions: cond }, request.current); await reload(); toast.success(`Protocolo ${x.code} gerado.`); } catch (e) { setError(friendly(e)); } finally { setBusy(false); } };
+  // useOps carrega o lote inicial. O avanço do OCR só atualiza os indicadores.
+  const previousRev = useRef(rev);
+  useEffect(() => {
+    if (rev === previousRev.current) return;
+    previousRev.current = rev;
+    void reload();
+  }, [rev, reload]);
+  const r = ops.view?.receipt as Row | null | undefined;
+  const save = async (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); if (busy || r) return; setBusy(true); setError(''); try { const x = await ops.run('issue', { batch_id: batchId, declared, physical, conditions: cond }, request.current); await reload(); toast.success(`Protocolo ${x.code} gerado.`); } catch (e) { setError(friendly(e)); } finally { setBusy(false); } };
   return <section aria-label="Recibo do lote com ressalvas" className="rounded-xl border border-line p-3 space-y-3">
     <h3 className="font-semibold">Recibo do lote</h3>
     {ops.error ? <Alert tone="warning">Não foi possível abrir o recibo. {ops.error} <button type="button" className="underline min-h-11" onClick={() => void reload()}>Tentar novamente</button></Alert> : !ops.view ? <p role="status" className="text-sm text-muted">Carregando o recibo…</p> : r ? <>
       <p className="flex flex-wrap items-center gap-2 text-sm"><strong className="font-mono">{r.code}</strong><Badge tone={RECEIPT[r.state][1]}>{RECEIPT[r.state][0]}</Badge><span className="text-muted">Versão {r.version} · {x.when(r.updated_at)}</span></p>
-      <dl className="dk-numbers">{reconcile(r).map(([l, n]) => <div key={l}><dt>{l}</dt><dd>{n}</dd></div>)}</dl><ReceiptWarnings r={r} /><div className="flex flex-wrap gap-2"><ProtocolButton p={r.public} /><Button type="button" variant="ghost" onClick={() => dlg.open(resolve, r)}>Corrigir ou resolver</Button></div>
+      <dl className="dk-numbers">{reconcile(r).map(([l, n]) => <div key={l}><dt>{l}</dt><dd>{n}</dd></div>)}</dl>
+      {r.state === 'divergente' && <Alert tone="warning">Confira a diferença com o entregador e mostre a ressalva no protocolo.</Alert>}
+      <ReceiptWarnings r={r} />
+      <div className="flex flex-wrap gap-2"><ProtocolButton p={r.public} /><Button type="button" variant="ghost" onClick={() => dlg.open(resolve, r)}>Corrigir ou resolver</Button></div>
     </> : <form onSubmit={save} className="space-y-3">
-      <p className="text-sm text-muted">Conte os volumes no balcão com o entregador.{c ? ` ${plural(c.photos, 'foto', 'fotos')} no lote: foto não conta como volume.` : ''}</p>
+      <p className="text-sm text-muted">Conte os volumes com o entregador. Informe a quantidade física, mesmo que seja diferente do número de fotos.</p>
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Total declarado pelo entregador"><Input type="number" inputMode="numeric" min={0} max={500} required value={declared} onChange={(e) => setDeclared(e.target.value)} /></Field><Field label="Volumes que você contou"><Input type="number" inputMode="numeric" min={0} max={500} required value={physical} onChange={(e) => setPhysical(e.target.value)} /></Field></div>
-      {declared !== '' && physical !== '' && declared !== physical && <p role="status" className="text-sm font-semibold">{Number(declared) > Number(physical) ? `Falta: ${Number(declared) - Number(physical)}` : `A mais: ${Number(physical) - Number(declared)}`}</p>}
+      {declared !== '' && physical !== '' && Number(declared) !== Number(physical) && <p role="status" className="text-sm font-semibold">{Number(declared) > Number(physical) ? `Falta: ${Number(declared) - Number(physical)}` : `A mais: ${Number(physical) - Number(declared)}`}</p>}
       <div role="group" aria-label="Ressalvas" className="flex flex-wrap gap-2">{CONDITION.map(([k, l]) => <label key={k} className={`inline-flex items-center gap-2 min-h-11 px-3 rounded-xl border text-sm cursor-pointer ${cond.includes(k) ? 'border-primary bg-surface-2 font-semibold' : 'border-line'}`}><input type="checkbox" checked={cond.includes(k)} onChange={() => setCond((a) => (a.includes(k) ? a.filter((y) => y !== k) : [...a, k]))} />{l}</label>)}</div>
       {error && <Alert tone="danger">{error}</Alert>}<Button type="submit" loading={busy}>Gerar protocolo</Button>
     </form>}

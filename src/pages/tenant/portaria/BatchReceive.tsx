@@ -19,12 +19,15 @@ import { ISSUE_TEXT, useLabelCheck, type LabelNote } from '../../../ops/e75/labe
 
 // Recursos opcionais do lote: o código só é baixado quando o condomínio tem o recurso ligado. Sem baixar, o lote segue sem eles.
 const none = { default: () => null };
-const ReceiptBox = React.lazy(() => import('../../../ops/e75/encomendas').then((m) => ({ default: m.ReceiptBox }), () => none as never));
+const ReceiptBox = React.lazy(() => import('../../../ops/e75/encomendas').then(
+  (m) => ({ default: m.ReceiptBox }),
+  () => ({ default: () => <Alert tone="warning">Recibo indisponível. Confira os volumes com o entregador e anote as ressalvas. Quando a conexão voltar, abra Recibo de lote para verificar o protocolo.</Alert> }),
+));
 const PreAlertHint = React.lazy(() => import('../../../ops/e75/encomendas').then((m) => ({ default: m.PreAlertHint }), () => none as never));
 
 /**
  * Recebimento em lote. O porteiro só FOTOGRAFA: cada foto é enviada para o servidor na hora (sem OCR na tela).
- * Ao concluir, mostra o relatório do entregador (quantidade e horário) e o entregador pode ir embora.
+ * Com recibo, o lote mede fotos. A custódia é a contagem física confirmada no protocolo.
  * A leitura e o registro rodam no servidor, como o porteiro, com as mesmas regras do recebimento normal; só registra
  * sozinho com morador confirmado. Depois aparecem só as pendências (morador não identificado, não cadastrado, erro).
  * A tela pode ser fechada a qualquer momento: o lote continua e volta pelo cartão "Lotes recentes" da portaria.
@@ -237,7 +240,9 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
             </div>
           </div>
           )}
-          {!batchId && <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.</Alert>}
+          {!batchId && <Alert>Fotografe <strong>uma etiqueta por foto</strong>, bem de perto e sem reflexo. {t.hasModule('batch_receipt')
+            ? 'Toque em “Concluir lote” e conte os volumes com o entregador. Você pode emitir o recibo enquanto as etiquetas são lidas.'
+            : 'Não precisa esperar a leitura: as fotos vão para o servidor na hora. Ao terminar, toque em “Concluir lote” e dispense o entregador.'}</Alert>}
           <CameraCapture onCapture={(b, at) => add(b, true, at)} onFiles={(b) => add(b)} maxSide={1600} label="Fotografar etiquetas" keepOpen multiple sticky />
           {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
@@ -285,6 +290,7 @@ function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchS
   onConfirm: (items: { id: string; unit_id: string }[]) => Promise<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }> }) {
   const t = useTenant();
   const c = s.counts;
+  const withReceipt = t.hasModule('batch_receipt');
   const inQueue = c.queued + c.reading;
   // Híbrido: itens claros ficam prontos para conferência coletiva; os demais (inversão, reserva, dúvida) um a um.
   const ready = s.items.filter((x) => x.status === 'review' && x.reason === 'ready_to_confirm' && x.unit_id);
@@ -310,10 +316,16 @@ function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchS
       <section aria-label="Comprovante do entregador" className="rounded-xl border border-line p-3 space-y-1">
         <p className="text-xs text-muted">Entregador</p>
         <p className="text-lg font-semibold">{s.courier}{s.carrier ? <span className="text-muted font-normal"> · {s.carrier}</span> : null}</p>
-        <p className="text-sm"><strong>{s.total - c.discarded}</strong> encomenda(s) recebida(s) por {s.received_by_name} em {dateTime(s.submitted_at || s.created_at, t.tenant.timezone)}.</p>
-        <p className="text-xs text-muted">O entregador já pode ser dispensado. A leitura das etiquetas e os avisos aos moradores seguem em segundo plano.</p>
+        {withReceipt ? (
+          <p className="text-sm"><strong>{s.total} {s.total === 1 ? 'foto' : 'fotos'}</strong> no lote · {s.received_by_name} · {dateTime(s.submitted_at || s.created_at, t.tenant.timezone)}</p>
+        ) : <>
+          <p className="text-sm"><strong>{s.total - c.discarded}</strong> encomenda(s) recebida(s) por {s.received_by_name} em {dateTime(s.submitted_at || s.created_at, t.tenant.timezone)}.</p>
+          <p className="text-xs text-muted">O entregador já pode ser dispensado. A leitura das etiquetas e os avisos aos moradores seguem em segundo plano.</p>
+        </>}
       </section>
-      {t.hasModule('batch_receipt') && <React.Suspense fallback={null}><ReceiptBox batchId={s.id} rev={`${s.status}:${c.done}:${c.review}:${c.error}:${c.discarded}`} /></React.Suspense>}
+      {withReceipt && <React.Suspense fallback={<p role="status">Carregando o recibo…</p>}>
+        <ReceiptBox key={`${t.tenant.id}:${s.id}`} batchId={s.id} rev={`${s.status}:${c.done}:${c.review}:${c.error}:${c.discarded}`} />
+      </React.Suspense>}
       {repeated.length > 0 && <Alert tone="warning">Repetição provável: {repeated.slice(0, 6).map((x) => `foto ${x.position} com a ${x.of}`).join('; ')}{repeated.length > 6 ? ` e mais ${repeated.length - 6}` : ''}. Confira os volumes. Nada foi retirado do lote.</Alert>}
       <div className="grid grid-cols-3 gap-2">
         <Stat label="Registradas" value={c.done} tone="text-success" />
@@ -321,7 +333,9 @@ function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchS
         <Stat label="Precisam de você" value={c.review + c.error} tone={c.review + c.error ? 'text-warning' : ''} />
       </div>
       {inQueue > 0 && <Alert>Lendo as etiquetas no servidor… Pode fechar esta janela: as pendências ficam em “Lotes recentes”.</Alert>}
-      {s.status === 'done' && problems.length === 0 && <Alert tone="success">Lote concluído. Todas as encomendas foram registradas.</Alert>}
+      {s.status === 'done' && problems.length === 0 && (withReceipt
+        ? <Alert>Leitura das etiquetas concluída. Confira a contagem física no recibo.</Alert>
+        : <Alert tone="success">Lote concluído. Todas as encomendas foram registradas.</Alert>)}
       {done.some((x) => x.package_id) && <NoticeStatus packages={done.map((x) => x.package_id).filter((x): x is string => !!x)} />}
       {ready.length > 0 && (
         <section aria-label="Prontos para conferir" className="space-y-2">
