@@ -297,6 +297,7 @@ try {
     platform: 'browser',
     format: 'esm',
     write: false,
+    outfile: 'bundle.js',
     stdin: {
       resolveDir: process.cwd(),
       loader: 'tsx',
@@ -318,6 +319,9 @@ try {
       },
     ],
   });
+  // O esbuild também emite CSS. A página usa o CSS real de dist e carrega apenas o JS da bancada.
+  const js = outputFiles.find((f) => f.path.endsWith('.js'));
+  assert(js, 'JS da bancada DVR ausente');
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN,
     args: ['--autoplay-policy=no-user-gesture-required'],
@@ -339,7 +343,7 @@ try {
     if (u.origin === app)
       return route.fulfill(
         u.pathname === '/app.js'
-          ? { contentType: 'application/javascript', body: Buffer.from(outputFiles[0].contents) }
+          ? { contentType: 'application/javascript', body: Buffer.from(js.contents) }
           : {
               contentType: 'text/html',
               body:

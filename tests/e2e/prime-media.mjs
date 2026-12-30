@@ -26,6 +26,7 @@ try {
   const { outputFiles } = await build({
     bundle: true,
     write: false,
+    outfile: 'bundle.js',
     platform: 'browser',
     format: 'esm',
     stdin: {
@@ -54,7 +55,7 @@ try {
     const tenant={id:'${A}',timezone:'America/Sao_Paulo'};
     const units=[{id:'${uA}',block:'A',label:'101'}];
     export const useActiveUnits=()=>units,useResident=()=>({units}),useRefreshWhileVisible=()=>{},useTenant=()=>({tenant,isStaff:staff});
-    export const rpc=(fn,a)=>fn==='prime_cameras'?[{id:'cam',name:'Vídeo gerado',state:'online',ready:true,homologation:'tested_field'}]:window.testRpc(fn,a);
+    export const rpc=(fn,a)=>fn==='ops_view' && a.p_area==='devices'?Promise.resolve({devices:[]}):fn==='prime_cameras'?[{id:'cam',name:'Vídeo gerado',state:'online',ready:true,homologation:'tested_field'}]:window.testRpc(fn,a);
     export const api=async path=>path.endsWith('intercom-ice')?{iceServers:[]}:{url:'https://midia.invalid/prime/fixture/index.m3u8',token:'fixture'};
     `,
           }));
@@ -79,14 +80,15 @@ try {
       const req = route.request(),
         url = new URL(req.url());
       if (url.origin === origin) {
+        if (url.pathname === '/bundle.css') return route.fulfill({ contentType: 'text/css', body: outputFiles.find((f) => f.path.endsWith('.css')).text });
         if (url.pathname === '/bundle.js')
           return route.fulfill({
-            body: Buffer.from(outputFiles[0].contents),
+            body: Buffer.from(outputFiles.find((f) => f.path.endsWith('.js')).contents),
             contentType: 'application/javascript',
           });
         return route.fulfill({
           contentType: 'text/html',
-          body: '<body><script type="module" src="/bundle.js"></script></body>',
+          body: '<link rel="stylesheet" href="/bundle.css"><body><script type="module" src="/bundle.js"></script></body>',
         });
       }
       if (
