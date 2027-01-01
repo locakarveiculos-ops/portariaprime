@@ -166,7 +166,7 @@ test('avisos: chegada após o prazo em todos os canais e no máximo 1 WhatsApp p
   const [after] = await db.sql(`select status, attempts, next_attempt_at > now() + interval '50 seconds' later from notification_jobs where id=$1`, [job.id]);
   assert.deepEqual([after.status, after.attempts, after.later], ['queued', 0, true]);
 
-  for (const f of ['batch_claim_items(int,uuid)', 'batch_item_result(uuid,text,text,jsonb,uuid)', 'batch_receive(uuid,uuid,text,text,text)',
+  for (const f of ['batch_claim_items(int,uuid)', 'batch_item_result(uuid,text,text,jsonb,uuid,int)', 'batch_receive(uuid,uuid,text,text,text)',
     'whatsapp_pace_claim(text)', 'pace_notification_job(uuid)']) {
     const [p] = await db.sql(`select has_function_privilege('authenticated', $1, 'execute') a, has_function_privilege('service_role', $1, 'execute') s`, [`public.${f}`]);
     assert.deepEqual([p.a, p.s], [false, true], f);
