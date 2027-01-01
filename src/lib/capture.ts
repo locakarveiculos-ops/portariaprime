@@ -23,7 +23,8 @@ export const currentWorks = () => [...list, ...dirtyForms()];
 
 /* Formulários com digitação não enviada, em qualquer tela: vale o que a pessoa digitou, não o que o programa preencheu. */
 const typed = new Set<Element>();
-const dirtyForms = (): Work[] => { for (const e of typed) if (!e.isConnected) typed.delete(e); return typed.size ? [{ label: typed.size === 1 ? 'Formulário com dados não salvos' : `${typed.size} formulários com dados não salvos` }] : []; };
+/** Janela que já guarda o que se digita leva data-guardado: quem responde por ela é o `save` do trabalho. */
+const dirtyForms = (): Work[] => { for (const e of typed) if (!e.isConnected) typed.delete(e); const n = [...typed].filter((e) => !e.querySelector('[data-guardado]')).length; return n ? [{ label: n === 1 ? 'Formulário com dados não salvos' : `${n} formulários com dados não salvos` }] : []; };
 export function watchForms(doc: Document = document) {
   const box = (e: Event) => { const t = e.target as Element | null; return t?.matches?.('input:not([type=search]):not([type=password]):not([type=hidden]), textarea, select') && !t.closest('[data-busca]') ? t.closest('form, [role=dialog]') : null; };
   const input = (e: Event) => { const b = e.isTrusted ? box(e) : null; if (b) typed.add(b); };

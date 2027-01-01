@@ -43,7 +43,7 @@ const ISO = /"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^"]*)"/g, DAY = /"(\d{4}-\d{2
 export const load = () => (loading ??= import('./ops-samples.json').then((m) => {
   const raw = m.default as unknown as Sample, shift = Date.now() - Date.parse(raw.at), days = Math.round(shift / 864e5);
   return JSON.parse(JSON.stringify(raw).replace(ISO, (_, d) => { const t = Date.parse(d), near = Math.abs(t - Date.parse(raw.at)) < 432e5; return `"${new Date(t + (near ? shift : days * 864e5)).toISOString()}"`; }).replace(DAY, (_, d) => `"${new Date(Date.parse(d + 'T12:00:00Z') + days * 864e5).toISOString().slice(0, 10)}"`));
-}));
+}).catch((e) => { loading = null; throw e; })); // sem rede agora: a próxima tentativa busca de novo
 const NEXT: Record<string, string> = { ack: 'em_atendimento', accept: 'em_atendimento', resolve: 'resolvido', close: 'encerrada', cancel: 'cancelada', approve: 'aprovada', deny: 'negada', revoke: 'revogada', end: 'encerrada', finish: 'concluida', give_back: 'disponivel', lend: 'emprestado', leave: 'livre', pause: 'pausada', resume: 'ativa', reconcile: 'conciliada', discard: 'descartado', provider_revoke: 'revogada', revoke_delegation: 'revogada' };
 /** Procura o registro em qualquer lista da área e muda só a situação mostrada. */
 function touch(node: any, id: string, patch: any) {

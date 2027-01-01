@@ -88,8 +88,10 @@ function useDraft(batchId: string | null) {
 }
 /** Lote que a pessoa pediu para reabrir depois da atualização do aplicativo. Só o identificador, só nesta aba. */
 const REOPEN = 'pp.lote.reabrir';
-const keepForReload = (id: string) => { try { sessionStorage.setItem(REOPEN, id); } catch { /* sem armazenamento: volta pelo cartão */ } };
-export function batchToReopen() { try { const id = sessionStorage.getItem(REOPEN); sessionStorage.removeItem(REOPEN); return id && /^[0-9a-f-]{36}$/.test(id) ? id : null; } catch { return null; } }
+const keepForReload = (id: string) => { try { sessionStorage.setItem(REOPEN, `${id}|${Date.now()}`); } catch { /* sem armazenamento: volta pelo cartão */ } };
+/** Vale por dois minutos e só é esquecido quando o lote abre: a tela pode montar mais de uma vez enquanto a sessão carrega. */
+export function batchToReopen() { try { const [id, at] = (sessionStorage.getItem(REOPEN) || '').split('|'); return /^[0-9a-f-]{36}$/.test(id) && Date.now() - Number(at) < 120_000 ? id : null; } catch { return null; } }
+const reopened = () => { try { sessionStorage.removeItem(REOPEN); } catch { /* sem armazenamento */ } };
 
 export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   units: UnitRow[]; storage: StorageLoc[]; onClose: () => void; onDone: () => void; resume?: string | null;
@@ -134,7 +136,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   // Reabrir: o servidor diz em que ponto o lote está. Aberto continua a captura; concluído vai para o relatório.
   const opening = useLive<Draft>(resume ? `draft:${resume}` : null, { load: () => rpc<Draft>('batch_draft', { p_batch: resume }), settled: () => true });
   useEffect(() => {
-    const d = opening.data; if (!d || step !== 'opening') return;
+    const d = opening.data; if (!d || step !== 'opening') return; reopened();
     draft.setData(d.data || {}); setCourier(d.courier); setCarrier(d.carrier || ''); edited.current = true; setReceiver(d.received_by_name);
     if (d.status !== 'open') { setStep('report'); return; }
     setShots(d.items.map((i) => ({ key: i.id, path: i.photo_path, state: 'sent' as const }))); count.current = d.items.length; shas.current = new Set(d.items.map((i) => i.sha)); setStep('capture');
@@ -260,6 +262,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     <>
     <Modal title="Receber várias encomendas" step={step === 'report' ? 'Relatório do entregador' : 'Captura · uma etiqueta por foto'}
       onClose={leave} wide footer={footer}>
+      {batchId && !unsent && step !== 'opening' && <span hidden data-guardado />}
       {step === 'opening' ? (opening.error ? <Lost at={0} error={opening.error} busy={opening.busy} onRetry={() => void opening.refresh()} what="Não foi possível abrir o lote agora." /> : <Spinner label="Abrindo o lote…" />) : step === 'capture' ? (
         <div className="space-y-4">
           {batchId ? (
@@ -501,6 +504,7 @@ function FixItem({ item, units, draft, onDraft, onClose, onSave, onDiscard }: {
       <Button type="button" variant="secondary" className="min-h-12" disabled={busy} onClick={() => run(onDiscard)}>Tirar do lote</Button>
       <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(async () => { await onSave(unitId, recipient.trim() || null); onDraft(null); }) : setError('Escolha a unidade.'))}>{item.reason === 'possible_duplicate' ? 'Conferi: é outro volume' : 'Registrar'}</Button></>}>
       <div className="space-y-3">
+        <span hidden data-guardado />
         <Thumb path={item.photo_path} big />
         <p className="text-sm"><Badge tone="warning">{reasonText(item.reason)}</Badge></p>
         {!!item.ocr?.suggestion?.reasons?.length && <ul className="text-sm list-disc pl-5">{item.ocr.suggestion.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}

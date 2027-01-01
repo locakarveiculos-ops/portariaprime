@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ADDRESS_PRESETS } from '../pages/tenant/config/AddressingCard';
 import { profile, setProfile, type DemoProfile } from './mode';
 import { store } from './store';
@@ -8,6 +8,8 @@ const sel = 'min-h-9 min-w-0 max-w-full rounded-lg border border-champagne/40 bg
 
 /** Faixa fixa da demonstração: perfil, tipologia, restaurar e contratar. */
 export function DemoBar() {
+  // As amostras das áreas saem da instalação do aplicativo; quem abre a demonstração já as deixa prontas.
+  useEffect(() => { const t = setTimeout(() => { void import('./ops-samples.json').catch(() => {}); }, 2500); return () => clearTimeout(t); }, []);
   const s = store.s.settings;
   const typology = (v: string) => {
     const p = ADDRESS_PRESETS.find(([k]) => k === v);

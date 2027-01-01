@@ -42,7 +42,13 @@ try {
   const update = page.getByRole('button', { name: 'Atualizar aplicativo' });
   await update.waitFor({ timeout: 20000 });
   assert.equal(await email.inputValue(), 'rascunho@example.invalid', 'Atualização não pode apagar o rascunho sem confirmação');
-  await Promise.all([page.waitForEvent('load'), update.click()]);
+  // Versão que já protege a digitação pergunta antes; a anterior recarrega direto.
+  const loaded = page.waitForEvent('load'); await update.click();
+  const ask = page.getByRole('button', { name: 'Atualizar e descartar' });
+  if (await Promise.race([ask.waitFor().then(() => true, () => false), loaded.then(() => false)])) {
+    await page.getByRole('button', { name: 'Voltar e terminar' }).click(); assert.equal(await email.inputValue(), 'rascunho@example.invalid', 'voltar mantém a digitação');
+    await update.click(); await ask.click(); await loaded; console.log('PASS: digitação não enviada só se perde depois de confirmar.');
+  } else assert.ok(process.env.OLD_DIST, 'a versão nova precisa perguntar antes de descartar');
   await page.getByRole('heading', { name: 'Entrar', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Atualizar aplicativo' }).count(), 0);
   if (process.env.OLD_DIST) {

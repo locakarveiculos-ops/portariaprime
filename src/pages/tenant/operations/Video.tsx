@@ -66,7 +66,9 @@ function Player({ device, close, ptz, detail }: { device: Source; close: () => v
     };
     async function connect() {
       try {
-        const { default: Hls } = await import('hls.js');
+        const lib = await import('hls.js').catch(() => null);
+        if (!lib) return fail('O reprodutor de vídeo não carregou. Confira a conexão ou atualize o aplicativo.');
+        const Hls = lib.default;
         if (!Hls.isSupported()) return fail('Este navegador não oferece reprodução protegida por HLS.');
         const issue = () => api<Ticket>('/api/totem/media-ticket', { tenant: tenant.id, device: device.id, ...(full ? { detail: true } : {}) });
         let pass = await issue();
