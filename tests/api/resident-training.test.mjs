@@ -23,6 +23,9 @@ async function run({ event = 'resident_training', approved = true, authorized = 
     if (fn === 'claim_notification_jobs_paced') return Response.json([{ id: 'job', tenant_id: 'tenant', channel: 'whatsapp', event, recipient: '5511988887777', payload: { approved } }]);
     if (fn === 'meta_package_route') return Response.json({provider:'evolution'});
     if (fn === 'notification_is_authorized') return Response.json(authorized);
+    if (fn === 'notification_attempt_renew') return Response.json(true);
+    if (fn === 'notification_send_begin') return Response.json('pronto');
+    if (fn === 'notification_send_finish') return Response.json('gravado');
     if (fn === 'notification_context') return Response.json({ tenant_name: 'Condomínio A', tenant_slug: 'cond-a', resident: { name: 'Ana' }, whatsapp: { enabled: !platform, instance: platform ? null : 'pp-cond-a' } });
     if (fn === 'consume_whatsapp') return Response.json(true);
     if (fn === 'defer_notification_job') return Response.json('waiting');
@@ -32,7 +35,7 @@ async function run({ event = 'resident_training', approved = true, authorized = 
   try { const r = await tick(new Request('https://portariaprime.com.br/api/jobs/tick', { headers: { authorization: 'Bearer cron' } })); return { status: r.status, calls, media, texts }; }
   finally { process.env = saved; globalThis.fetch = original; }
 }
-const complete = (r) => r.calls.find(([f]) => f === 'complete_notification_job')?.[1];
+const complete = (r) => r.calls.find(([f]) => f === 'complete_notification_job' || f === 'notification_send_finish')?.[1];
 
 test('treinamento é vídeo por URL fixa, com legenda e franquia própria', async () => {
   const r = await run();
@@ -42,7 +45,7 @@ test('treinamento é vídeo por URL fixa, com legenda e franquia própria', asyn
   assert.equal(r.media[0].body.media, 'https://portariaprime.com.br/video/treinamento-moradores.mp4');
   assert.match(r.media[0].body.caption, /Condomínio A/);
   assert.equal(r.calls.filter(([f]) => f === 'consume_whatsapp').length, 1);
-  assert.equal(complete(r).p_provider_ref, 'video-id');
+  assert.equal(complete(r).p_ref, 'video-id');
 });
 test('boas-vindas e recusa continuam sendo texto, sem vídeo imediato duplicado', async () => {
   for (const approved of [true, false]) {

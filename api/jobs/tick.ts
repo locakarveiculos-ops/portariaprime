@@ -10,11 +10,9 @@ import { handler, json, safeEqual, HttpError } from '../_lib/http.js';
 import { env, appUrl, optionalEnv } from '../_lib/env.js';
 import { serviceClient } from '../_lib/supabase.js';
 import { verifyAndApply, verifyAndApplyAsaas } from '../_lib/payments.js';
-import { render, emailHtml, emailText } from '../_lib/templates.js';
-import { sendEmail, sendWhatsApp, sendWhatsAppDocument, sendWhatsAppVideo, sendPush, whatsAppState, SendResult, Attachment } from '../_lib/channels.js';
+import { download, processQueue } from '../_lib/notification-queue.js';
 import { renderReceiptPdf, RECEIPT_TEMPLATE_VERSION } from '../_lib/receipt-pdf.js';
 import { createHash } from 'node:crypto';
-import { metaPackageJob } from '../_lib/meta-packages.js';
 import { syncMetaTemplates } from '../_lib/meta-channel.js';
 import { syncMetaCosts } from '../_lib/meta-costs.js';
 import { runBatches } from '../_lib/batch-worker.js';
@@ -26,22 +24,6 @@ import { ocrProbe } from '../_lib/ocr/probe.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 import { purgeOpsFiles } from '../_lib/ops-purge.js';
 import { syncCalendars } from '../_lib/calendar-sync.js';
-
-/** Avisos de encomenda pelo WhatsApp: 1 por minuto por número do condomínio (evita rajada e bloqueio da Meta). */
-const PACED = new Set(['package_received', 'package_reminder', 'package_picked_up']);
-
-/** URL pública do logo no bucket público do condomínio (caminho vem do banco; nunca do navegador). */
-export function publicLogo(path: string) {
-  const sb = optionalEnv('SUPABASE_URL') || optionalEnv('NEXT_PUBLIC_SUPABASE_URL');
-  return sb && /^[0-9a-f-]{36}\/[A-Za-z0-9._\/-]+$/.test(path) ? `${sb.replace(/\/$/, '')}/storage/v1/object/public/tenant-public/${path}` : null;
-}
-
-/** Baixa um objeto do Storage pelo backend (sem URL pública); ausente = null. */
-async function download(svc: any, bucket: string, path: string | null | undefined) {
-  if (!path) return null;
-  const { data } = await svc.storage.from(bucket).download(path);
-  return data ? new Uint8Array(await data.arrayBuffer()) : null;
-}
 
 /** Gera PDFs pendentes. Falha não afeta a retirada (já confirmada) e é reprocessada. */
 export async function processReceipts(svc: any, base: string | null = null) {
@@ -87,6 +69,7 @@ async function run(request: Request) {
   const svc = serviceClient();
   const base = appUrl();
   const report: any = {};
+  const began = performance.now();
   // Passada leve do agendador (a cada 10 s, só com aviso de encomenda vencido): apenas a fila, sem manutenção.
   const queueOnly = new URL(request.url).searchParams.get('fila') === '1';
   if (!queueOnly) {
@@ -204,173 +187,13 @@ async function run(request: Request) {
   report.receipts = await processReceipts(svc, base);
   }
 
-  const { data: jobs, error: je } = await svc.rpc('claim_notification_jobs_paced', { p_limit: 50 });
-  const pdfCache = new Map<string, Attachment | null>();
-  if (je) throw new Error(je.message);
-  const counts: Record<string, number> = {};
-  const waClosed = new Map<string, boolean>();
-  // Flag "desconectado" no banco só mudava quando o síndico tocava em "Verificar conexão": uma instância que voltou a
-  // ficar "open" (QR lido, celular reconectado) seguia marcada como desligada e os avisos esperavam até vencer.
-  // Antes de adiar, confere na Evolution (uma vez por instância por rodada) e religa a integração se estiver conectada.
-  const waRevived = new Map<string, boolean>();
-  // Vaga de envio por número (no banco: vale entre rodadas e workers em paralelo). Erro na consulta = não envia agora.
-  const pace = async (instance: string) => {
-    const { data, error } = await svc.rpc('package_whatsapp_slot_begin', { p_instance: instance });
-    return !error && typeof data === 'string' && data ? data : null;
-  };
-  const revived = async (tenantId: string, instance: string) => {
-    if (!waRevived.has(instance)) {
-      const open = (await whatsAppState(instance)) === 'open';
-      if (open) {
-        const { error } = await svc.rpc('set_whatsapp_instance', { p_tenant: tenantId, p_instance: instance, p_enabled: true });
-        if (error) throw new Error('Não foi possível atualizar a conexão do WhatsApp.');
-      }
-      waRevived.set(instance, open);
-      if (open) waClosed.set(instance, false);
-    }
-    return waRevived.get(instance)!;
-  };
-  // WhatsApp do condomínio fora do ar: o aviso espera na fila (sem gastar tentativa) e o síndico é avisado.
-  const waitWhatsApp = async (job: any) => {
-    await svc.rpc('ops_alert_whatsapp', { p_tenant: job.tenant_id });
-    const { data: d, error: de } = await svc.rpc('defer_notification_job', { p_job: job.id, p_error: 'WhatsApp do condomínio desconectado' });
-    if (de) return false;
-    counts[`${job.channel}:${d}`] = (counts[`${job.channel}:${d}`] || 0) + 1;
-    return true;
-  };
-  for (const job of jobs || []) {
-    let res: SendResult;
-    try {
-      const authorization = await svc.rpc('notification_is_authorized', { p_job: job.id });
-      if (authorization.error) throw new Error('Não foi possível validar o destinatário.');
-      if (authorization.data !== true) {
-        await svc.rpc('complete_notification_job', { p_job: job.id, p_status: 'disabled', p_provider_ref: null, p_error: 'Destinatário sem autorização vigente' });
-        counts[`${job.channel}:disabled`] = (counts[`${job.channel}:disabled`] || 0) + 1;
-        continue;
-      }
-      if (job.channel === 'whatsapp') {
-        const meta = await metaPackageJob(svc, job);
-        if (meta === 'requeued') { counts['whatsapp:paced'] = (counts['whatsapp:paced'] || 0) + 1; continue; }
-        if (meta) {
-          const saved = await svc.rpc('complete_notification_job', {p_job:job.id,p_status:meta.status,p_provider_ref:meta.ref || null,p_error:meta.error || null,p_final:!!meta.permanent});
-          const key = saved.error ? 'whatsapp:confirmacao_pendente' : `whatsapp:${meta.status}`;
-          counts[key] = (counts[key] || 0) + 1; continue;
-        }
-      }
-      const { data: rawCtx } = await svc.rpc('notification_context', { p_job: job.id });
-      // Identidade visual sempre do tenant do job (resolvida no banco); logo vira URL pública absoluta aqui.
-      const ctx = { ...rawCtx, logo_url: rawCtx?.logo_path ? publicLogo(rawCtx.logo_path) : null };
-      const m: any = render(job.event, ctx, job.payload, base);
-      // Job independente das boas-vindas: timeout/falha do vídeo não reenvia o texto já aceito.
-      const sendMessage = (instance: string) => job.event === 'resident_training'
-        ? sendWhatsAppVideo(instance, job.recipient, `${base}/video/treinamento-moradores.mp4`, m.whatsapp, 'treinamento-moradores-portaria-prime.mp4')
-        : sendWhatsApp(instance, job.recipient, m.whatsapp);
-      // Retirada: canais com anexo exigem o PDF pronto (o job só sai de "hold" depois dele).
-      let pdf: Attachment | null = null;
-      if (job.event === 'package_picked_up' && job.channel !== 'push') {
-        const path: string = ctx.package?.pdf_path || '';
-        if (!pdfCache.has(path)) {
-          const content = await download(svc, 'tenant-receipts', path);
-          const name = `comprovante-entrega-${String(ctx.package?.protocol || '').replace(/[^A-Za-z0-9-]/g, '')}.pdf`;
-          pdfCache.set(path, content ? { filename: name, content } : null);
-        }
-        pdf = pdfCache.get(path) || null;
-        if (!pdf) throw new Error('Comprovante PDF indisponível');
-      }
-      // Cópia do contrato: sempre o MESMO PDF gravado no aceite (bucket privado).
-      if (job.event === 'contract_copy' || job.event === 'contract_signed') {
-        const signed = job.event === 'contract_signed';
-        const content = await download(svc, 'tenant-contracts', signed ? ctx.contract?.signed_pdf_path : ctx.contract?.pdf_path);
-        if (!content) throw new Error('PDF do contrato indisponível');
-        pdf = { filename: `contrato-portaria-prime-${signed ? 'assinado-' : ''}${String(ctx.contract?.document_version || '').replace(/[^A-Za-z0-9.-]/g, '')}.pdf`, content };
-      }
-      if (job.channel === 'email') {
-        // Avisos do condomínio saem com o nome dele; cobrança, suporte e contrato são da Portaria Prime.
-        const own = !/^(trial_reminder|billing_order|billing_paid|plan_reclassified|addon_paid|support_reply|quote_sent|contract_copy|contract_signed)$/.test(job.event);
-        const started = performance.now();
-        const pacedEmail = PACED.has(job.event);
-        let token: string | null = null;
-        if (pacedEmail) {
-          const slot = await svc.rpc('package_email_begin', { p_job: job.id, p_attempt: job.attempts })
-            .then(r => r, () => ({ error: true, data: null }));
-          // Sem resposta inequívoca da reserva: não enviar nem sobrescrever o estado do job.
-          if (slot.error || !slot.data) { counts['email:aguardando'] = (counts['email:aguardando'] || 0) + 1; continue; }
-          token = slot.data;
-        }
-        try {
-          if (token && performance.now() - started >= 15_000) throw new Error('Reserva atrasada, envio não iniciado.');
-          res = await sendEmail(job.recipient, m.subject, emailHtml(ctx, m), pdf || undefined, own ? ctx?.tenant_name : null,
-          { text: emailText(ctx, m), idempotencyKey: `job-${job.id}` });
-        } catch (e: any) { res = { status: 'failed', error: String(e?.message || e) }; }
-        if (token) {
-          const saved = await svc.rpc('package_email_finish', { p_job: job.id, p_token: token, p_status: res.status, p_ref: res.ref || null, p_error: res.error || null, p_final: !!res.permanent })
-            .then(r => !r.error, () => false);
-          const key = saved ? `email:${res.status}` : 'email:confirmacao_pendente';
-          counts[key] = (counts[key] || 0) + 1;
-          continue;
-        }
-      } else if (job.channel === 'whatsapp' && !(ctx.whatsapp?.instance)) {
-        // Cada condomínio envia só pelo próprio número na Evolution. Sem número conectado, não há canal central.
-        res = { status: 'disabled', error: 'WhatsApp do condomínio não conectado' };
-      } else if (job.channel === 'whatsapp') {
-        const wa = ctx.whatsapp;
-        if (wa?.instance && !wa.enabled && !(await revived(job.tenant_id, wa.instance)) && await waitWhatsApp(job)) continue;
-        if (wa?.instance && !wa.enabled && waRevived.get(wa.instance)) wa.enabled = true;
-        if (!wa?.enabled || !wa.instance) res = { status: 'disabled', error: 'WhatsApp não conectado neste condomínio' };
-        else {
-          // Instância caída: não gasta franquia nem tentativa; o aviso espera na fila e o síndico é avisado.
-          if (!waClosed.has(wa.instance)) waClosed.set(wa.instance, (await whatsAppState(wa.instance)) === 'closed');
-          if (waClosed.get(wa.instance)) {
-            if (await waitWhatsApp(job)) continue;
-            res = { status: 'failed', error: 'WhatsApp do condomínio desconectado' };
-          } else {
-            // Aviso de encomenda: 1 por minuto neste número. Sem vaga, volta para a fila sem gastar tentativa nem franquia.
-            const paced = PACED.has(job.event);
-            const started = performance.now();
-            const token = paced ? await pace(wa.instance) : null;
-            if (paced && !token) {
-              const { error } = await svc.rpc('package_whatsapp_requeue', { p_job: job.id, p_instance: wa.instance });
-              if (error) throw new Error('Falha ao reagendar aviso.');
-              counts[`${job.channel}:paced`] = (counts[`${job.channel}:paced`] || 0) + 1;
-              continue;
-            }
-            try {
-              const { data: allowed, error } = await svc.rpc('consume_whatsapp', { p_tenant: job.tenant_id });
-              if (error) throw new Error('Falha ao consultar franquia.');
-              // Não despachar tardiamente após uma reserva expirada. PDF pode levar até 30 s no provedor.
-              if (token && performance.now() - started >= 15_000) throw new Error('Janela de despacho encerrada; envio não iniciado.');
-              res = !allowed ? { status: 'disabled', error: 'Franquia de WhatsApp esgotada' }
-                : pdf ? await sendWhatsAppDocument(wa.instance, job.recipient, m.whatsapp, pdf)
-                : await sendMessage(wa.instance);
-            } finally {
-              // Se não confirmar, permanece a reserva conservadora do banco; nunca repetir um POST por falha aqui.
-              if (token) await svc.rpc('package_whatsapp_slot_finish', { p_instance: wa.instance, p_token: token })
-                .then(({ error }) => { if (error) console.error('[pacing] reserva mantida'); }, () => console.error('[pacing] reserva mantida'));
-            }
-          }
-        }
-      } else {
-        const { data: subs, error: subscriptionError } = await svc.from('push_subscriptions').select('id, endpoint, p256dh, auth')
-          .eq('tenant_id', job.tenant_id).eq('user_id', job.recipient);
-        if (subscriptionError) throw new Error('Não foi possível consultar os dispositivos inscritos.');
-        if (!subs?.length) res = { status: 'disabled', error: 'Sem dispositivo inscrito' };
-        else {
-          const results = await Promise.all(subs.map(async (s) => {
-            const r = await sendPush(s, m.push);
-            if (r.gone) await svc.from('push_subscriptions').delete().eq('id', s.id);
-            return r;
-          }));
-          res = results.find((r) => r.status === 'accepted') || results[0];
-        }
-      }
-    } catch (e: any) {
-      res = { status: 'failed', error: String(e?.message || e) };
-    }
-    await svc.rpc('complete_notification_job', { p_job: job.id, p_status: res.status, p_provider_ref: res.ref || null, p_error: res.error || null, p_final: !!res.permanent });
-    counts[`${job.channel}:${res.status}`] = (counts[`${job.channel}:${res.status}`] || 0) + 1;
-  }
-  report.notifications = counts;
-  await svc.rpc('record_worker_run', { p_name: queueOnly ? 'tick-fila' : 'tick', p_result: report });
+  const queue = await processQueue(svc, base);
+  report.notifications = queue.counts;
+  // Envio aceito sem gravação confirmada não é sucesso: aparece na resposta e no painel de saúde.
+  if (queue.degraded) { report.degraded = true; report.pending_confirmations = queue.pending_confirmations; }
+  report.ms = Math.round(performance.now() - began);
+  const { error: we } = await svc.rpc('record_worker_run', { p_name: queueOnly ? 'tick-fila' : 'tick', p_result: report });
+  if (we) { report.degraded = true; report.run_record = 'indisponível'; }
   return json(report);
 }
 

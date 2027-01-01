@@ -23,12 +23,14 @@ async function run(evoState, event = 'package_received', { paceFree = 99, query 
       log.rpc.push([m[1], body]);
       if (m[1] === 'claim_notification_jobs_paced') return Response.json([job('J1', event), job('J2', event)]);
       if (m[1] === 'meta_package_route') return Response.json({provider:'evolution'});
-      if (m[1] === 'notification_is_authorized') return Response.json(true);
+      if (['notification_is_authorized', 'notification_attempt_renew'].includes(m[1])) return Response.json(true);
+      if (m[1] === 'notification_send_begin') return Response.json('pronto');
+      if (m[1] === 'notification_send_finish') return Response.json('gravado');
       if (m[1] === 'notification_context') return Response.json(structuredClone(ctx));
       if (m[1] === 'consume_whatsapp') return Response.json(true);
       if (m[1] === 'defer_notification_job') return Response.json('waiting');
       if (m[1] === 'package_whatsapp_slot_begin') return Response.json(paceFree-- > 0 ? 'aaaaaaaa-1111-4222-8333-123456789012' : null);
-      if (m[1] === 'batch_claim_items' || m[1] === 'batch_photo_pending') return Response.json([]);
+      if (m[1] === 'batch_claim_items' || m[1] === 'batch_photo_claim') return Response.json([]);
       if (m[1] === 'claim_payment_events') return Response.json([]);
       return Response.json(null);
     }
@@ -40,6 +42,8 @@ async function run(evoState, event = 'package_received', { paceFree = 99, query 
   } finally { globalThis.fetch = fetch0; process.env = saved; }
 }
 const calls = (log, fn) => log.rpc.filter(([f]) => f === fn).map(([, a]) => a);
+/** Resultado gravado: pelo envio (com intenção) ou direto, quando nada chegou a ser enviado. */
+const results = (log) => log.rpc.filter(([f]) => /^(complete_notification_job|notification_send_finish)$/.test(f)).map(([, a]) => a.p_status);
 
 test('instância já reconectada: religa a integração uma vez e envia os avisos parados', async () => {
   const r = await run('open');
@@ -48,7 +52,8 @@ test('instância já reconectada: religa a integração uma vez e envia os aviso
   assert.equal(r.states, 1, 'consulta a Evolution uma vez por instância na rodada');
   assert.deepEqual(r.sent.map((s) => [s.inst, s.number]), [['pp-11111111-aaaa', '5511988887777'], ['pp-11111111-aaaa', '5511988887777']]);
   assert.equal(calls(r, 'defer_notification_job').length, 0, 'nada fica esperando');
-  assert.deepEqual(calls(r, 'complete_notification_job').map((c) => c.p_status), ['accepted', 'accepted']);
+  assert.deepEqual(results(r), ['accepted', 'accepted']);
+  const order = r.rpc.map(([f]) => f); assert.ok(order.indexOf('notification_send_begin') < order.indexOf('notification_send_finish'), 'intenção gravada antes do resultado');
 });
 
 test('desconectado de verdade: continua esperando na fila, sem enviar nem religar', async () => {
@@ -72,7 +77,7 @@ test('ritmo: com 1 vaga no minuto, só 1 aviso de encomenda sai; o outro volta p
   assert.equal(r.sent.length, 1, 'um envio por minuto neste número');
   assert.equal(calls(r, 'consume_whatsapp').length, 1, 'franquia só do que saiu');
   assert.deepEqual(calls(r, 'package_whatsapp_requeue'), [{ p_job: 'J2', p_instance: 'pp-11111111-aaaa' }], 'o outro volta quando a vaga do número abre');
-  assert.deepEqual(calls(r, 'complete_notification_job').map((c) => c.p_status), ['accepted'], 'reagendado não vira falha');
+  assert.deepEqual(results(r), ['accepted'], 'reagendado não vira falha');
 });
 
 test('ritmo: avisos que não são de encomenda (cadastro) não esperam vaga', async () => {
