@@ -32,7 +32,10 @@ export async function condo({ name = 'Residencial Laboratório', modules = MODUL
   const ids = []; for (const [block, label] of units) { const u = await sind.client.from('units').insert({ tenant_id: T, block, label }).select('id').single(); fail(u.error, 'unidade'); ids.push(u.data.id); }
   const invite = async (who, role, unit) => { const i = await sind.rpc('create_invitation', { p_tenant: T, p_email: who.email, p_role: role, p_unit: unit, p_permissions: [] }); await who.rpc('accept_invitation', { p_token: i.token }); };
   await invite(por, 'porteiro', null); await invite(por2, 'porteiro', null); await invite(mor, 'morador', ids[0]); await invite(mor2, 'morador', ids[2] ?? ids[1]);
-  const set = (m, on) => adm.rpc('platform_module_set', { p_tenant: T, p_module: m, p_enabled: on, p_reason: 'Ensaio local descartável' });
+  // Pela regra do servidor, a base liga antes e desliga depois. Ao desligar uma base, os dependentes saem junto e voltam quando ela voltar.
+  const held = new Map(), one = (m, on) => adm.rpc('platform_module_set', { p_tenant: T, p_module: m, p_enabled: on, p_reason: 'Ensaio local descartável' });
+  const near = async (m, on) => { const [i] = (await adm.rpc('platform_module_plan', { p_tenant: T, p_modules: [m], p_enabled: on })).items; return (on ? i.missing : i.dependents).filter((x) => x.kind !== 'recomendada').map((x) => x.module); };
+  const set = async (m, on) => { const deps = await near(m, on); for (const d of deps) await set(d, on); if (!on) held.set(m, deps); const r = await one(m, on); if (on) { for (const d of held.get(m) || []) await set(d, true); held.delete(m); } return r; };
   for (const m of modules) await set(m, true);
   const view = (who, area, args = {}) => who.rpc('ops_view', { p_tenant: T, p_area: area, p_args: args }), act = (who, area, action, data = {}, request = uuid()) => who.rpc('ops_do', { p_tenant: T, p_area: area, p_action: action, p_request: request, p_data: data });
   const w = { T, slug, sind, por, por2, mor, mor2, adm, u: { a101: ids[0], a102: ids[1], b101: ids[2] ?? ids[1] }, set, view, act };

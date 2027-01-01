@@ -59,7 +59,7 @@ OLD_DIST=<build publicado> node scripts/conferir.mjs pwa
 node scripts/conferir.mjs relatorio
 ```
 
-A bancada com Supabase local segue `docs/STACK_LOCAL.md`; a carga, o cabeçalho de `tests/lab/carga.mjs`. O que não rodou aparece como não executado, nunca como aprovado. A automação do GitHub (`.github/workflows/ci.yml`) roda o que não depende dessas duas bancadas, sem segredo e sem falar com produção.
+A bancada com Supabase local segue `docs/STACK_LOCAL.md`, com banco recém-criado, os dois ajustes de planos de `docs/prime-evolution/entrega-51/OPERACAO.md` e, para o ensaio de gravação, `PRIME_MEDIA_ORIGIN=https://midia.local.invalid` com uma chave RSA descartável em `PRIME_MEDIA_PRIVATE_KEY`; a carga, o cabeçalho de `tests/lab/carga.mjs`. O que não rodou aparece como não executado, nunca como aprovado. A automação do GitHub (`.github/workflows/ci.yml`) roda o que não depende dessas duas bancadas, sem segredo e sem falar com produção.
 
 ## Limites conhecidos
 
