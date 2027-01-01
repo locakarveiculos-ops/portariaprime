@@ -104,4 +104,20 @@ test('Canal oficial · aceite sem gravação é confirmado pelo recibo da Meta; 
   await db.service('select public.meta_package_receipt($1, $2, $3, $4)', [phone, 'wamid.TESTE99999999', 'delivered', id]); assert.equal((await jobs([id]))[0].status, 'accepted', 'recibo confirma'); assert.equal((await db.sql('select app.notification_state(j) s from notification_jobs j where id = $1', [id]))[0].s, 'entregue');
 });
 
+test('M04 · aviso que volta a vencer no meio da rodada é tratado de novo, sem ficar preso nem gastar tentativa', async () => {
+  await clear(); const pkg = await parcel(A); await db.sql('delete from notification_jobs'); for (let i = 0; i < 15; i++) await queue(A, pkg, i); await db.sql(`update notification_jobs set next_attempt_at = now() - interval '1 hour'`);
+  let first = null; rules.fault = async (x) => { if (x.fn === 'notification_context' && !first) { first = x.args.p_job; return new Error('timeout'); } if (first && sent.length === 9) await db.sql(`update notification_jobs set next_attempt_at = now() - interval '1 second' where id = $1 and status = 'failed'`, [first]); };
+  await run(); assert.equal(sent.length, 15); const [j] = await jobs([first]); assert.deepEqual([j.status, j.attempts], ['accepted', 2]); assert.equal((await db.sql(`select count(*)::int n from notification_jobs where status = 'sending'`))[0].n, 0, 'nenhum reservado sem dono');
+});
+
+test('reenvio pedido pela pessoa sai de verdade: boas-vindas e cópia de contrato já aceitas', async () => {
+  await clear(); await db.rpc(A.sind, 'resend_portal_welcome', { p_tenant: A.T }); await run(); assert.equal(sent.length, 1); await db.sql(`update notification_jobs set status = 'queued', attempts = 0, next_attempt_at = now() - interval '1 second', last_error = null, locked_until = null where event = 'portal_welcome'`); await run(); assert.equal(sent.length, 2, 'o segundo pedido também sai'); await run(); assert.equal(sent.length, 2);
+  // Encomenda continua com a trava antiga: aviso já aceito não sai de novo pelo mesmo registro.
+  await clear(); const pkg = await parcel(B); await db.sql('delete from notification_jobs'); const id = await queue(B, pkg, 1); await run(); assert.equal(sent.length, 1); await db.sql(`update notification_jobs set status = 'queued', attempts = 0, next_attempt_at = now() - interval '1 second' where id = $1`, [id]); await run(); assert.equal(sent.length, 1); assert.equal((await jobs([id]))[0].status, 'accepted');
+});
+
+test('C06 · canal oficial: reserva gravada sem a resposta chegar é devolvida; o aviso sai uma vez na rodada seguinte', async () => {
+  await clear(); const [id] = await two('whatsapp'); await db.sql(`update packages set received_at = now() - interval '2 hours'`); await db.sql('delete from notification_jobs where id <> $1', [id]); rules.after = (x) => x.fn === 'meta_package_begin' && new Error('resposta perdida'); await run(); assert.equal(sent.length, 0); assert.equal((await jobs([id]))[0].status, 'failed'); rules.after = null; await due(); await db.sql('delete from whatsapp_pacing'); await run(); assert.equal((await jobs([id]))[0].status, 'accepted'); assert.deepEqual(sent.map((x) => x[0]), ['meta']);
+});
+
 test('sem rede externa em nenhum cenário', () => assert.deepEqual(lab.strange, []));

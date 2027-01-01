@@ -31,7 +31,7 @@ export async function download(svc: any, bucket: string, path: string | null | u
 export interface QueueReport { counts: Record<string, number>; claimed: number; pending_confirmations: number; degraded: boolean }
 
 export async function processQueue(svc: any, base: string, { limit = 50, page = 10, budgetMs = 100_000 } = {}): Promise<QueueReport> {
-  const counts: Record<string, number> = {}, until = Date.now() + budgetMs, seen = new Set<string>(), pending: Pending[] = [];
+  const counts: Record<string, number> = {}, until = Date.now() + budgetMs, pending: Pending[] = [];
   const add = (key: string) => { counts[key] = (counts[key] || 0) + 1; };
   const pdfCache = new Map<string, Attachment | null>(), waClosed = new Map<string, boolean>(), waRevived = new Map<string, boolean>();
   let claimed = 0, unsaved = 0;
@@ -165,13 +165,13 @@ export async function processQueue(svc: any, base: string, { limit = 50, page = 
     const size = Math.min(page, limit - claimed);
     const { data: jobs, error } = await svc.rpc('claim_notification_jobs_paced', { p_limit: size });
     if (error) { if (!claimed) throw new Error(error.message); unsaved++; break; }
-    const fresh = (jobs || []).filter((j: any) => !seen.has(j.id));
-    for (const job of fresh) {
-      seen.add(job.id); claimed++;
+    // Aviso que volta a vencer no meio da rodada é tratado de novo: reservar e deixar de lado gastaria uma tentativa. O limite encerra o laço.
+    for (const job of jobs || []) {
+      claimed++;
       try { await one(job); }
       catch (e: any) { await complete(job, { status: 'failed', error: String(e?.message || e) }); }
     }
-    if (!fresh.length || (jobs || []).length < size) break;
+    if ((jobs || []).length < size) break;
   }
 
   // Última tentativa de gravar as confirmações que faltaram. O que restar fica seguro no banco, sem novo envio.

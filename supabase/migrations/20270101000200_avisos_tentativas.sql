@@ -104,7 +104,8 @@ begin
   select * into j from public.notification_jobs where id = p_job for update;
   if not found or j.status <> 'sending' or j.attempts is distinct from p_attempt then return 'perdido'; end if;
   if exists (select 1 from app.notification_sends where token = p_token and job_id = j.id and state = 'enviando') then return 'pronto'; end if;
-  if exists (select 1 from public.notification_attempts where job_id = j.id and ok) then
+  -- Mesma trava que já existia nos e-mails de encomenda. Boas-vindas, cópia de contrato e afins podem ser reenviados por escolha da pessoa.
+  if j.channel = 'email' and j.event in ('package_received', 'package_reminder', 'package_picked_up') and exists (select 1 from public.notification_attempts where job_id = j.id and ok) then
     update public.notification_jobs set status = 'accepted', locked_until = null, updated_at = now() where id = j.id; return 'perdido';
   end if;
   if exists (select 1 from app.notification_sends where job_id = j.id and state in ('enviando', 'aceito'))

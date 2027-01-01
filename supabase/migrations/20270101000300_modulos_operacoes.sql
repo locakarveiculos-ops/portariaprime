@@ -5,6 +5,17 @@
 alter table app.module_needs add column kind text not null default 'obrigatoria' check (kind in ('obrigatoria', 'recomendada'));
 insert into app.module_needs (module_key, needs, why, kind) values ('incident', 'visitors', 'As ocorrências aparecem dentro da tela de Visitantes.', 'recomendada') on conflict do nothing;
 
+-- Os diagnósticos da operação continuam tratando só a obrigatória como falta.
+do $do$
+declare r record; d text;
+begin
+  for r in select * from (values ('app.module_layers(uuid, uuid)', 'n.module_key = c.key and not app.module_enabled(p_tenant, n.needs)'), ('app.e75_release_rows(uuid)', 'n.needs = live.k and q.active')) x(f, needle) loop
+    d := pg_get_functiondef(r.f::regprocedure);
+    if length(d) - length(replace(d, r.needle, '')) <> length(r.needle) then raise exception '% mudou; revise antes de aplicar.', r.f; end if;
+    execute replace(d, r.needle, r.needle || ' and n.kind = ''obrigatoria''');
+  end loop;
+end $do$;
+
 /** Tudo de que o módulo depende, direta ou indiretamente. O próprio módulo na lista indica ciclo. */
 create function app.module_closure(p_module text) returns text[]
 language sql stable security definer set search_path = '' as $$

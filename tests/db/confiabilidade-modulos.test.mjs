@@ -57,6 +57,10 @@ test('C04 · falha da Portaria no grupo: dependentes bloqueados com motivo, inde
   const d = await start(A, ['visitors', 'concierge', 'portaria_plus', 'shift_digest'], false).go(); assert.deepEqual(d.items.map((i) => i.module).slice(0, 2), ['shift_digest', 'portaria_plus']); assert.equal((await step(d.id, 60)).state, 'concluida'); assert.deepEqual(await on(A), ['documents']);
 });
 
+test('C04 · dependência recomendada não vira falta no diagnóstico; obrigatória continua aparecendo', async () => {
+  await fresh(A); await four(A, 'incident', true); const layer = async (k) => (await db.sql('select app.module_layers($1, null) l', [A.T]))[0].l.find((x) => x.key === k).missing.map((m) => m.key); assert.deepEqual(await layer('incident'), []); assert.ok((await layer('shift_digest')).includes('portaria_plus'));
+  const rows = (await db.sql('select app.e75_release_rows($1) r', [A.T]))[0].r; assert.equal(rows.find((x) => x.key === 'incident').configured, true); assert.ok(!rows.find((x) => x.key === 'visitors').needed_by.length); await four(A, 'incident', false);
+});
 test('C04 · catálogo completo liga e desliga em ordem; Encomendas protegida; dependências mudadas no meio são revalidadas', async () => {
   await fresh(B); const all = (await db.sql(`select key from module_catalog where key <> 'parcels' order by key`)).map((x) => x.key); assert.equal(all.length, 50); const o = await start(B, all).go(), r = await step(o.id, 60); assert.equal(r.state, 'concluida', JSON.stringify(r.items.filter((i) => i.state !== 'feito'))); assert.equal((await on(B)).length, 50);
   await assert.rejects(start(B, ['parcels'], false).go(), /Encomendas/); const d = await start(B, all, false).go(); assert.equal((await step(d.id, 60)).state, 'concluida'); assert.deepEqual(await on(B), []);

@@ -27,7 +27,8 @@ export async function metaPackageJob(svc: SupabaseClient, job: {id:string; tenan
   }
   try {
     const {data: reserved,error: re} = await svc.rpc('meta_package_begin',args);
-    if (re || !reserved?.provider) throw new Inconclusive('consulta indisponível: reserva do aviso Meta');
+    // A reserva pode ter sido gravada sem a resposta chegar. Nada foi enviado: devolve, para a próxima rodada não ler como já despachado.
+    if (re || !reserved?.provider) { await confirmed(() => svc.rpc('meta_package_release',args)); throw new Inconclusive('consulta indisponível: reserva do aviso Meta'); }
     if (reserved?.provider !== 'meta' || reserved.phone_id !== route.phone_id || reserved.template_name !== route.template_name) return {status:'disabled',error:'Aviso reservado anteriormente ou não autorizado.'};
     const {data: allowed,error: quotaError} = await svc.rpc('consume_whatsapp',{p_tenant:job.tenant_id});
     // Nada saiu ainda. Falha técnica ou demora devolvem a reserva e o aviso volta para a fila; franquia esgotada é decisão.
