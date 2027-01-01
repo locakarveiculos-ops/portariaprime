@@ -20,6 +20,7 @@ import ComodatoPanel from './admin/ComodatoPanel';
 import QuotesPanel from './admin/QuotesPanel';
 import CostsPanel from './admin/CostsPanel';
 import MetaCostsPanel from './admin/MetaCostsPanel';
+import HealthPanel from './admin/HealthPanel';
 import LegalPanel from './admin/LegalPanel';
 import BillingProvidersPanel from './admin/BillingProvidersPanel';
 import OcrPilotPanel from './admin/OcrPilotPanel';
@@ -101,7 +102,7 @@ export default function AdminPage() {
   useEffect(() => {
     if (!context) return;
     let active = true; setResult(null); setOverview(null); setError('');
-    if (['help', 'settings', 'support', 'organizations', 'quotes', 'costs', 'legal', 'comodato'].includes(section)) { setLoading(false); return; }
+    if (['help', 'settings', 'support', 'organizations', 'quotes', 'costs', 'legal', 'comodato', 'health'].includes(section)) { setLoading(false); return; }
     if (!context.capabilities.includes(section === 'overview' ? 'overview' : listSection)) { setLoading(false); return; }
     setLoading(true);
     const request = section === 'overview'
@@ -121,7 +122,7 @@ export default function AdminPage() {
   if (!context) return <SuperAdminRoot><div className="flex-1"><Spinner label="Verificando acesso global…" /></div></SuperAdminRoot>;
   if (!context.role) return <SuperAdminRoot><main className="p-4"><Alert tone="danger">Sua conta não tem acesso global à plataforma.</Alert><a href="/app" className="underline">Voltar aos condomínios</a></main></SuperAdminRoot>;
   const readable = Object.keys(COLUMNS).filter(name => can(name));
-  const visibleSections = PLATFORM_SECTIONS.filter(([name]) => ['help', 'settings', 'reports'].includes(name) || can(name) || name === 'orders' && can('incidents'));
+  const visibleSections = PLATFORM_SECTIONS.filter(([name]) => ['help', 'settings', 'reports'].includes(name) || can(name) || name === 'orders' && can('incidents') || name === 'health' && ['notifications', 'costs', 'support'].some(can));
   const columns = [['id', 'ID'], ...(COLUMNS[listSection] || [])] as [string, string][];
   return <SuperAdminShell items={visibleSections} section={section} onNavigate={navigate} role={context.role}
     tour={context.role === 'owner' && <OwnerTour key={context.user_id} userId={context.user_id} onNavigate={navigate} />}>
@@ -132,6 +133,7 @@ export default function AdminPage() {
       : section === 'comodato' && can('comodato') ? <ComodatoPanel context={context} />
       : section === 'quotes' && can('quotes') ? <QuotesPanel capabilities={context.capabilities} />
       : section === 'costs' && can('costs') ? <><MetaCostsPanel /><CostsPanel capabilities={context.capabilities} /></>
+      : section === 'health' ? <HealthPanel capabilities={context.capabilities} version={version} onRetry={row => setAction({ name: 'notification_retry', row })} />
       : section === 'legal' && can('legal') ? <LegalPanel canManage={can('legal_manage')} />
       : section === 'help' ? <Card className="space-y-4"><Field label="Pesquisar ajuda"><Input type="search" value={helpQuery} onChange={e => setHelpQuery(e.target.value)} placeholder="Teste, senha, planos, auditoria…" /></Field><div aria-live="polite" className="space-y-3">{searchPlatformHelp(helpQuery).map(item => <article key={item.section} className="border-t border-line pt-3 space-y-1"><h3 className="font-semibold">{item.title}</h3><p className="text-sm text-muted">{item.text}</p>{visibleSections.some(([name]) => name === item.section) && item.section !== 'help' && <Button variant="ghost" onClick={() => navigate(item.section)}>Abrir área</Button>}</article>)}{searchPlatformHelp(helpQuery).length === 0 && <p>Nenhum tópico encontrado. Tente outro termo.</p>}</div></Card> : section === 'settings' ? <><MfaSettings />{(can('orders') || can('billing_providers_manage')) && <BillingProvidersPanel canManage={can('billing_providers_manage')} />}{can('tenants') && <OcrPilotPanel canManage={can('modules_manage')} />}<Alert>Integrações, segredos e configurações de infraestrutura não são editáveis neste painel.</Alert></> : <>
       {section === 'reports' && <Card className="space-y-3"><p>Relatórios de metadados autorizados. CSV contém somente a página carregada, até 25 registros; não é exportação da base inteira.</p><Field label="Fonte do relatório"><Select value={source} onChange={e => { setSource(e.target.value); setPage(0); setResult(null); }}>{readable.map(name => <option key={name} value={name}>{name === 'incidents' ? 'Incidentes' : PLATFORM_SECTIONS.find(([key]) => key === name)?.[1] || name}</option>)}</Select></Field></Card>}

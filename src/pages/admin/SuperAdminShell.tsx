@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ArrowLeft, Bell, Building2, CalendarClock, ChartNoAxesColumn, ChevronRight, CircleHelp, ClipboardList, Coins, FileText, Headphones, Landmark,
+  Activity, ArrowLeft, Bell, Building2, CalendarClock, ChartNoAxesColumn, ChevronRight, CircleHelp, ClipboardList, Coins, FileText, Headphones, Landmark,
   Layers, LayoutGrid, Menu, MessagesSquare, MonitorSmartphone, Moon, Package, PanelLeftClose, PanelLeftOpen, Scale, ScrollText, Settings,
   ShieldCheck, Sun, UserRound, Users, UsersRound, X,
 } from 'lucide-react';
@@ -14,7 +14,7 @@ type Item = readonly [PlatformSection, string];
 const ICON: Record<PlatformSection, React.ElementType> = {
   overview: LayoutGrid, tenants: Building2, organizations: Landmark, users: Users, team: UsersRound, trials: CalendarClock, plans: Layers,
   quotes: FileText, costs: Coins, legal: Scale, orders: ClipboardList, devices: MonitorSmartphone, comodato: Package, notifications: Bell,
-  contacts: MessagesSquare, support: Headphones, reports: ChartNoAxesColumn, audit: ScrollText, settings: Settings, help: CircleHelp,
+  contacts: MessagesSquare, support: Headphones, health: Activity, reports: ChartNoAxesColumn, audit: ScrollText, settings: Settings, help: CircleHelp,
 };
 // Só a organização visual. Quem decide o que aparece é a lista já autorizada que a página entrega.
 const GROUPS: [string, PlatformSection[]][] = [
@@ -23,7 +23,7 @@ const GROUPS: [string, PlatformSection[]][] = [
   ['Comercial', ['trials', 'plans', 'quotes', 'costs', 'legal']],
   ['Operação', ['orders', 'devices', 'comodato']],
   ['Comunicação', ['notifications', 'contacts', 'support']],
-  ['Sistema', ['reports', 'audit', 'settings', 'help']],
+  ['Sistema', ['health', 'reports', 'audit', 'settings', 'help']],
 ];
 function grouped(items: readonly Item[]) {
   const known = new Set(GROUPS.flatMap(([, names]) => names));

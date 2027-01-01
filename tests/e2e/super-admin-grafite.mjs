@@ -40,6 +40,7 @@ const RPC = {
   funnel_summary: () => [['landing_view', 289], ['pricing_view', 6], ['cta_trial_click', 4], ['signup_started', 35], ['signup_completed', 16]].map(([event, visitors]) => ({ event, visitors })),
   platform_tenant_detail: () => ({ tenant: base, subscription: { status: 'trialing', plan_code: 'plano_400', trial_ends_at: base.trial_ends_at }, counts: { members: 12, units: 400, concierges: 1 }, courtesies: [] }),
   platform_tenant_modules: () => ({ modules: [{ key: 'visitors', name: 'Visitantes', phase: '1', available: true, requires_hardware: false, enabled: false, explicit: false, version: null, reason: null, updated_at: null }], audit: [] }),
+  platform_health: () => ({ as_of: AT, hours: [], items: [{ key: 'banco', label: 'Banco de dados', source: 'Conexões e transações do PostgreSQL', at: AT, state: 'normal', oldest: null, errors: null, ms: null, metrics: { conexoes: 9 }, cause: null, next: null, view: null }, { key: 'avisos', label: 'Fila de avisos', source: 'Avisos aguardando envio', at: AT, state: 'degradado', oldest: AT, errors: 2, ms: null, metrics: {}, cause: 'Causa fictícia.', next: 'Passo fictício.', view: 'avisos' }] }),
   platform_continuity: () => ({ as_of: AT, items: [] }),
   platform_meta_channel: () => ({ active: false }), platform_package_mandates: () => ({ admins: [], mandates: [] }),
   org_platform_list: () => [{ id: id(90), name: 'Administradora Fictícia', status: 'active', document: '11222333000181', members_active: 2, created_at: AT, links: [{ id: id(91), tenant_name: NAME, status: 'active', source: 'platform' }] }],
@@ -252,7 +253,7 @@ try {
     const tag = theme === 'dark' ? 'escuro' : 'claro', s = await open(APP, { theme, height: 768, width: 1366 }), { page } = s;
     await page.locator(NAV).getByRole('button', { name: 'Ajuda' }).scrollIntoViewIfNeeded(); assert.equal(await page.evaluate(() => scrollY), 0, 'só a lateral rola');
     await page.getByRole('button', { name: 'Recolher menu' }).click(); assert.equal(Math.round((await page.locator('.sa-side').boundingBox()).width), 76);
-    assert.equal(await page.locator(NAV).getByRole('button').count(), 20);
+    assert.equal(await page.locator(NAV).getByRole('button').count(), 21); // 20 áreas anteriores e Saúde do sistema
     await page.locator(NAV).getByRole('button', { name: 'Dispositivos' }).focus(); await page.locator('.sa-tip', { hasText: 'Dispositivos' }).waitFor();
     await page.locator(NAV).getByRole('button', { name: 'Planos' }).hover(); await page.locator('.sa-tip', { hasText: 'Planos' }).waitFor();
     await shot(page, `${tag}-desktop-barra-recolhida`);

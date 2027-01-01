@@ -87,7 +87,7 @@ export function ModuleHistory({ tenantId, canManage, version, onReverted }: { te
   const revert = async (e: React.FormEvent) => { e.preventDefault(); if (!sim || busy) return; setBusy(true); setError(''); try { const o = await rpc<Operation>('platform_module_revert', { p_request: sim.request, p_operation: sim.op.id, p_modules: [...sim.picked], p_reason: reason.trim() }); setSim(null); onReverted(o); } catch (x) { setError(friendly(x)); } finally { setBusy(false); } };
   return <details className="text-sm" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}><summary className="cursor-pointer min-h-11 content-center">Histórico de alterações</summary>
     {error && <Alert tone="danger">{error}</Alert>}
-    {!data ? !error && <Spinner /> : <div className="space-y-3">
+    {!data ? open && !error && <Spinner /> : <div className="space-y-3">
       {!data.operations.length && !data.single.length && <p className="text-muted">Nenhuma alteração registrada.</p>}
       <ul className="space-y-2" aria-label="Alterações em lote">{data.operations.map((o) => <li key={o.id} className="rounded-xl border border-line p-3 space-y-2">
         <p className="flex flex-wrap items-center gap-2"><strong className="font-semibold">{o.kind === 'reversao' ? 'Reversão' : 'Alteração'} de {count(o.items.length)}</strong><Badge tone={o.state === 'concluida' ? 'success' : 'warning'}>{{ aberta: 'Em andamento', concluida: 'Concluída', parcial: 'Com pendência', encerrada: 'Encerrada' }[o.state]}</Badge>{o.reverted_by && <Badge>Teve reversão</Badge>}</p>

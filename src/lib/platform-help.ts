@@ -4,7 +4,7 @@ export const PLATFORM_SECTIONS = [
   ['team', 'Equipe global'], ['notifications', 'Notificações'], ['contacts', 'Contatos e suporte'],
   ['support', 'Suporte'], ['organizations', 'Administradoras'], ['devices', 'Dispositivos'], ['comodato', 'Aparelhos em comodato'], ['quotes', 'Orçamentos e propostas'],
   ['costs', 'Custos e viabilidade'], ['legal', 'Jurídico e contratos'],
-  ['reports', 'Relatórios'], ['audit', 'Auditoria'], ['settings', 'Configurações'], ['help', 'Ajuda'],
+  ['health', 'Saúde do sistema'], ['reports', 'Relatórios'], ['audit', 'Auditoria'], ['settings', 'Configurações'], ['help', 'Ajuda'],
 ] as const;
 export type PlatformSection = typeof PLATFORM_SECTIONS[number][0];
 export const PLATFORM_HELP: { section: PlatformSection; title: string; text: string }[] = [
@@ -26,6 +26,9 @@ export const PLATFORM_HELP: { section: PlatformSection; title: string; text: str
   { section: 'costs', title: 'Gasto com a Meta (WhatsApp oficial)', text: 'Mostra por condomínio o valor informado pela Meta no mês, a previsão, o gasto por tipo de aviso e o uso da franquia. Atualiza de hora em hora. É aproximado e sem impostos: a fatura da Meta é a referência final.' },
   { section: 'costs', title: 'Custos e viabilidade', text: 'Preencha cada custo com fonte. Custo ausente não é zero: a viabilidade fica como não validada e preços em rascunho não podem ser ativados.' },
   { section: 'legal', title: 'Dados da contratada e documentos', text: 'Preencha os dados legais reais; documento só é publicado depois de aprovado, sem campos pendentes. Publicado é imutável; nova versão exige novo aceite quando houver mudança material.' },
+  { section: 'health', title: 'Saúde do sistema', text: 'Mostra rotinas, filas, envios, leitura, comprovantes e equipamentos com a hora de cada medição. "Sem dados" não é "normal". A tela só consulta e se atualiza sozinha.' },
+  { section: 'health', title: 'Aviso com confirmação pendente', text: 'O envio pode ter saído e a resposta se perdeu, por isso não é repetido sozinho. Em Saúde do sistema › Avisos, confira no painel do provedor e registre o que encontrou, com justificativa. Registrar não envia nada.' },
+  { section: 'health', title: 'Arquivos e leitura de etiquetas', text: 'A análise de arquivos só lê e pode ser pausada. A leitura separa etiquetas, fotos e chamadas; valor sem preço cadastrado fica em aberto.' },
   { section: 'reports', title: 'Filtrar e exportar', text: 'Aplique busca, situação, ID do condomínio e período UTC inclusivo. Cada página tem até 25 registros. CSV exporta somente a página carregada e autorizada. Proteja o arquivo.' },
   { section: 'audit', title: 'Auditoria de alterações', text: 'Consulte ator, ação, alvo e horário. Erros de permissão não são listas vazias. Não insira segredos nem dados de encomendas nas justificativas.' },
   { section: 'settings', title: 'Autenticação em dois fatores', text: 'Use o QR privado no aplicativo autenticador; confirme o código para ativar. Cancelar remove somente o cadastro pendente. Valide um fator existente para elevar a sessão.' },
