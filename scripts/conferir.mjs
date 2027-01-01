@@ -15,7 +15,7 @@ const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim(), dirty
 if (dirty && !draft) { console.error('Há mudança sem commit: o registro não teria a que se prender. Use RASCUNHO=1 só para experimentar.'); process.exit(2); }
 const sha = git('rev-parse', 'HEAD'), tree = dirty ? 'rascunho' : git('rev-parse', 'HEAD^{tree}'), dir = join('tests/evidence/conferencia', tree.slice(0, 12)), builds = join(tmpdir(), `pp-conferir-${tree.slice(0, 12)}`);
 const [group, ...pick] = process.argv.slice(2), LIST = JSON.parse(readFileSync('tests/conferencia.json', 'utf8')), pkg = JSON.parse(readFileSync('package.json', 'utf8')).scripts, par = Number(process.env.PAR || 1);
-const FAKE = { VITE_SUPABASE_URL: 'https://e2e-teste.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon-e2e' }, VITE = 'node_modules/vite/bin/vite.js', PORT = { normal: 3081, simulado: 3082, dev: 3083 };
+const FAKE = { VITE_SUPABASE_URL: 'https://e2e-teste.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon-e2e' }, VITE = 'node_modules/vite/bin/vite.js', PORT = { normal: 3081, simulado: 3082, dev: 3083, avisos: 3084 };
 // O processo de ensaio nunca herda credencial do ambiente de quem roda.
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|API_KEY|SERVICE_ROLE|DATABASE_URL|^SUPABASE_|^VITE_|^VERCEL|^GH_|^GITHUB_TOKEN/i.test(k)));
 const key = (g, name) => `${g}-${name.replace(/[^\w.-]+/g, '_')}`, read = (k) => { try { return JSON.parse(readFileSync(join(dir, `${k}.json`), 'utf8')); } catch { return null; } };
@@ -33,7 +33,7 @@ async function run(g, name, cmd, { env = {}, minutes = 15 } = {}) {
 async function all(jobs, n = 1) { const q = jobs.filter((j) => !pick.length || pick.some((p) => j.name.includes(p))); let bad = 0; console.log(`${q.length} ensaio(s) · árvore ${tree.slice(0, 12)}`); await Promise.all(Array.from({ length: n }, async () => { for (let j; (j = q.shift()); ) if (!(await run(j.g, j.name, j.cmd, j.opts))) bad++; })); return bad; }
 const files = (script) => { const l = pkg[script].split(/\s+/).filter((f) => /^tests\//.test(f)); if (l.some((f) => f.includes('*'))) throw new Error('Lista com curinga.'); return l; };
 const suite = (g, script, pre = []) => files(script).map((f) => ({ g, name: f, cmd: [...pre, '--test', f] }));
-const build = (kind) => run('compilar', kind, [VITE, 'build', '--outDir', join(builds, kind), '--emptyOutDir'], { env: kind === 'simulado' ? FAKE : {} });
+const build = (kind) => run('compilar', kind, [VITE, 'build', '--outDir', join(builds, kind), '--emptyOutDir'], { env: kind === 'normal' ? {} : kind === 'avisos' ? { ...FAKE, VITE_VAPID_PUBLIC_KEY: `B${'A'.repeat(86)}` } : FAKE });
 
 if (group === 'tipos') process.exit((await all([['telas', ['node_modules/typescript/bin/tsc', '--noEmit']], ['servidor', ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.api.json']]].map(([name, cmd]) => ({ g: 'tipos', name, cmd })))) ? 1 : 0);
 else if (group === 'compilar') process.exit((await build('normal')) && (await build('simulado')) ? 0 : 1);
@@ -41,7 +41,7 @@ else if (group === 'db') process.exit((await all(suite('db', 'test:db'), par)) ?
 else if (group === 'api') process.exit((await all(suite('api', 'test:api', ['--import', 'tsx']), par)) ? 1 : 0);
 else if (group === 'tela') {
   const jobs = LIST.tela.filter((t) => !pick.length || pick.some((p) => t.nome.includes(p))), kinds = new Set(jobs.map((t) => t.site)), kids = [];
-  for (const k of ['normal', 'simulado']) if (kinds.has(k)) { if (!existsSync(join(builds, k, 'index.html')) && !(await build(k))) process.exit(1); kids.push(spawn(process.execPath, ['tests/static-gzip-server.mjs', join(builds, k), String(PORT[k])], { stdio: 'ignore', env: clean })); }
+  for (const k of ['normal', 'simulado', 'avisos']) if (kinds.has(k)) { if (!existsSync(join(builds, k, 'index.html')) && !(await build(k))) process.exit(1); kids.push(spawn(process.execPath, ['tests/static-gzip-server.mjs', join(builds, k), String(PORT[k])], { stdio: 'ignore', env: clean })); }
   if (kinds.has('dev')) kids.push(spawn(process.execPath, ['scripts/dev-stable.mjs', String(PORT.dev)], { stdio: 'ignore', env: clean }));
   const stop = () => kids.forEach((p) => p.kill()); process.on('exit', stop); for (const k of kinds) for (let i = 0; i < 120; i++) { try { await fetch(`http://127.0.0.1:${PORT[k]}/`); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
   const bad = await all(jobs.map((t) => ({ g: 'tela', name: t.nome, cmd: ['--import', 'tsx', t.arquivo], opts: { env: { APP: `http://127.0.0.1:${PORT[t.site]}`, DIST: join(builds, t.site), ...(process.env.CHROME_BIN ? { CHROME_BIN: process.env.CHROME_BIN } : {}), ...t.env }, minutes: t.minutos || 15 } }))); stop(); process.exit(bad ? 1 : 0);

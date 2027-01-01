@@ -78,7 +78,7 @@
   { "nome": "ocr-pilot-admin", "arquivo": "tests/e2e/ocr-pilot-admin.mjs", "site": "simulado", "env": {} },
   { "nome": "tier-admin", "arquivo": "tests/e2e/tier-admin.mjs", "site": "simulado", "env": {} },
   { "nome": "comodato-admin", "arquivo": "tests/e2e/comodato-admin.mjs", "site": "simulado", "env": {} },
-  { "nome": "sindico-atlantico", "arquivo": "tests/e2e/sindico-atlantico.mjs", "site": "simulado", "env": {}, "minutos": 40
+  { "nome": "sindico-atlantico", "arquivo": "tests/e2e/sindico-atlantico.mjs", "site": "avisos", "env": {}, "minutos": 40
   },
   { "nome": "ux-atlantico", "arquivo": "tests/e2e/ux-atlantico.mjs", "site": "simulado", "env": {}, "minutos": 40
   },
