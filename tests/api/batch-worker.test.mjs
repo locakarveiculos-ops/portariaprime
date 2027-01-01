@@ -16,7 +16,8 @@ function fake({ match = { status: 'matched', unit_id: 'U1' }, ocrAllowed = true,
       if (fn === 'batch_consume_ocr') return { data: ocrAllowed, error: null };
       if (fn === 'batch_match') return { data: match, error: null };
       if (fn === 'batch_receive') return receiveError ? { data: null, error: { message: receiveError } } : { data: { id: 'P1' }, error: null };
-      if (fn === 'batch_photo_pending') return { data: log.rpc.some(([f]) => f === 'batch_receive') && !log.rpc.some(([f]) => f === 'batch_attach_photo') ? [{ id: 'I1', tenant_id: 'T', package_id: 'P1', photo_path: 'T/batches/B/I1.jpg' }] : [], error: null };
+      if (fn === 'batch_photo_claim') return { data: log.rpc.some(([f]) => f === 'batch_receive') && !log.rpc.some(([f]) => f === 'batch_photo_attach') ? [{ id: 'I1', tenant_id: 'T', package_id: 'P1', photo_path: 'T/batches/B/I1.jpg', token: 'K1', dest: 'T/packages/P1/label-1-I1.jpg', attempts: 1 }] : [], error: null };
+      if (fn === 'batch_photo_attach') return { data: 'criado', error: null };
       return { data: null, error: null };
     },
     storage: { from: () => ({
@@ -115,8 +116,8 @@ test('runBatches: processa a fila e move a foto para a encomenda', async () => {
   const out = await runBatches(svc, deps(), { budgetMs: 60_000 });
   assert.equal(out.done, 1);
   assert.equal(out.photos, 1);
-  assert.match(log.copied[0][1], /^T\/packages\/P1\/label-1-[0-9a-f]{16}\.jpg$/);
-  assert.deepEqual(calls(log, 'batch_attach_photo')[0].p_item, 'I1');
+  assert.deepEqual(log.copied, [['T/batches/B/I1.jpg', 'T/packages/P1/label-1-I1.jpg']], 'destino fixo por item');
+  assert.deepEqual(calls(log, 'batch_photo_attach'), [{ p_item: 'I1', p_token: 'K1', p_path: 'T/packages/P1/label-1-I1.jpg' }]);
   assert.deepEqual(log.removed, ['T/batches/B/I1.jpg']);
 });
 

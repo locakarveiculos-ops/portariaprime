@@ -4,10 +4,11 @@
  * franquia de OCR → leitura → correspondência com moradores → registro só com "matched". O resto vira pendência.
  * Chamado pelo /api/jobs/tick (a cada minuto) e logo após o envio do lote (POST /api/ocr/analyze-label kind 'batch-run').
  */
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkBlockPair, reviewCandidate, type OcrMode, type PipelineDeps } from './ocr/pipeline.js';
 import { localWithD, verifySecondD, type CheckD } from './ocr/hybrid-d.js';
+import { aiLog, type AiLog } from './ai-log.js';
 
 export interface Label {
   carrier: string; recipientName: string | null; block: string | null; unit: string | null;
@@ -15,7 +16,7 @@ export interface Label {
 }
 export interface BatchDeps {
   /** Lê a etiqueta (OCR). Lança erro se indisponível. */
-  read: (mimeType: string, base64: string) => Promise<Label>;
+  read: (mimeType: string, base64: string, log?: AiLog) => Promise<Label>;
   /** Modo congelado do item (batch_item_mode). Ausente = fluxo atual, sem nenhuma chamada extra. */
   modeFor?: (itemId: string) => Promise<OcrMode>;
   verifyD?: (tenantId:string,op:string) => CheckD;
@@ -25,7 +26,7 @@ export interface BatchDeps {
    * Segunda opção do híbrido: o fluxo ATUAL do Gemini (um modelo, uma chamada por item, orçamento do condomínio).
    * Devolve a leitura normalizada ou null (recusa de orçamento/falha: vale a pendência do leitor local).
    */
-  second?: (tenantId: string, op: string, mime: string, base64: string, reason: string) => Promise<Label | null>;
+  second?: (tenantId: string, op: string, mime: string, base64: string, reason: string, log?: AiLog) => Promise<Label | null>;
 }
 const NEW_MODES = new Set<OcrMode>(['hybrid', 'local', 'economy']);
 /** Janela do leitor local por item do lote (variante B: ~4,2 s de motor + rede), contada quando chega a vez do item. */
@@ -54,9 +55,9 @@ async function rpc<T = any>(svc: SupabaseClient, fn: string, args: Record<string
  * Modos novos: leitura local (+ reserva no híbrido) → hipóteses → conferência no cadastro → SUGESTÃO para o operador.
  * Nunca chama batch_receive: item claro fica "pronto para conferir" (ready_to_confirm); dúvida fica pendente.
  */
-async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed, mode: OcrMode, bytes: Buffer): Promise<'review' | 'error'> {
+async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed, mode: OcrMode, bytes: Buffer, log: AiLog): Promise<'review' | 'error'> {
   const result = (status: 'review' | 'error', reason: string, ocr: unknown, unit: string | null) =>
-    rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit }).then(() => status);
+    rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit, p_attempt: it.attempts }).then(() => status);
   if (!(await rpc<boolean>(svc, 'batch_consume_ocr_op', { p_item: it.id, p_mode: mode }))) return result('review', 'ocr_unavailable', null, null);
   const op = `item:${it.id}`;
   // Híbrido: leitor local primeiro (sem Gemini dentro do pipeline); sem sugestão segura, a segunda opção abaixo.
@@ -66,8 +67,9 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   const {result:r,d} = await oneAtATime(() => localWithD({
     ...deps.local!(svc, it.id, it.tenant_id, pipeMode), match: check,
   }, { bytes, mime: 'image/jpeg', mode: pipeMode, deadlineAt: performance.now() + BATCH_LOCAL_WINDOW_MS, requestId: op },verify));
+  log.local(r);
   if (d?.action==='visual' && verify && deps.second) {
-    const label = await deps.second(it.tenant_id,op,'image/jpeg',bytes.toString('base64'),r.localError?'local_failure':'visual_doubt').catch(()=>null);
+    const label = await deps.second(it.tenant_id,op,'image/jpeg',bytes.toString('base64'),r.localError?'local_failure':'visual_doubt',log).catch(()=>null);
     const second = label && await verifySecondD(label,verify);
     if (second) return result('review',second.match.unit_id?'ready_to_confirm':'needs_review',{
       recipientName:second.recipientName,block:second.block,unit:second.unit,carrier:second.carrier,trackingCode:second.trackingCode,
@@ -77,7 +79,7 @@ async function processItemNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed,
   const suggest = r.decision.decision === 'suggest';
   // Conflito de cadastro (duas orientações, nome de outra unidade…) é dúvida real: vai para a portaria, sem Gemini.
   if (!d && mode === 'hybrid' && !suggest && !r.decision.conflict && !reviewCandidate(r) && deps.second) {
-    const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination').catch(() => null);
+    const label = await deps.second(it.tenant_id, op, 'image/jpeg', bytes.toString('base64'), r.localError ? 'local_failure' : 'no_destination', log).catch(() => null);
     if (label) {
       const pair = await checkBlockPair(check, label.recipientName, label.block, label.unit);
       if (pair) return result('review', 'needs_review', {
@@ -114,16 +116,19 @@ export async function processItem(svc: SupabaseClient, deps: BatchDeps, it: Clai
 
 async function processItemCurrentOrNew(svc: SupabaseClient, deps: BatchDeps, it: Claimed, mode: OcrMode): Promise<'done' | 'review' | 'error'> {
   const review = async (reason: string, ocr: unknown = null, unit: string | null = null, status: 'review' | 'error' = 'review') => {
-    await rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit });
+    await rpc(svc, 'batch_item_result', { p_item: it.id, p_status: status, p_reason: reason, p_ocr: ocr, p_unit: unit, p_attempt: it.attempts });
     return status;
   };
+  let log: AiLog | null = null;
   try {
     const { data: file, error: fe } = await svc.storage.from(BUCKET).download(it.photo_path);
     if (fe || !file) return await review('photo_missing', null, null, 'error');
-    if (NEW_MODES.has(mode) && deps.local) return await processItemNew(svc, deps, it, mode, Buffer.from(await file.arrayBuffer()));
+    const bytes = Buffer.from(await file.arrayBuffer());
+    log = aiLog(() => svc, { tenant: it.tenant_id, op: `item:${it.id}`, flow: 'lote', data: bytes, attempt: it.attempts });
+    if (NEW_MODES.has(mode) && deps.local) return await processItemNew(svc, deps, it, mode, bytes, log);
     if (!(await rpc<boolean>(svc, 'batch_consume_ocr', { p_item: it.id }))) return await review('ocr_unavailable');
     let label: Label;
-    try { label = await deps.read('image/jpeg', Buffer.from(await file.arrayBuffer()).toString('base64')); }
+    try { label = await deps.read('image/jpeg', bytes.toString('base64'), log); }
     catch { return await review('ocr_failed'); }
     const ocr = { recipientName: label.recipientName, block: label.block, unit: label.unit, carrier: label.carrier,
       trackingCode: label.trackingCode, alerts: label.alerts.slice(0, 4) };
@@ -143,24 +148,43 @@ async function processItemCurrentOrNew(svc: SupabaseClient, deps: BatchDeps, it:
     // Falha de infraestrutura (banco/storage): o item volta para a fila quando o lock vencer (até 3 tentativas).
     console.error('[batch] item', it.id, e?.message || e);
     return 'error';
-  }
+  } finally { await log?.flush(); }
 }
 
-/** Foto do item registrado: copia para a pasta da encomenda e vincula como etiqueta. Falha não desfaz o registro. */
-async function movePhotos(svc: SupabaseClient, limit: number) {
-  const list = await rpc<{ id: string; tenant_id: string; package_id: string; photo_path: string }[]>(svc, 'batch_photo_pending', { p_limit: limit });
-  let moved = 0;
-  for (const p of list) {
+/** Impressão do arquivo guardado. null = não foi possível ler agora (nunca tratado como "igual" nem como "diferente"). */
+async function digest(svc: SupabaseClient, path: string): Promise<string | null> {
+  const { data, error } = await svc.storage.from(BUCKET).download(path).then((r) => r, (e) => ({ data: null, error: e }));
+  return error || !data ? null : createHash('sha256').update(Buffer.from(await data.arrayBuffer())).digest('hex');
+}
+
+interface PhotoJob { id: string; tenant_id: string; package_id: string; photo_path: string; token: string; dest: string; attempts: number }
+/**
+ * Foto do item registrado: vai para a pasta da encomenda e vira o anexo da etiqueta. Falha não desfaz o registro.
+ * O banco entrega cada item a uma execução por vez e o destino é fixo por item: repetir nunca cria outra cópia.
+ * O original só sai depois de a cópia ter sido conferida byte a byte e vinculada.
+ */
+export async function movePhotos(svc: SupabaseClient, limit: number) {
+  const out = { moved: 0, repeated: 0, conflict: 0, failed: 0 };
+  for (const p of await rpc<PhotoJob[]>(svc, 'batch_photo_claim', { p_limit: limit })) {
+    let conflict = false;
     try {
-      const dest = `${p.tenant_id}/packages/${p.package_id}/label-1-${randomBytes(8).toString('hex')}.jpg`;
-      const { error: ce } = await svc.storage.from(BUCKET).copy(p.photo_path, dest);
-      if (ce) throw new Error(ce.message);
-      await rpc(svc, 'batch_attach_photo', { p_item: p.id, p_path: dest });
-      await svc.storage.from(BUCKET).remove([p.photo_path]).catch(() => {});
-      moved++;
-    } catch (e: any) { console.error('[batch] foto', p.id, e?.message || e); }
+      const source = await digest(svc, p.photo_path);
+      const { error: ce } = source ? await svc.storage.from(BUCKET).copy(p.photo_path, p.dest) : { error: null };
+      const copy = await digest(svc, p.dest);
+      if (!copy) throw new Error(ce?.message || (source ? 'Cópia não encontrada' : 'Foto original indisponível'));
+      // Destino já existia com outro conteúdo: para aqui, sem sobrescrever e sem apagar nada.
+      if (source && source !== copy) { conflict = true; throw new Error('O arquivo final já existe com conteúdo diferente.'); }
+      const r = await rpc<string>(svc, 'batch_photo_attach', { p_item: p.id, p_token: p.token, p_path: p.dest });
+      if (r === 'criado') out.moved++; else if (r === 'conflito') out.conflict++; else out.repeated++;
+      // Limpeza do temporário (regra já existente), só com original e cópia iguais e vínculo confirmado.
+      if (source && p.photo_path !== p.dest && (r === 'criado' || r === 'existente')) await svc.storage.from(BUCKET).remove([p.photo_path]).then(() => {}, () => {});
+    } catch (e: any) {
+      if (conflict) out.conflict++; else out.failed++;
+      console.error('[batch] foto', p.id, e?.message || e);
+      await svc.rpc('batch_photo_fail', { p_item: p.id, p_token: p.token, p_note: String(e?.message || 'falha').slice(0, 200), p_conflict: conflict }).then(() => {}, () => {});
+    }
   }
-  return moved;
+  return out;
 }
 
 /**
@@ -169,7 +193,7 @@ async function movePhotos(svc: SupabaseClient, limit: number) {
  */
 export async function runBatches(svc: SupabaseClient, deps: BatchDeps, opts: { budgetMs?: number; batchId?: string | null } = {}) {
   const until = Date.now() + (opts.budgetMs ?? 35_000);
-  const out = { done: 0, review: 0, error: 0, photos: 0 };
+  const out = { done: 0, review: 0, error: 0, photos: 0, photo_issues: 0 };
   while (Date.now() < until - 15_000) {   // 15 s de folga: uma leitura não passa do tempo da função
     const items = await rpc<Claimed[]>(svc, 'batch_claim_items', { p_limit: CONCURRENCY * 2, p_batch: opts.batchId || null });
     if (!items.length) break;
@@ -178,6 +202,8 @@ export async function runBatches(svc: SupabaseClient, deps: BatchDeps, opts: { b
       while (next < items.length) { const r = await processItem(svc, deps, items[next++]); out[r]++; }
     }));
   }
-  out.photos = await movePhotos(svc, 40).catch(() => 0);
+  const photos = await movePhotos(svc, 40).catch(() => null);
+  out.photos = photos?.moved ?? 0;
+  out.photo_issues = photos ? photos.conflict + photos.failed : 1;
   return out;
 }

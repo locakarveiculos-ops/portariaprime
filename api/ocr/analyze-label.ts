@@ -17,6 +17,7 @@ import { runBatches, type BatchDeps } from '../_lib/batch-worker.js';
 import { checkBlockPair, reviewCandidate, runLabelPipeline, type OcrMode, type PipelineResult } from '../_lib/ocr/pipeline.js';
 import { httpLocalReader } from '../_lib/ocr/local-client.js';
 import { checkD, localWithD, verifySecondD } from '../_lib/ocr/hybrid-d.js';
+import { aiLog, type AiCall, type AiLog } from '../_lib/ai-log.js';
 
 /** Caminhos novos (PaddleOCR/híbrido) só existem com OCR_NEW_PATHS=on no servidor E política do condomínio. */
 export const newPathsOn = () => process.env.OCR_NEW_PATHS === 'on';
@@ -60,7 +61,7 @@ const saveDiag = (tenant: string, op: string, diag: unknown) => serviceClient().
  * UM modelo e UMA chamada por leitura lógica, dentro do orçamento do condomínio. Sem novo débito de franquia (a leitura
  * já foi debitada uma vez). Recusa de orçamento ou falha = null (vale a pendência do leitor local).
  */
-async function geminiSecondRead(tenantId: string, op: string, mime: string, data: string, reason: string) {
+async function geminiSecondRead(tenantId: string, op: string, mime: string, data: string, reason: string, log?: AiLog) {
   if (!optionalEnv('GEMINI_API_KEY')) return null;
   const model = optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon';
   const svc = serviceClient();
@@ -70,7 +71,7 @@ async function geminiSecondRead(tenantId: string, op: string, mime: string, data
   const finish = (status: string) => svc.rpc('ocr_external_finish', { p_id: res.id, p_status: status, p_model_returned: model,
     p_latency_ms: Math.round(performance.now() - t0), p_usage: null }).then(() => {}, () => {});
   try {
-    const label = normalizeLabel(await readLabel(new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data, { only: model }));
+    const label = normalizeLabel(await readLabel(new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data, { only: model, onCall: (c) => log?.add({ ...c, reason }) }));
     await finish('ok');
     return label;
   } catch (e: any) {
@@ -81,8 +82,8 @@ async function geminiSecondRead(tenantId: string, op: string, mime: string, data
 }
 
 /** Individual: a segunda opção é conferida no cadastro com a sessão do operador, como no fluxo atual. */
-async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string) {
-  const label = await geminiSecondRead(tenantId, op, mime, data, reason);
+async function geminiSecondOption(client: SupabaseClient, tenantId: string, op: string, mime: string, data: string, reason: string, log?: AiLog) {
+  const label = await geminiSecondRead(tenantId, op, mime, data, reason, log);
   if (!label) return null;
   const pair = await checkBlockPair(pipelineDeps(client, tenantId, op, 'local').match, label.recipientName, label.block, label.unit);
   if (pair) return { ...label, block: null, match: { status: 'ambiguous', unit_id: null }, ocrEngine: 'gemini', secondOption: true,
@@ -145,13 +146,15 @@ Campo ilegível ou ausente = null; não invente. confidence de 0 a 100, honesta.
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
-export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string, { retry = false, only }: { retry?: boolean; only?: string } = {}) {
+export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: string, data: string, { retry = false, only, onCall }: { retry?: boolean; only?: string; onCall?: (c: AiCall) => void } = {}) {
   // only: UM modelo (segunda opção do híbrido = no máximo uma chamada paga por leitura lógica).
   const models = only ? [only] : [optionalEnv('GEMINI_OCR_MODEL') || 'gemini-4-argon', optionalEnv('GEMINI_OCR_FALLBACK_MODEL') || 'gemini-2.5-flash']
     .filter((v, i, a) => a.indexOf(v) === i);
   // O botão de releitura prioriza o outro modelo sem duplicar chamadas em toda etiqueta incompleta.
   if (retry) models.reverse();
-  for (const model of models) {
+  for (const [i, model] of models.entries()) {
+    const t0 = performance.now(), note = (status: AiCall['status'], usage?: any) => onCall?.({ engine: 'gemini', model, attempt: i + 1, status, ms: Math.round(performance.now() - t0), usage, ...(i ? { reason: 'segundo_modelo' } : retry ? { reason: 'releitura' } : {}) });
+    let usage: any;
     try {
       const r = await ai.models.generateContent({
         model,
@@ -159,10 +162,15 @@ export async function readLabel(ai: Pick<GoogleGenAI, 'models'>, mimeType: strin
         config: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0, maxOutputTokens: 8192,
           httpOptions: { timeout: 12000 } },
       });
+      usage = (r as any).usageMetadata;
       const result = JSON.parse(r.text || 'null');
       if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Resposta inválida');
+      note('ok', usage);
       return result;
-    } catch (e) { console.error('[ocr] modelo indisponível', model, (e as any)?.status || ''); }
+    } catch (e) {
+      note(usage !== undefined ? 'invalida' : /timeout|abort|deadline/i.test(`${(e as any)?.name} ${(e as any)?.message}`) ? 'tempo' : 'erro', usage);
+      console.error('[ocr] modelo indisponível', model, (e as any)?.status || '');
+    }
   }
   throw new Error('Leitura indisponível');
 }
@@ -264,7 +272,7 @@ async function viewCnhPhoto(client: SupabaseClient, tenantId: string, courierId:
 export const labelReader = (): BatchDeps => {
   // Criado só na primeira leitura: sem lote na fila, o worker não depende da chave da IA.
   let ai: GoogleGenAI | null = null;
-  const deps: BatchDeps = { read: async (mime, data) => normalizeLabel(await readLabel(ai ??= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data)) };
+  const deps: BatchDeps = { read: async (mime, data, log) => normalizeLabel(await readLabel(ai ??= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }), mime, data, { onCall: (c) => log?.add(c) })) };
   if (!newPathsOn()) return deps;   // padrão: lote idêntico ao atual, sem consulta de modo
   const svc = serviceClient();
   deps.modeFor = async (itemId) => {
@@ -319,7 +327,7 @@ export const POST = handler(async (request) => {
   }
   if (NEW_MODES.has(mode)) {
     const started = performance.now();
-    const op = `single:${opId}`;
+    const op = `single:${opId}`, log = aiLog(serviceClient, { tenant: body.tenantId, op, flow: 'individual', data: m[2] });
     // Uma leitura lógica = um débito de franquia (repetição de transporte com o mesmo opId não debita de novo).
     const { data: ok, error: ce } = await client.rpc('consume_ocr_op', { p_tenant: body.tenantId, p_op: op, p_mode: mode });
     if (ce) rpcError(ce);
@@ -330,8 +338,9 @@ export const POST = handler(async (request) => {
         const verify = checkD(serviceClient(), body.tenantId, op);
         const {result:r, d} = await localWithD(pipelineDeps(client, body.tenantId, op, 'local'),
           { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode: 'local', deadlineAt: started + HYBRID_LOCAL_WINDOW_MS, requestId: op },verify);
+        log.local(r);
         if (d) {
-          const label = d.action==='visual' ? await geminiSecondRead(body.tenantId,op,m[1],m[2],r.localError?'local_failure':'visual_doubt') : null;
+          const label = d.action==='visual' ? await geminiSecondRead(body.tenantId,op,m[1],m[2],r.localError?'local_failure':'visual_doubt',log) : null;
           const second = label ? await verifySecondD(label,verify) : null;
           await saveDiag(body.tenantId,op,ocrDiag(r,d.action==='visual'?second:undefined));
           return json(second ?? publicResult(r));
@@ -341,17 +350,18 @@ export const POST = handler(async (request) => {
           await saveDiag(body.tenantId, op, ocrDiag(r));
           return json(publicResult(r));
         }
-        const second = await geminiSecondOption(client, body.tenantId, op, m[1], m[2], r.localError ? 'local_failure' : 'no_destination');
+        const second = await geminiSecondOption(client, body.tenantId, op, m[1], m[2], r.localError ? 'local_failure' : 'no_destination', log);
         await saveDiag(body.tenantId, op, ocrDiag(r, second));
         return json(second ?? publicResult(r));
       }
       const r = await runLabelPipeline(pipelineDeps(client, body.tenantId, op, mode),
         { bytes: Buffer.from(m[2], 'base64'), mime: m[1], mode, deadlineAt: started + uiDeadline - 600, requestId: op });
+      log.local(r);
       return json(publicResult(r));
     } catch (e: any) {
       console.error('[ocr-local] leitura indisponível', e?.code || e?.name || '');
       return json({ error: 'Não foi possível ler a etiqueta agora. Digite os dados manualmente.', manual: true }, 502);
-    }
+    } finally { await log.flush(); }
   }
   const ai = new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') });
   const { data: allowed, error } = await client.rpc('consume_ocr', { p_tenant: body.tenantId });
@@ -369,8 +379,9 @@ export const POST = handler(async (request) => {
     }
   }
 
+  const log = aiLog(serviceClient, { tenant: body.tenantId, op: `single:${opId}`, flow: 'individual', data: m[2] });
   try {
-    const label = normalizeLabel(await readLabel(ai, m[1], m[2], { retry: body.retry === true }));
+    const label = normalizeLabel(await readLabel(ai, m[1], m[2], { retry: body.retry === true, onCall: (c) => log.add(c) }));
     // Correspondência no servidor, com a sessão do operador (RLS/is_staff). Cadastros não vão para a IA.
     const matchCall = client.rpc('match_recipient', {
       p_tenant: body.tenantId, p_name: label.recipientName, p_block: label.block, p_unit: label.unit,
@@ -389,5 +400,5 @@ export const POST = handler(async (request) => {
   } catch (e: any) {
     console.error('[ocr] leitura indisponível', e?.status || '');
     return json({ error: 'Não foi possível ler a etiqueta agora. Digite os dados manualmente.', manual: true }, 502);
-  }
+  } finally { await log.flush(); }
 });

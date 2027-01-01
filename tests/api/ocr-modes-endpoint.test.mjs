@@ -75,7 +75,7 @@ test('modo atual (padrão, chave do servidor desligada): nenhuma consulta de pol
     assert.equal(r.status, 200);
     assert.equal(r.body.match.unit_id, 'unit-1');
     assert.equal(r.body.decision, undefined, 'contrato atual intacto');
-    assert.deepEqual(h.hits, { 'rpc:consume_ocr': 1, gemini: 1, 'rpc:match_recipient': 1 });
+    assert.deepEqual(h.hits, { 'rpc:consume_ocr': 1, gemini: 1, 'rpc:match_recipient': 1, 'rpc:ai_calls_log': 1 });
   } finally { h.restore(); restore(); }
 });
 
