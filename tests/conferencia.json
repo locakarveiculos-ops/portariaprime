@@ -1,0 +1,108 @@
+{
+ "bancada": [
+  "supabase-real",
+  "jornada",
+  "cadastro",
+  "totem",
+  "termo",
+  "divulgacao",
+  "painel",
+  "concorrencia",
+  "disputas75",
+  "jornadas",
+  "administracao",
+  "offline",
+  "inclusao",
+  "formularios",
+  "carga"
+ ],
+ "tela": [
+  { "nome": "confiabilidade-lotes", "arquivo": "tests/e2e/confiabilidade-lotes.mjs", "site": "simulado", "env": {} },
+  { "nome": "admin-modulos", "arquivo": "tests/e2e/admin-modulos.mjs", "site": "simulado", "env": {} },
+  { "nome": "admin-saude", "arquivo": "tests/e2e/admin-saude.mjs", "site": "simulado", "env": {} },
+  { "nome": "batch-receive", "arquivo": "tests/e2e/batch-receive.mjs", "site": "dev", "env": {} },
+  { "nome": "batch-forty", "arquivo": "tests/e2e/batch-forty.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-recibo-isolado", "arquivo": "tests/e2e/e75-recibo-isolado.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-encomendas", "arquivo": "tests/e2e/e75-encomendas.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-correcoes", "arquivo": "tests/e2e/e75-correcoes.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-plataforma", "arquivo": "tests/e2e/e75-plataforma.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-decisao", "arquivo": "tests/e2e/e75-decisao.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-painel", "arquivo": "tests/e2e/e75-painel.mjs", "site": "dev", "env": {}, "minutos": 25
+  },
+  { "nome": "e75-rotina", "arquivo": "tests/e2e/e75-rotina.mjs", "site": "dev", "env": {} },
+  { "nome": "e75-chegadas", "arquivo": "tests/e2e/e75-chegadas.mjs", "site": "dev", "env": {} },
+  { "nome": "ops-areas 1", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "recibo-lote,estou-chegando,etiqueta-conferida,pre-aviso,resumo-turno,meu-dia,previsao-lotacao,guia-chegada"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 2", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "reunioes,eventos,calendario-temporada,fila-docas,ajuda-humana,credencial-tarefa,simulador-regras,regimento"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 3", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "laudo-instalacao,painel-continuidade,desvio-consumo,resultado,setores,importacao,implantacao,ocupantes"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 4", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "entradas,autorizar-visitas,plantao,ocorrencias,meus-pedidos,contestacoes,balcao,avisos-falhos"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 5", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "inventario,chaves,rondas,sem-porteiro,agenda,garagem,empresas,temporada"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 6", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "mapa,passagens,interfone-contingencia,teste-interfone,central-atendimento,documentos,manutencao,financeiro"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 7", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "assembleias,convivencia,alertas,contingencia,saude,privacidade,integracoes,biometria"
+   },
+   "minutos": 15
+  },
+  { "nome": "ops-areas 8", "arquivo": "tests/e2e/ops-areas.mjs", "site": "simulado", "env": {
+    "ONLY": "indicadores"
+   },
+   "minutos": 15
+  },
+  { "nome": "prime-operations", "arquivo": "tests/e2e/prime-operations.mjs", "site": "simulado", "env": {} },
+  { "nome": "prime-modules-off", "arquivo": "tests/e2e/prime-modules-off.mjs", "site": "simulado", "env": {} },
+  { "nome": "super-admin-grafite", "arquivo": "tests/e2e/super-admin-grafite.mjs", "site": "simulado", "env": {} },
+  { "nome": "meta-costs-admin", "arquivo": "tests/e2e/meta-costs-admin.mjs", "site": "simulado", "env": {} },
+  { "nome": "ocr-pilot-admin", "arquivo": "tests/e2e/ocr-pilot-admin.mjs", "site": "simulado", "env": {} },
+  { "nome": "tier-admin", "arquivo": "tests/e2e/tier-admin.mjs", "site": "simulado", "env": {} },
+  { "nome": "comodato-admin", "arquivo": "tests/e2e/comodato-admin.mjs", "site": "simulado", "env": {} },
+  { "nome": "sindico-atlantico", "arquivo": "tests/e2e/sindico-atlantico.mjs", "site": "simulado", "env": {}, "minutos": 40
+  },
+  { "nome": "ux-atlantico", "arquivo": "tests/e2e/ux-atlantico.mjs", "site": "simulado", "env": {}, "minutos": 40
+  },
+  { "nome": "portaria-morador-prime", "arquivo": "tests/e2e/portaria-morador-prime.mjs", "site": "simulado", "env": {}, "minutos": 40
+  },
+  { "nome": "landing-prime", "arquivo": "tests/e2e/landing-prime.mjs", "site": "simulado", "env": {} },
+  { "nome": "planos-digitacao-impressao", "arquivo": "tests/e2e/planos-digitacao-impressao.mjs", "site": "simulado", "env": {} },
+  { "nome": "package-corrections", "arquivo": "tests/e2e/package-corrections.mjs", "site": "simulado", "env": {} },
+  { "nome": "modules-demo", "arquivo": "tests/e2e/modules-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "demo-offline", "arquivo": "tests/e2e/demo-offline.mjs", "site": "simulado", "env": {} },
+  { "nome": "themes-demo", "arquivo": "tests/e2e/themes-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "whatsapp-chat-demo", "arquivo": "tests/e2e/whatsapp-chat-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "announcements-demo", "arquivo": "tests/e2e/announcements-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "portaria-suggestions", "arquivo": "tests/e2e/portaria-suggestions.mjs", "site": "simulado", "env": {} },
+  { "nome": "portaria-steps-mobile", "arquivo": "tests/e2e/portaria-steps-mobile.mjs", "site": "simulado", "env": {} },
+  { "nome": "concierge-p1-demo", "arquivo": "tests/e2e/concierge-p1-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "carriers-demo", "arquivo": "tests/e2e/carriers-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "assistant-demo", "arquivo": "tests/e2e/assistant-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "install-app-demo", "arquivo": "tests/e2e/install-app-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "device-ocr-ui", "arquivo": "tests/e2e/device-ocr-ui.mjs", "site": "simulado", "env": {} },
+  { "nome": "sindico-encomendas-demo", "arquivo": "tests/e2e/sindico-encomendas-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "portaria-v3-demo", "arquivo": "tests/e2e/portaria-v3-demo.mjs", "site": "simulado", "env": {} },
+  { "nome": "portaria-ocr-review", "arquivo": "tests/e2e/portaria-ocr-review.mjs", "site": "dev", "env": {} },
+  { "nome": "package-release-demo", "arquivo": "tests/e2e/package-release-demo.mjs", "site": "dev", "env": {} },
+  { "nome": "resident-qr-contrast", "arquivo": "tests/e2e/resident-qr-contrast.mjs", "site": "dev", "env": {} }
+ ]
+}
