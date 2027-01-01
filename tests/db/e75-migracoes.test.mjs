@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createDb } from './harness.mjs';
 import { applyPending, plan } from '../../scripts/migrations-plan.mjs';
 
-const NEW = /^20261230/, all = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort(), v = (f) => f.split('_')[0];
+const NEW = /^(20261230|2027)/, all = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort(), v = (f) => f.split('_')[0];
 const CATALOG = ['public.module_catalog', 'app.ops_areas', 'app.ops_ticks', 'app.module_needs', 'app.handover_sources'];
 const SHAPE = `select md5(string_agg(x, E'\\n' order by x)) h, count(*)::int n from (
   select p.oid::regprocedure::text || replace(pg_get_functiondef(p.oid), E'\\r', '') || coalesce(p.proacl::text, '') x from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public','app') and p.prokind = 'f'
@@ -34,7 +34,7 @@ test('III · base com os 51 aplicados e dados: só as novas entram, dados intact
 });
 
 test('II · trajetória publicada (sem 28/12, com 29/12): falha no meio não deixa resto; retomar termina igual; versão desconhecida para tudo', { timeout: 600000 }, async () => {
-  const LATE = /^202612(28|30)/, clean = await createDb(), db = await createDb({ skip: LATE }), dir = mkdtempSync(join(tmpdir(), 'pp-mig-'));
+  const LATE = /^(202612(28|30)|2027)/, clean = await createDb(), db = await createDb({ skip: LATE }), dir = mkdtempSync(join(tmpdir(), 'pp-mig-'));
   try {
     const run = await ledger(db, all.filter((f) => !LATE.test(f))), p = plan(await run.applied()); assert.equal(p.pending.filter((m) => m.late).length, 15, 'as 15 de 28/12 são anteriores à última publicada'); assert.deepEqual(p.pending.map((m) => m.version), p.pending.map((m) => m.version).sort());
     cpSync('supabase/migrations', dir, { recursive: true }); const bad = '20261228000610_ops_garagem.sql'; writeFileSync(join(dir, bad), readFileSync(join(dir, bad), 'utf8') + '\nselect 1/0;\n');

@@ -64,7 +64,18 @@ export async function setup() {
       throw e;
     }
   };
-  const setModule = (T, key, on, reason = 'Contrato piloto assinado') =>
-    db.rpc(owner, 'platform_module_set', { p_tenant: T, p_module: key, p_enabled: on, p_reason: reason });
-  return { db, owner, sindA, sindB, A, B, uA, uB, porA, porB, morA, morB, asRecent, setModule };
+  const set = (T, key, on, reason) => db.rpc(owner, 'platform_module_set', { p_tenant: T, p_module: key, p_enabled: on, p_reason: reason });
+  // Pela regra do servidor, a base liga antes e desliga depois. Ao desligar uma base, os dependentes saem junto e voltam quando ela voltar.
+  const held = new Map();
+  const setModule = async (T, key, on, reason = 'Contrato piloto assinado') => {
+    const names = (sql) => db.sql(sql, [T, key]).then((r) => r.map((x) => x.k));
+    if (on) for (const k of await names(`select c.key k from public.module_catalog c where c.key = any (app.module_closure($2)) and app.module_contract($1, c.key) <> 'vigente' order by cardinality(app.module_closure(c.key)), c.sort`)) await set(T, k, true, reason);
+    else { const deps = await names(`select c.key k from public.module_catalog c where $2 = any (app.module_closure(c.key)) and app.module_contract($1, c.key) = 'vigente' order by cardinality(app.module_closure(c.key)) desc, c.sort`); for (const k of deps) await set(T, k, false, reason); held.set(T + key, deps.reverse()); }
+    const r = await set(T, key, on, reason);
+    if (on) { for (const k of held.get(T + key) || []) await set(T, k, true, reason); held.delete(T + key); }
+    return r;
+  };
+  /** Configuração antiga inconsistente: base desligada com dependente ligado. O servidor não deixa mais criar, mas quem já tem continua como está. */
+  const oldOff = (T, key) => db.sql('update public.tenant_module_entitlements set enabled = false where tenant_id = $1 and module_key = $2', [T, key]);
+  return { db, owner, sindA, sindB, A, B, uA, uB, porA, porB, morA, morB, asRecent, setModule, oldOff };
 }

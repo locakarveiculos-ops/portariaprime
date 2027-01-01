@@ -7,7 +7,7 @@ item('PP-01', 'quatro camadas: contrato, pausa do síndico, restrição pessoal 
   for (const m of NEW) assert.equal((await db.rpc(sindA, 'tenant_modules', { p_tenant: A })).find((x) => x.key === m).enabled, false, m);
   await denied(w.view(porA, 'sites'));
   await denied(db.rpc(sindA, 'module_configure', { p_tenant: A, p_module: 'sites', p_paused: false }), /não contratado/);
-  await setModule(A, 'cctv', true);
+  await setModule(A, 'cctv', true); await w.oldOff(A, 'concierge');
   let d = await db.rpc(sindA, 'module_diagnostics', { p_tenant: A });
   const cctv = d.modules.find((m) => m.key === 'cctv');
   assert.equal(cctv.contract, 'contratado'); assert.deepEqual(cctv.missing.map((x) => x.key), ['concierge']); assert.deepEqual(cctv.technical, { devices: 0, ready: 0 });

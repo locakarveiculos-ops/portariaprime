@@ -11,6 +11,7 @@ const config = (w) => w.one(`select md5(coalesce((select jsonb_agg(to_jsonb(x) o
 /* E4 ------------------------------------------------------------------------------------------------------------------- */
 item(['E4', 'PP-01'], 'situações separadas por recurso; sem evidência é desconhecido; sintético não homologa; pausa, falta e dependência aparecem', async () => {
   const w = await world({ modules: ['visitors', 'cctv', 'portaria_plus', 'setup_guide', 'continuity', 'patrol'] }), { db, A, sindA, act } = w; const get = () => db.rpc(sindA, 'release_check', { p_tenant: A });
+  await w.oldOff(A, 'concierge');
   let r = await get(); assert.equal(r.modules.length, (await w.one('select count(*)::int n from module_catalog')).n); assert.ok(r.modules.every((m) => m.manual?.length > 14 && m.owner && m.rollback.length >= 2), 'todo recurso tem alternativa manual, responsável e retorno');
   assert.deepEqual(r.db, { known: false, version: null }, 'sem a tabela de histórico, a revisão do banco é desconhecida');
   const v = MOD(r, 'visitors'); assert.deepEqual([v.contracted, v.configured, v.active, v.homologated, v.test], [true, true, true, 'desconhecido', null]);
