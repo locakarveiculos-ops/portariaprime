@@ -5,13 +5,14 @@ import { useSession } from '../../../lib/session';
 import { supabase } from '../../../lib/supabase';
 import { api, rpc } from '../../../lib/api';
 import { signedUrl } from '../../../lib/files';
-import { setCaptureBusy } from '../../../lib/capture';
+import { useWork } from '../../../lib/capture';
+import { clock, useLive } from '../../../lib/live-query';
 import { createUploadQueue, type UploadState } from '../../../lib/upload-queue';
 import { DEMO } from '../../../demo/mode';
 import { CARRIERS, dateTime, unitName } from '../../../lib/format';
 import { listPackages, matchUnits, type StorageLoc, type UnitRow } from '../../../lib/packages';
 import { canonical, recall, remember, suggestions } from '../../../lib/recent';
-import { Alert, Badge, Button, Chips, Field, Input, Modal, Spinner } from '../../../components/ui';
+import { Alert, Badge, Button, Chips, Field, Input, Modal, Spinner, toast } from '../../../components/ui';
 import { CameraCapture } from '../../../components/CameraCapture';
 import { NoticeStatus } from '../../../components/NoticeStatus';
 import { ExpandablePhoto, preparePhoto, type GalleryPhoto } from '../../../components/PhotoGallery';
@@ -30,10 +31,14 @@ const PreAlertHint = React.lazy(() => import('../../../ops/e75/encomendas').then
  * Com recibo, o lote mede fotos. A custódia é a contagem física confirmada no protocolo.
  * A leitura e o registro rodam no servidor, como o porteiro, com as mesmas regras do recebimento normal; só registra
  * sozinho com morador confirmado. Depois aparecem só as pendências (morador não identificado, não cadastrado, erro).
- * A tela pode ser fechada a qualquer momento: o lote continua e volta pelo cartão "Lotes recentes" da portaria.
+ * A tela pode ser fechada a qualquer momento. Antes de concluir, o lote volta pelo cartão "Lotes para continuar", com as fotos já
+ * confirmadas; depois, pelo cartão "Lotes recentes". Fechar nunca conclui; concluir duas vezes vale uma.
  */
-type Step = 'capture' | 'report';
-interface Shot { key: string; photo: GalleryPhoto; state: UploadState; error?: string }
+type Step = 'opening' | 'capture' | 'report';
+/** Foto tirada agora (photo) ou já guardada no servidor em outra abertura da tela (path). */
+interface Shot { key: string; photo?: GalleryPhoto; path?: string; state: UploadState; error?: string }
+interface Draft { id: string; status: BatchStatus['status']; courier: string; carrier: string | null; received_by_name: string; items: { id: string; position: number; photo_path: string; sha: string }[]; data: DraftData }
+export interface DraftData { receipt?: { declared: string; physical: string; conditions: string[] } | null; item?: { id: string; unit_id: string | null; q: string; recipient: string } | null }
 export interface BatchItem {
   id: string; position: number; status: 'queued' | 'reading' | 'done' | 'review' | 'error' | 'discarded'; reason: string | null;
   ocr: { recipientName?: string | null; block?: string | null; unit?: string | null; carrier?: string; trackingCode?: string | null; duplicateOf?: string; duplicateTracking?: string; duplicateReceivedAt?: string;
@@ -70,12 +75,28 @@ async function uploadShot(tenantId: string, batchId: string, p: GalleryPhoto, si
   return rpc<{ id: string }>('batch_add_item', { p_batch: batchId, p_path: path, p_sha: p.sha });
 }
 
+/** Última foto confirmada e digitação em andamento, guardadas no servidor (só para quem digitou). Falha não atrapalha: tenta de novo na próxima letra. */
+function useDraft(batchId: string | null) {
+  const [data, setData] = useState<DraftData | null>(null), next = useRef<DraftData>({}), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), id = useRef(batchId); id.current = batchId;
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current); timer.current = undefined; const d = next.current; if (!id.current || !Object.keys(d).length) return; next.current = {};
+    try { await rpc('batch_draft_save', { p_batch: id.current, p_data: d }); } catch (e) { next.current = { ...d, ...next.current }; throw e; }
+  }, []);
+  const save = useCallback((d: DraftData) => { next.current = { ...next.current, ...d }; clearTimeout(timer.current); timer.current = setTimeout(() => void flush().catch(() => {}), 700); }, [flush]);
+  useEffect(() => () => { void flush().catch(() => {}); }, [flush]);
+  return { data, setData, save, flush };
+}
+/** Lote que a pessoa pediu para reabrir depois da atualização do aplicativo. Só o identificador, só nesta aba. */
+const REOPEN = 'pp.lote.reabrir';
+const keepForReload = (id: string) => { try { sessionStorage.setItem(REOPEN, id); } catch { /* sem armazenamento: volta pelo cartão */ } };
+export function batchToReopen() { try { const id = sessionStorage.getItem(REOPEN); sessionStorage.removeItem(REOPEN); return id && /^[0-9a-f-]{36}$/.test(id) ? id : null; } catch { return null; } }
+
 export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   units: UnitRow[]; storage: StorageLoc[]; onClose: () => void; onDone: () => void; resume?: string | null;
 }) {
   const t = useTenant();
   const { session } = useSession();
-  const [step, setStep] = useState<Step>(resume ? 'report' : 'capture');
+  const [step, setStep] = useState<Step>(resume ? 'opening' : 'capture');
   const [courier, setCourier] = useState('');
   const [carrier, setCarrier] = useState('');
   const [receiver, setReceiver] = useState('');
@@ -84,12 +105,14 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   const [shots, setShots] = useState<Shot[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<BatchStatus | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [savedAt, setSavedAt] = useState(0);
   const [fix, setFix] = useState<BatchItem | null>(null);
   const [recent, setRecent] = useState<{ courier_name: string | null; carrier: string; received_by_name?: string | null }[]>([]);
   const creating = useRef<Promise<string> | null>(resume ? Promise.resolve(resume) : null);
   const ocrEnabled = !!t.overview?.entitlements?.feature_ocr;
-  const labels = useLabelCheck(t.hasModule('label_check') && !resume, t.tenant.id);   // observação: nunca segura a foto nem o envio
+  const draft = useDraft(batchId);
+  const labels = useLabelCheck(t.hasModule('label_check') && step !== 'report', t.tenant.id);   // observação: nunca segura a foto nem o envio
 
   useEffect(() => {
     let live = true;
@@ -98,9 +121,24 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     listPackages(t.tenant.id, { limit: 100 }).then((r) => live && setRecent(r)).catch(() => {});
     return () => { live = false; };
   }, [session?.user.id, t.tenant.id]);
-  // Enquanto há foto não enviada, a atualização do app não pode recarregar a página.
-  const unsent = shots.some((s) => s.state !== 'sent');
-  useEffect(() => { if (unsent) { setCaptureBusy(true); return () => setCaptureBusy(false); } }, [unsent]);
+  // Foto ainda não confirmada segura a atualização do aplicativo. Com tudo confirmado, o lote aberto pode ser guardado e reaberto.
+  const missing = shots.filter((s) => s.state !== 'sent').length, unsent = missing > 0;
+  useWork(unsent, `${missing} foto(s) do lote ainda não chegaram ao servidor`, { hard: true });
+  useWork(!!batchId && !unsent && step !== 'opening', step === 'report' ? 'Conferência do lote em andamento' : 'Lote de encomendas em andamento', { save: async () => { await draft.flush(); if (batchId) keepForReload(batchId); } });
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
+  }, [unsent]);
+
+  // Reabrir: o servidor diz em que ponto o lote está. Aberto continua a captura; concluído vai para o relatório.
+  const opening = useLive<Draft>(resume ? `draft:${resume}` : null, { load: () => rpc<Draft>('batch_draft', { p_batch: resume }), settled: () => true });
+  useEffect(() => {
+    const d = opening.data; if (!d || step !== 'opening') return;
+    draft.setData(d.data || {}); setCourier(d.courier); setCarrier(d.carrier || ''); edited.current = true; setReceiver(d.received_by_name);
+    if (d.status !== 'open') { setStep('report'); return; }
+    setShots(d.items.map((i) => ({ key: i.id, path: i.photo_path, state: 'sent' as const }))); count.current = d.items.length; shas.current = new Set(d.items.map((i) => i.sha)); setStep('capture');
+  }, [opening.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const couriers = suggestions([], recent.map((p) => p.courier_name), [], 6);
   const carriers = suggestions(recall(t.tenant.id, 'carrier'), recent.map((p) => p.carrier), CARRIERS, 6);
@@ -127,7 +165,7 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
       const id = await getBatch.current(), item = await uploadShot(t.tenant.id, id, p, signal);
       labels.api.current?.item(key, item?.id, id);
     },
-    onState: (key, state, err) => { patch(key, { state, error: err }); labels.api.current?.state(key, state); },
+    onState: (key, state, err) => { patch(key, { state, error: err }); if (state === 'sent') setSavedAt(Date.now()); labels.api.current?.state(key, state); },
   });
   const send = (s: Shot) => queue.current!.retry(s.key);
   const ready = () => {
@@ -158,15 +196,20 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   };
   const removeShot = (key: string) => setShots((all) => {
     const x = all.find((i) => i.key === key);
-    if (x) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); photos.current.delete(key); queue.current?.remove(key); labels.api.current?.drop(key); }
+    if (x?.photo) { URL.revokeObjectURL(x.photo.url); count.current--; shas.current.delete(x.photo.sha); photos.current.delete(key); queue.current?.remove(key); labels.api.current?.drop(key); }
     return all.filter((i) => i.key !== key);
   });
 
-  const load = useCallback(async (id: string) => {
-    const s = await rpc<BatchStatus>('batch_status', { p_batch: id });
-    setStatus(s);
-    return s;
-  }, []);
+  // Relatório: uma consulta por vez, com a hora do último resultado. Falha não vira conclusão: fica na tela e a consulta volta sozinha.
+  const live = useLive<BatchStatus>(step === 'report' && batchId ? `batch:${batchId}` : null,
+    { load: () => rpc<BatchStatus>('batch_status', { p_batch: batchId }), every: 4000, settled: (s) => s.status === 'done' });
+  const status = live.data, load = live.refresh;
+  const finished = useRef(false);
+  useEffect(() => {
+    if (status?.status === 'done' && !finished.current) { finished.current = true; onDone(); }
+    // A conclusão não chegou ao servidor (resposta perdida no envio): volta para a captura, com tudo no lugar.
+    if (status?.status === 'open') { setStep('capture'); setError('O lote ainda não foi concluído. As fotos estão salvas. Toque em “Concluir lote”.'); }
+  }, [status?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Concluir: todas as fotos no servidor → fecha o lote → relatório. Leitura começa no servidor sem prender a tela. */
   const finish = async () => {
@@ -178,36 +221,37 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
     setBusy(true);
     labels.api.current?.flush();
     try {
-      await rpc('batch_submit', { p_batch: batchId });
+      let sure = true;
+      try { await rpc('batch_submit', { p_batch: batchId }); } catch (e: any) {
+        // Recusa do servidor é resposta. Qualquer outra falha é dúvida: o lote pode ter sido concluído, então só a consulta decide.
+        if (/não encontrado|fotografe|descartado|permiss|sessão/i.test(String(e?.message))) { setError(e.message); return; }
+        sure = false;
+      }
       remember(t.tenant.id, 'carrier', carrier);
       // Disparo da leitura no servidor; a resposta não é esperada (o agendador continua se a conexão cair).
-      if (!DEMO) void api('/api/ocr/analyze-label', { tenantId: t.tenant.id, kind: 'batch-run', batchId }).catch(() => {});
-      await load(batchId);
+      if (!DEMO && sure) void api('/api/ocr/analyze-label', { tenantId: t.tenant.id, kind: 'batch-run', batchId }).catch(() => {});
       setStep('report');
-      onDone();
-    } catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
+      if (sure) onDone();
+    } finally { setBusy(false); }
   };
 
-  // Relatório: acompanha o processamento (a cada 4 s enquanto há itens na fila).
-  useEffect(() => {
-    if (step !== 'report' || !batchId) return;
-    let live = true; let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      const s = await load(batchId).catch(() => null);
-      if (!live) return;
-      if (s && s.status !== 'done') timer = setTimeout(tick, 4000);
-      else onDone();
-    };
-    void tick();
-    return () => { live = false; clearTimeout(timer); };
-  }, [step, batchId, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Sair não conclui. O que o servidor confirmou fica guardado; foto sem confirmação é dita antes. */
+  const leave = () => {
+    if (step === 'capture' && unsent) { setLeaving(true); return; }
+    if (step === 'capture' && batchId && shots.length) toast.success(`Lote salvo com ${shots.length} foto(s). Continue em “Lotes para continuar”.`);
+    onClose();
+  };
 
   const big = 'min-h-12 text-base';
   const sent = shots.filter((s) => s.state === 'sent').length;
   const footer = step === 'report'
-    ? <Button key="fim" type="button" className={big} onClick={onClose}>{status?.status === 'done' ? 'Fechar' : 'Fechar (a leitura continua)'}</Button>
+    ? <Button key="fim" type="button" className={big} onClick={onClose}>{!status || status.status === 'done' ? 'Fechar' : 'Fechar (a leitura continua)'}</Button>
+    : step === 'opening' ? <Button key="voltar" type="button" variant="secondary" className={big} onClick={onClose}>Voltar</Button>
+    : leaving && unsent ? <div role="alertdialog" aria-label="Sair do lote" className="basis-full space-y-2">
+        <Alert tone="warning">{missing} foto(s) ainda não chegaram ao servidor. Se sair agora, só as {sent} já enviadas ficam salvas.</Alert>
+        <div className="flex flex-wrap gap-2"><Button type="button" className={big} onClick={() => setLeaving(false)}>Continuar no lote</Button><Button type="button" variant="secondary" className={big} onClick={onClose}>Sair e deixar {missing} de fora</Button></div></div>
     : <>{error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
+      {shots.length > 0 && <Button key="salvar" type="button" variant="secondary" className={big} disabled={busy} onClick={leave}>Salvar e sair</Button>}
       <Button key="concluir" type="button" className={big} loading={busy} disabled={!shots.length} onClick={finish}>
         {shots.some((s) => s.state === 'sending' || s.state === 'queued') ? `Enviando fotos… ${sent}/${shots.length}` : `Concluir lote (${shots.length})`}
       </Button></>;
@@ -215,8 +259,8 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
   return (
     <>
     <Modal title="Receber várias encomendas" step={step === 'report' ? 'Relatório do entregador' : 'Captura · uma etiqueta por foto'}
-      onClose={onClose} wide footer={footer}>
-      {step === 'capture' ? (
+      onClose={leave} wide footer={footer}>
+      {step === 'opening' ? (opening.error ? <Lost at={0} error={opening.error} busy={opening.busy} onRetry={() => void opening.refresh()} what="Não foi possível abrir o lote agora." /> : <Spinner label="Abrindo o lote…" />) : step === 'capture' ? (
         <div className="space-y-4">
           {batchId ? (
             // Lote começado: só o resumo (a câmera fica no topo; ninguém precisa rolar a cada foto).
@@ -247,11 +291,12 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
           {DEMO && <button type="button" className="min-h-11 rounded-xl border border-dashed border-line px-4 text-sm text-muted"
             onClick={async () => { for (let i = 0; i < 6; i++) await add(await demoLabel(i)); }}>Usar 6 etiquetas de exemplo</button>}
           <LabelNotes shots={shots} notes={labels.notes} />
+          {shots.length > 0 && <p role="status" className="text-sm text-muted">{unsent ? `Salvo no servidor: ${sent} de ${shots.length}. ${missing} aguardando envio.` : `Salvo no servidor: ${sent} foto(s)${savedAt ? ` às ${clock(savedAt)}` : ''}. Você pode sair e continuar depois.`}</p>}
           {shots.length > 0 && (
             <ol className="grid grid-cols-3 sm:grid-cols-5 gap-2" aria-label="Etiquetas do lote">
               {shots.map((x, i) => (
                 <li key={x.key} className="relative rounded-xl overflow-hidden bg-surface-2">
-                  <img src={x.photo.url} alt={`Etiqueta ${i + 1}`} className="h-24 w-full object-cover" />
+                  {x.photo ? <img src={x.photo.url} alt={`Etiqueta ${i + 1}`} className="h-24 w-full object-cover" /> : <Thumb path={x.path!} wide alt={`Etiqueta ${i + 1}`} />}
                   <span className="absolute top-1 left-1 text-[11px] px-1.5 rounded bg-surface">{i + 1}</span>
                   <span className="absolute bottom-1 left-1 right-1 text-[11px] px-1.5 rounded bg-surface flex items-center gap-1">
                     {x.state === 'sending' || x.state === 'queued' ? <><Loader2 className="w-4 h-4 animate-spin" />{x.state === 'queued' ? 'Na fila' : 'Enviando'}</>
@@ -265,28 +310,29 @@ export function BatchReceive({ units, storage, onClose, onDone, resume }: {
             </ol>
           )}
         </div>
-      ) : !status ? <Spinner /> : <BatchReport status={status} repeated={labels.repeated} onFix={setFix} onConfirm={async (items) => {
+      ) : <>{live.error && <Lost at={live.at} error={live.error} busy={live.busy} onRetry={() => void load()} what={status ? 'Não foi possível atualizar o lote.' : 'Ainda não sabemos a situação deste lote.'} />}
+        {!status ? !live.error && <Spinner label="Consultando o lote…" /> : <BatchReport status={status} repeated={labels.repeated} draft={draft.data?.receipt} onDraft={(receipt) => draft.save({ receipt })} onFix={setFix} onConfirm={async (items) => {
         const r = await rpc<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }>('batch_confirm_items', { p_items: items });
-        if (batchId) await load(batchId);
+        await load();
         if (r.confirmed.length) onDone();
         return r;
-      }} />}
+      }} />}</>}
     </Modal>
-    {fix && <FixItem item={fix} units={units} onClose={() => setFix(null)} onSave={async (unitId, recipient) => {
+    {fix && <FixItem item={fix} units={units} draft={draft.data?.item?.id === fix.id ? draft.data.item : null} onDraft={(d) => { const item = d && { id: fix.id, ...d }; draft.setData((x) => ({ ...x, item })); draft.save({ item }); }} onClose={() => setFix(null)} onSave={async (unitId, recipient) => {
       const candidate = fix.reason === 'possible_duplicate' && fix.ocr?.duplicateOf;
       const r = await rpc<{ review?: boolean }>(candidate ? 'batch_resolve_checked' : 'batch_resolve_item', { p_item: fix.id, p_unit: unitId, p_recipient: recipient, p_storage_location: null, ...(candidate ? { p_candidate: candidate } : {}) });
-      if (r?.review) { setFix(null); if (batchId) await load(batchId); return; }
-      setFix(null); if (batchId) await load(batchId); onDone();
+      setFix(null); await load(); if (!r?.review) onDone();
     }} onDiscard={async () => {
       await rpc('batch_discard_item', { p_item: fix.id });
-      setFix(null); if (batchId) await load(batchId);
+      setFix(null); await load();
     }} />}
     </>
   );
 }
 
 /** Relatório do entregador + andamento + pendências (só aparece o que precisa do porteiro). */
-function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchStatus; repeated: { position: number; of: number }[]; onFix: (i: BatchItem) => void;
+function BatchReport({ status: s, repeated, draft, onDraft, onFix, onConfirm }: { status: BatchStatus; repeated: { position: number; of: number }[]; onFix: (i: BatchItem) => void;
+  draft?: DraftData['receipt']; onDraft: (d: DraftData['receipt']) => void;
   onConfirm: (items: { id: string; unit_id: string }[]) => Promise<{ confirmed: unknown[]; skipped: { id: string; why: string }[] }> }) {
   const t = useTenant();
   const c = s.counts;
@@ -324,7 +370,7 @@ function BatchReport({ status: s, repeated, onFix, onConfirm }: { status: BatchS
         </>}
       </section>
       {withReceipt && <React.Suspense fallback={<p role="status">Carregando o recibo…</p>}>
-        <ReceiptBox key={`${t.tenant.id}:${s.id}`} batchId={s.id} rev={`${s.status}:${c.done}:${c.review}:${c.error}:${c.discarded}`} />
+        <ReceiptBox key={`${t.tenant.id}:${s.id}`} batchId={s.id} draft={draft} onDraft={onDraft} rev={`${s.status}:${c.done}:${c.review}:${c.error}:${c.discarded}`} />
       </React.Suspense>}
       {repeated.length > 0 && <Alert tone="warning">Repetição provável: {repeated.slice(0, 6).map((x) => `foto ${x.position} com a ${x.of}`).join('; ')}{repeated.length > 6 ? ` e mais ${repeated.length - 6}` : ''}. Confira os volumes. Nada foi retirado do lote.</Alert>}
       <div className="grid grid-cols-3 gap-2">
@@ -415,23 +461,31 @@ function Stat({ label, value, tone, spin }: { label: string; value: number; tone
     <p className={`text-2xl font-semibold flex items-center gap-2 ${tone}`}>{value}{spin && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}</p></div>;
 }
 
+/** Consulta que falhou: o que se sabe, de quando é e o que fazer. A tentativa automática continua. */
+function Lost({ what, error, at, busy, onRetry }: { what: string; error: string; at: number; busy: boolean; onRetry: () => void }) {
+  return <Alert tone="warning"><div className="space-y-2"><p role="status"><strong>{what}</strong> {at ? `Mostrando a situação das ${clock(at)}. ` : ''}{error} {busy ? 'Tentando de novo…' : 'Nova tentativa automática em instantes.'}</p>
+    <Button type="button" variant="secondary" disabled={busy} onClick={onRetry}>Tentar novamente</Button></div></Alert>;
+}
+
 /** Foto do lote (bucket privado: URL assinada curta). */
-function Thumb({ path, big }: { path: string; big?: boolean }) {
+function Thumb({ path, big, wide, alt = 'Etiqueta' }: { path: string; big?: boolean; wide?: boolean; alt?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { let live = true; signedUrl(path, 300).then((u) => live && setUrl(u)).catch(() => {}); return () => { live = false; }; }, [path]);
-  const cls = big ? 'w-full max-h-72 object-contain rounded-xl bg-surface-2' : 'h-16 w-16 rounded-lg object-cover shrink-0 bg-surface-2';
-  if (!url) return <div className={cls} aria-hidden />;
-  return big ? <ExpandablePhoto src={url} alt="Foto da etiqueta do lote" className={cls} zoom /> : <img src={url} alt="Etiqueta" className={cls} />;
+  const cls = big ? 'w-full max-h-72 object-contain rounded-xl bg-surface-2' : wide ? 'h-24 w-full object-cover' : 'h-16 w-16 rounded-lg object-cover shrink-0 bg-surface-2';
+  if (!url) return <div className={`${cls} ${wide ? 'grid place-items-center text-xs text-muted' : ''}`} {...(wide ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}>{wide && 'Foto salva'}</div>;
+  return big ? <ExpandablePhoto src={url} alt="Foto da etiqueta do lote" className={cls} zoom /> : <img src={url} alt={alt} className={cls} />;
 }
 
 /** Pendência: escolher a unidade (e o destinatário) e registrar. Mesmas regras do recebimento normal. */
-function FixItem({ item, units, onClose, onSave, onDiscard }: {
-  item: BatchItem; units: UnitRow[]; onClose: () => void; onSave: (unitId: string, recipient: string | null) => Promise<void>; onDiscard: () => Promise<void>;
+function FixItem({ item, units, draft, onDraft, onClose, onSave, onDiscard }: {
+  item: BatchItem; units: UnitRow[]; draft: DraftData['item']; onDraft: (d: { unit_id: string | null; q: string; recipient: string } | null) => void; onClose: () => void; onSave: (unitId: string, recipient: string | null) => Promise<void>; onDiscard: () => Promise<void>;
 }) {
   const t = useTenant();
-  const [q, setQ] = useState([item.ocr?.block, item.ocr?.unit].filter(Boolean).join(' '));
-  const [unitId, setUnitId] = useState<string | null>(item.unit_id || null);
-  const [recipient, setRecipient] = useState(item.ocr?.recipientName || '');
+  const [q, setQ] = useState(draft?.q ?? [item.ocr?.block, item.ocr?.unit].filter(Boolean).join(' '));
+  const [unitId, setUnitId] = useState<string | null>(draft ? draft.unit_id : item.unit_id || null);
+  const [recipient, setRecipient] = useState(draft?.recipient ?? (item.ocr?.recipientName || ''));
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } onDraft({ unit_id: unitId, q: q.slice(0, 60), recipient: recipient.slice(0, 120) }); }, [q, unitId, recipient]); // eslint-disable-line react-hooks/exhaustive-deps
   const [residents, setResidents] = useState<{ name: string; status: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -445,7 +499,7 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
     <Modal title="Resolver pendência" onClose={onClose} footer={<>
       {error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}
       <Button type="button" variant="secondary" className="min-h-12" disabled={busy} onClick={() => run(onDiscard)}>Tirar do lote</Button>
-      <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(() => onSave(unitId, recipient.trim() || null)) : setError('Escolha a unidade.'))}>{item.reason === 'possible_duplicate' ? 'Conferi: é outro volume' : 'Registrar'}</Button></>}>
+      <Button type="button" className="min-h-12" loading={busy} onClick={() => (unitId ? run(async () => { await onSave(unitId, recipient.trim() || null); onDraft(null); }) : setError('Escolha a unidade.'))}>{item.reason === 'possible_duplicate' ? 'Conferi: é outro volume' : 'Registrar'}</Button></>}>
       <div className="space-y-3">
         <Thumb path={item.photo_path} big />
         <p className="text-sm"><Badge tone="warning">{reasonText(item.reason)}</Badge></p>
@@ -477,23 +531,25 @@ function FixItem({ item, units, onClose, onSave, onDiscard }: {
   );
 }
 
-/** Lotes das últimas 48 h: voltar ao relatório e resolver pendências depois. */
-export function RecentBatches({ onOpen }: { onOpen: (id: string) => void }) {
-  const t = useTenant();
-  const [list, setList] = useState<{ id: string; status: string; courier: string; created_at: string; total: number; done: number; pending: number; processing: number }[]>([]);
-  useEffect(() => {
-    let live = true; let timer: ReturnType<typeof setTimeout>;
-    const load = () => rpc<typeof list>('batch_list', { p_tenant: t.tenant.id }).then((r) => {
-      if (!live) return; setList(r);
-      if (r.some((b) => b.processing > 0)) timer = setTimeout(load, 8000);
-    }).catch(() => {});
-    void load();
-    return () => { live = false; clearTimeout(timer); };
-  }, [t.tenant.id]);
-  const shown = list.filter((b) => b.processing > 0 || b.pending > 0);
-  if (!shown.length) return null;
-  return (
-    <section aria-label="Lotes recentes" className="dk-panel">
+interface RecentBatch { id: string; status: string; courier: string; created_at: string; total: number; done: number; pending: number; processing: number }
+interface OpenBatch { id: string; courier: string; carrier: string | null; created_at: string; total: number; updated_at: string }
+/** Lotes das últimas 48 h: rascunhos de quem está logado (continuar ou descartar) e lotes concluídos com leitura ou pendência. */
+export function RecentBatches({ onOpen, version }: { onOpen: (id: string) => void; version?: string }) {
+  const t = useTenant(), { session } = useSession(), [drop, setDrop] = useState<OpenBatch | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const live = useLive<{ list: RecentBatch[]; open: OpenBatch[] }>(`lotes:${t.tenant.id}:${session?.user.id ?? ''}:${version ?? ''}`, {
+    load: async () => { const [list, open] = await Promise.all([rpc<RecentBatch[]>('batch_list', { p_tenant: t.tenant.id }), rpc<OpenBatch[]>('batch_drafts', { p_tenant: t.tenant.id })]); return { list, open }; },
+    every: 8000, settled: (d) => !d.list.some((b) => b.processing > 0) });
+  const shown = (live.data?.list || []).filter((b) => b.processing > 0 || b.pending > 0), open = live.data?.open || [];
+  const discard = async () => { if (!drop) return; setBusy(true); setError(''); try { await rpc('batch_discard', { p_batch: drop.id }); setDrop(null); await live.refresh(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
+  return <>
+    {live.error && !live.fatal && <Lost at={live.at} error={live.error} busy={live.busy} onRetry={() => void live.refresh()} what="Não foi possível consultar os lotes." />}
+    {open.length > 0 && <section aria-label="Lotes para continuar" className="dk-panel">
+      <div className="dk-bar"><h2>Lotes para continuar <span className="dk-count">{open.length}</span></h2></div>
+      <ul className="dk-rows">{open.map((b) => <li key={b.id} className="dk-line">
+        <div><p className="font-semibold">{b.courier}</p><p className="text-sm text-muted">{b.total} foto(s) salva(s) · última às {dateTime(b.updated_at, t.tenant.timezone)} · ainda não concluído</p></div>
+        <span className="dk-end"><Button type="button" variant="ghost" aria-label={`Descartar rascunho de ${b.courier}`} onClick={() => { setError(''); setDrop(b); }}>Descartar</Button><Button type="button" onClick={() => onOpen(b.id)}>Continuar lote</Button></span></li>)}</ul>
+    </section>}
+    {shown.length > 0 && <section aria-label="Lotes recentes" className="dk-panel">
       <div className="dk-bar"><h2>Lotes recentes <span className="dk-count">{shown.length}</span></h2></div>
       <ul className="dk-rows">
         {shown.map((b) => (
@@ -504,8 +560,10 @@ export function RecentBatches({ onOpen }: { onOpen: (id: string) => void }) {
           </li>
         ))}
       </ul>
-    </section>
-  );
+    </section>}
+    {drop && <Modal title="Descartar rascunho" onClose={() => setDrop(null)} footer={<>{error && <div className="basis-full"><Alert tone="danger">{error}</Alert></div>}<Button type="button" variant="secondary" className="min-h-12" disabled={busy} onClick={() => setDrop(null)}>Manter o lote</Button><Button type="button" variant="danger" className="min-h-12" loading={busy} onClick={discard}>Descartar rascunho</Button></>}>
+      <p>O lote de <strong>{drop.courier}</strong>, com {drop.total} foto(s), sai da lista e não será lido nem registrado. Confira se os volumes foram recebidos de outra forma.</p></Modal>}
+  </>;
 }
 
 /** Demonstração: etiquetas fictícias geradas no navegador (sem câmera). */

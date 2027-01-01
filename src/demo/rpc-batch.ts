@@ -9,9 +9,12 @@ type Item = { id: string; position: number; status: string; reason: string | nul
   photo_path: string; sha: string; idem: string };
 type Batch = { id: string; status: 'open' | 'processing' | 'done'; courier: string; carrier: string | null; received_by_name: string;
   created_at: string; submitted_at: string | null; finished_at: string | null; items: Item[] };
-const batches: Batch[] = [];
+const lots = (): (Batch & { owner?: string; discarded?: boolean; draft?: Record<string, Record<string, unknown>> })[] => store.s.batches;
+const reading = new Set<string>();
+/** Recarregar a página não perde a leitura em andamento: ela continua do ponto em que estava. */
+const wake = () => { for (const b of lots()) if (b.status === 'processing' && !reading.has(b.id)) { for (const i of b.items) if (i.status === 'reading') i.status = 'queued'; void work(b); } };
 const fail = (m: string): never => { throw new Error(m); };
-const find = (id: string) => batches.find((b) => b.id === id) || fail('Lote não encontrado.');
+const find = (id: string) => lots().find((b) => b.id === id && (b.status !== 'open' || b.owner === store.userId)) || fail('Lote não encontrado.');
 
 const unitLabel = (id: string | null) => { const u = id ? store.unit(id) : null; return u ? [u.block, u.label].filter(Boolean).join(' ') : null; };
 function status(b: Batch) {
@@ -41,6 +44,7 @@ function findCandidate(unitId: string, recipient: string | null, tracking: strin
 
 /** "Servidor" da demo: lê um item a cada 700 ms, como se fosse o worker. */
 async function work(b: Batch) {
+  if (reading.has(b.id)) return; reading.add(b.id);
   const H = HANDLERS;
   for (const it of b.items) {
     if (it.status !== 'queued') continue;
@@ -68,9 +72,9 @@ export const BATCH_HANDLERS: Record<string, Handler> = {
   batch_create: (a) => {
     tenant(a); staff();
     if (String(a.p_courier || '').trim().length < 2) fail('Informe o nome do entregador.');
-    const b: Batch = { id: crypto.randomUUID(), status: 'open', courier: a.p_courier.trim(), carrier: a.p_carrier || null,
+    const b = { id: crypto.randomUUID(), owner: store.userId, status: 'open' as const, courier: a.p_courier.trim(), carrier: a.p_carrier || null,
       received_by_name: String(a.p_received_by_name || '').trim(), created_at: new Date().toISOString(), submitted_at: null, finished_at: null, items: [] };
-    batches.unshift(b);
+    lots().unshift(b); store.save();
     return { id: b.id, status: b.status };
   },
   batch_add_item: (a) => {
@@ -81,22 +85,26 @@ export const BATCH_HANDLERS: Record<string, Handler> = {
     if (!store.files.has(a.p_path)) fail('A foto não foi enviada. Tente novamente.');
     const it: Item = { id: crypto.randomUUID(), position: b.items.length + 1, status: 'queued', reason: null, ocr: null, unit_id: null, package_id: null,
       photo_path: a.p_path, sha: a.p_sha, idem: crypto.randomUUID() };
-    b.items.push(it);
+    b.items.push(it); store.save();
     return { id: it.id, status: it.status, position: it.position };
   },
   batch_submit: (a) => {
     const b = find(a.p_batch);
     if (!b.items.length) fail('Fotografe pelo menos uma etiqueta.');
-    if (b.status === 'open') { b.status = 'processing'; b.submitted_at = new Date().toISOString(); void work(b); }
+    if (b.status === 'open') { b.status = 'processing'; b.submitted_at = new Date().toISOString(); store.save(); void work(b); }
     return { id: b.id, status: b.status, total: b.items.length, courier: b.courier };
   },
-  batch_status: (a) => status(find(a.p_batch)),
-  batch_list: () => batches.filter((b) => b.status !== 'open').map((b) => { const s = status(b);
+  batch_status: (a) => { wake(); return status(find(a.p_batch)); },
+  batch_drafts: (a) => { tenant(a); staff(); return lots().filter((b) => b.status === 'open' && !b.discarded && b.owner === store.userId && b.items.length).map((b) => ({ id: b.id, courier: b.courier, carrier: b.carrier, created_at: b.created_at, total: b.items.length, updated_at: b.created_at })); },
+  batch_draft: (a) => { const b = find(a.p_batch); if (b.discarded) fail('Lote não encontrado.'); return { id: b.id, status: b.status, courier: b.courier, carrier: b.carrier, received_by_name: b.received_by_name, created_at: b.created_at, items: b.items.map((i) => ({ id: i.id, position: i.position, photo_path: i.photo_path, sha: i.sha })), data: b.draft?.[store.userId] ?? {} }; },
+  batch_draft_save: (a) => { const b = find(a.p_batch); b.draft = { ...b.draft, [store.userId]: { ...b.draft?.[store.userId], ...a.p_data } }; store.save(); return new Date().toISOString(); },
+  batch_discard: (a) => { const b = find(a.p_batch); if (b.status !== 'open') fail('Este lote já foi concluído e não pode ser descartado.'); b.discarded = true; store.save(); return null; },
+  batch_list: () => (wake(), lots()).filter((b) => b.status !== 'open').map((b) => { const s = status(b);
     return { id: b.id, status: b.status, courier: b.courier, created_at: b.created_at, total: s.total, done: s.counts.done,
       pending: s.counts.review + s.counts.error, processing: s.counts.queued + s.counts.reading }; }),
   batch_resolve_item: (a) => BATCH_HANDLERS.batch_resolve_checked({ ...a, p_candidate: null }),
   batch_resolve_checked: (a) => {
-    const b = batches.find((x) => x.items.some((i) => i.id === a.p_item)) || fail('Item não encontrado.');
+    const b = lots().find((x) => x.items.some((i) => i.id === a.p_item)) || fail('Item não encontrado.');
     const it = b!.items.find((i) => i.id === a.p_item)!;
     if (it.status === 'done') return { package_id: it.package_id, replayed: true };
     const dup = findCandidate(a.p_unit, a.p_recipient, it.ocr?.trackingCode || null, it.sha);
@@ -114,8 +122,8 @@ export const BATCH_HANDLERS: Record<string, Handler> = {
     }
   },
   batch_discard_item: (a) => {
-    const b = batches.find((x) => x.items.some((i) => i.id === a.p_item)) || fail('Item não encontrado.');
-    b!.items.find((i) => i.id === a.p_item)!.status = 'discarded';
+    const b = lots().find((x) => x.items.some((i) => i.id === a.p_item)) || fail('Item não encontrado.');
+    b!.items.find((i) => i.id === a.p_item)!.status = 'discarded'; store.save();
     return null;
   },
 };

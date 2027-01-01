@@ -12,7 +12,7 @@ import { Related } from '../../../ops/Related';
 import { usePrime } from '../../prime/context';
 import { CarrierLogo } from '../../../components/CarrierLogo';
 import { ReceiveForm } from './ReceiveForm';
-import { BatchIcon, BatchReceive, RecentBatches } from './BatchReceive';
+import { BatchIcon, BatchReceive, batchToReopen, RecentBatches } from './BatchReceive';
 import { PickupModal, type PickupStart } from './PickupFlow';
 import { PackageTrackingModal } from '../PackageTrackingModal';
 import { isLate, LateLine, NoticeModal, ReopenModal, useNotices } from '../PackageNotice';
@@ -35,7 +35,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [receive, setReceive] = useState(aba === 'receber');
   const [batch, setBatch] = useState(aba === 'lote');
-  const [batchOpen, setBatchOpen] = useState<string | null>(null);
+  const [batchOpen, setBatchOpen] = useState<string | null>(batchToReopen);
   const [pickup, setPickup] = useState<PickupStart | null>(aba === 'entregar' ? {} : null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [confirmPre, setConfirmPre] = useState<PackageRow | null>(null);
@@ -118,7 +118,7 @@ export function PortariaPage({ totem = false }: { totem?: boolean }) {
         <DeskAction icon={BatchIcon} tone="amber" title="Receber várias de uma vez" name="Receber várias de uma vez (fotos)" hint="Em lote, por fotos" disabled={!units || noUnits} onClick={() => setBatch(true)} />
       </DeskActions>
       {prime?.invites}
-      <RecentBatches key={String(batch || batchOpen)} onOpen={setBatchOpen} />
+      <RecentBatches version={String(batch || batchOpen)} onOpen={setBatchOpen} />
       {t.hasModule('pickup_eta') && <React.Suspense fallback={null}><EtaDesk /></React.Suspense>}
       {!totem && pre.length > 0 && (
         <Panel title="Deixadas no totem: confira antes de avisar" count={pre.length} className="dk-alert">

@@ -52,9 +52,9 @@ function ReceiptWarnings({ r }: { r: Row }) {
 const reconcile = (r: Row): [string, React.ReactNode][] => [['Declarados', r.declared], ['Sob custódia', r.custody], [r.extra ? 'A mais' : 'Falta', r.extra || r.missing], ['Identificados', r.now.identified], ['Em conferência', r.now.review + r.now.reading], ['Fotos repetidas', r.now.repeated]];
 
 /** No encerramento do lote: total declarado, contagem física e protocolo, sem sair do relatório. */
-export function ReceiptBox({ batchId, rev }: { batchId: string; rev: string }) {
+export function ReceiptBox({ batchId, rev, draft, onDraft }: { batchId: string; rev: string; draft?: { declared: string; physical: string; conditions: string[] } | null; onDraft?: (d: { declared: string; physical: string; conditions: string[] } | null) => void }) {
   const t = useTenant(), x = tools(t.tenant.timezone), ops = useOps('batch_receipt', { batch_id: batchId }), dlg = useDialog({ area: 'batch_receipt', title: 'Recibo do lote' }, ops), host = usePortalHost();
-  const [declared, setDeclared] = useState(''), [physical, setPhysical] = useState(''), [cond, setCond] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(newKey()), { reload } = ops;
+  const [declared, setDeclared] = useState(draft?.declared ?? ''), [physical, setPhysical] = useState(draft?.physical ?? ''), [cond, setCond] = useState<string[]>(draft?.conditions ?? []), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(newKey()), { reload } = ops;
   // useOps carrega o lote inicial. O avanço do OCR só atualiza os indicadores.
   const previousRev = useRef(rev);
   useEffect(() => {
@@ -63,7 +63,10 @@ export function ReceiptBox({ batchId, rev }: { batchId: string; rev: string }) {
     void reload();
   }, [rev, reload]);
   const r = ops.view?.receipt as Row | null | undefined;
-  const save = async (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); if (busy || r) return; setBusy(true); setError(''); try { const x = await ops.run('issue', { batch_id: batchId, declared, physical, conditions: cond }, request.current); await reload(); toast.success(`Protocolo ${x.code} gerado.`); } catch (e) { setError(friendly(e)); } finally { setBusy(false); } };
+  // A contagem digitada fica guardada até o protocolo sair; campo vazio continua vazio, nunca zero.
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } onDraft?.({ declared, physical, conditions: cond }); }, [declared, physical, cond]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async (e: React.FormEvent) => { e.preventDefault(); e.stopPropagation(); if (busy || r) return; setBusy(true); setError(''); try { const x = await ops.run('issue', { batch_id: batchId, declared, physical, conditions: cond }, request.current); onDraft?.(null); await reload(); toast.success(`Protocolo ${x.code} gerado.`); } catch (e) { setError(friendly(e)); } finally { setBusy(false); } };
   return <section aria-label="Recibo do lote com ressalvas" className="rounded-xl border border-line p-3 space-y-3">
     <h3 className="font-semibold">Recibo do lote</h3>
     {ops.error ? <Alert tone="warning">Não foi possível abrir o recibo. {ops.error} <button type="button" className="underline min-h-11" onClick={() => void reload()}>Tentar novamente</button></Alert> : !ops.view ? <p role="status" className="text-sm text-muted">Carregando o recibo…</p> : r ? <>

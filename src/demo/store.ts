@@ -112,7 +112,7 @@ function seed() {
   for (const p of pkgs) if (p.courier_name === 'Marcos (Correios)') p.courier_id = MARCOS;
   const courierRows: DemoCourier[] = [{ id: MARCOS, full_name: 'Marcos Pereira', document_number: '11144477735', cnh_number: '98765432100', cnh_category: 'AB',
     carrier_default: 'Correios', has_photo: false, created_at: ago(24 * 60), last_visit_at: ago(3) }];
-  return { units, users, memberships, contacts, packages: pkgs, receipts, requests, invitations, notifications, settings,
+  return { units, users, memberships, contacts, packages: pkgs, receipts, requests, invitations, notifications, settings, batches: [] as any[],
     tokens: [] as Token[], attachments: [] as Attachment[], keywords: [] as Keyword[], couriers: courierRows, seq: 1100, protoSeq: 1, imports: [] as ImportEntry[] };
 }
 
