@@ -25,7 +25,7 @@ test('migração: assinaturas legadas vão para a faixa pelas unidades; pedidos 
     const o1 = await order(db, village, 'pending'); await db.sql("update billing_orders set link_state='ambiguous', payment_provider='asaas' where id=$1", [o1]);
     const o2 = await order(db, milano, 'pending');
     // Período pago vigente + renovação com link já emitido: nada muda no período pago nem na cobrança emitida.
-    await db.sql("update subscriptions set status='active', current_period_start='2026-12-01', current_period_end='2027-01-01' where tenant_id=$1", [pago]);
+    await db.sql("update subscriptions set status='active', current_period_start=now() - interval '15 days', current_period_end=now() + interval '15 days' where tenant_id=$1", [pago]);
     await order(db, pago, 'paid');
     const o3 = await order(db, pago, 'pending'); await db.sql("update billing_orders set link_state='ready', checkout_url='https://pay.test/x' where id=$1", [o3]);
     await db.applyMigration('20261216000400_migrar_ativos_faixas.sql');
