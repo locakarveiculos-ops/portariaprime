@@ -1,11 +1,11 @@
 // Duas construções: instalação vazia (ordem do nome) e ambiente publicado, que já tem 20261229000100 e 20261229000200 quando as
-// 15 migrations da entrega 51 (20261228…) e as da entrega 75 (20261230…) chegam, nessa ordem. O resultado tem de ser o mesmo e os dados de antes não podem mudar.
+// 15 migrations da entrega 51 (20261228…) as da entrega 75 (20261230…) e as de confiabilidade (2027…) chegam, nessa ordem. O resultado tem de ser o mesmo e os dados de antes não podem mudar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { createDb } from './harness.mjs';
 
-const OPS = /^202612(28|30)/, uuid = () => crypto.randomUUID(), files = readdirSync('supabase/migrations').filter((f) => OPS.test(f)).sort();
+const OPS = /^(202612(28|30)|2027)/, uuid = () => crypto.randomUUID(), files = readdirSync('supabase/migrations').filter((f) => OPS.test(f)).sort();
 const SHAPE = `select k, md5(string_agg(v, E'\\n' order by v)) h, count(*)::int n from (
   select 'funções' k, p.oid::regprocedure::text || replace(pg_get_functiondef(p.oid), E'\\r', '') || coalesce(p.proacl::text, '') v from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname in ('public','app') and p.prokind = 'f'
   union all select 'colunas', concat_ws('|', table_schema, table_name, column_name, data_type, is_nullable, column_default) from information_schema.columns where table_schema in ('public','app')
