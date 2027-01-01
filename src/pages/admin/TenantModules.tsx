@@ -1,19 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { friendly, rpc } from '../../lib/api';
+import { friendly, newKey, rpc } from '../../lib/api';
 import { dateTime } from '../../lib/format';
+import { clock, useLive } from '../../lib/live-query';
 import { Alert, Badge, Button, Field, Input, Select, Spinner } from '../../components/ui';
-import { allNeeds, inOrder, MODULE_GROUPS, MODULE_INFO } from './module-info';
+import { MODULE_GROUPS, MODULE_INFO } from './module-info';
+import { ModuleHistory, ModulePlan, OperationResult, type Operation, type PlanData } from './ModuleOperations';
 
-interface Mod { key: string; name: string; phase: string; available: boolean; requires_hardware: boolean; enabled: boolean; explicit: boolean; version: number | null; valid_until?: string | null; reason: string | null; updated_at: string | null }
-interface Data { modules: Mod[]; audit: { module: string; enabled: boolean; reason: string; at: string }[] }
-interface Plan { on: boolean; keys: string[] }
-interface Outcome { on: boolean; done: string[]; failed: { key: string; why: string }[]; left: string[]; reason: string }
+type Contract = 'vigente' | 'vencido' | 'futuro' | 'desligado';
+interface Mod { key: string; name: string; phase: string; available: boolean; requires_hardware: boolean; enabled: boolean; explicit: boolean; version: number | null; valid_from?: string | null; valid_until?: string | null; reason: string | null; updated_at: string | null; contract?: Contract; paused?: boolean; limits?: Record<string, unknown> | null }
+interface Data { modules: Mod[]; tenant_status?: string; open_operation?: Operation | null; audit: { module: string; enabled: boolean; reason: string; at: string }[] }
 
-const count = (n: number) => `${n} ${n === 1 ? 'módulo' : 'módulos'}`;
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const GROUPS: [string, string][] = [...MODULE_GROUPS.map(([id, title]) => [id, title] as [string, string]), ['outros', 'Outros']];
 const groupOf = (m: Mod) => MODULE_INFO[m.key]?.group || 'outros';
+/** Contrato ligado, mesmo que vencido, pausado ou com o condomínio suspenso: é isso que se liga e desliga aqui. */
+const contracted = (m: Mod) => (m.contract ? m.contract !== 'desligado' : m.enabled);
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Caixa com o estado parcial (parte do grupo marcada). */
 function Check({ label, some, ...p }: { label: string; some?: boolean } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -21,9 +24,14 @@ function Check({ label, some, ...p }: { label: string; some?: boolean } & React.
   useEffect(() => { if (ref.current) ref.current.indeterminate = !!some; }, [some]);
   return <span className="inline-grid place-items-center w-11 h-11 shrink-0"><input ref={ref} type="checkbox" aria-label={label} className="w-5 h-5" {...p} /></span>;
 }
+function State({ m, suspended }: { m: Mod; suspended: boolean }) {
+  const [tone, text] = m.key === 'parcels' ? ['success', 'Sempre ligado'] : m.contract === 'vencido' ? ['warning', 'Contrato vencido'] : m.contract === 'futuro' ? ['accent', 'Começa depois'] : contracted(m) && m.paused ? ['warning', 'Pausado pelo síndico']
+    : contracted(m) && suspended ? ['warning', 'Condomínio suspenso'] : m.enabled ? ['success', 'Ligado'] : m.available ? ['neutral', 'Desligado'] : ['warning', 'Em desenvolvimento'];
+  return <Badge tone={tone as 'success'}>{text}</Badge>;
+}
 
 function Explain({ m, byKey }: { m: Mod; byKey: Map<string, Mod> }) {
-  const i = MODULE_INFO[m.key];
+  const i = MODULE_INFO[m.key], limits = Object.entries(m.limits || {});
   return <div className="space-y-2 pb-2 text-sm">
     {i && <>
       <div><p className="font-semibold">Como funciona</p><ol className="list-decimal pl-5 space-y-0.5">{i.how.map((h) => <li key={h}>{h}</li>)}</ol></div>
@@ -32,74 +40,80 @@ function Explain({ m, byKey }: { m: Mod; byKey: Map<string, Mod> }) {
       <p><strong className="font-semibold">Limite:</strong> {i.limit}</p>
       {i.needs && <div><p className="font-semibold">Depende de</p><ul className="list-disc pl-5 space-y-0.5">{Object.entries(i.needs).map(([k, why]) => <li key={k}>{byKey.get(k)?.name || k} ({byKey.get(k)?.enabled ? 'ligado' : 'desligado'}). {why}</li>)}</ul></div>}
     </>}
-    <p className="text-xs text-muted">Código <span className="font-mono">{m.key}</span> · fase {m.phase}{m.valid_until ? ` · válido até ${dateTime(m.valid_until)}` : ''}{m.updated_at ? ` · última mudança em ${dateTime(m.updated_at)}` : ''}{m.reason ? ` · ${m.reason}` : ''}</p>
+    <p className="text-xs text-muted">Código <span className="font-mono">{m.key}</span> · fase {m.phase}{m.valid_until ? ` · válido até ${dateTime(m.valid_until)}` : ''}{limits.length ? ` · limites ${limits.map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}{m.updated_at ? ` · última mudança em ${dateTime(m.updated_at)}` : ''}{m.reason ? ` · ${m.reason}` : ''}</p>
   </div>;
 }
 
 /**
- * Módulos contratados do condomínio (superadmin): marca um, alguns ou todos e liga ou desliga com uma justificativa.
- * Cada módulo é uma chamada própria ao servidor, com permissão e trilha próprias; o que falhar pode ser repetido sozinho.
- * Desligar não apaga dados e não afeta encomendas; módulo sem implementação ("em desenvolvimento") não liga.
+ * Módulos contratados do condomínio (superadmin). A mudança confirmada vira uma operação guardada no servidor: fechar a janela não perde
+ * nem repete nada, e ao reabrir o que falta aparece para continuar. Validade, limites e pausa são preservados. O servidor confere
+ * dependências, versão e permissão a cada item.
  */
 export function TenantModules({ tenantId, tenantName, canManage }: { tenantId: string; tenantName: string; canManage: boolean }) {
-  const [data, setData] = useState<Data | null>(null), [error, setError] = useState('');
-  const [sel, setSel] = useState<Set<string>>(new Set()), [q, setQ] = useState(''), [show, setShow] = useState('todos');
-  const [opened, setOpened] = useState<Set<string>>(new Set());
-  const [plan, setPlan] = useState<Plan | null>(null), [reason, setReason] = useState('');
-  const [step, setStep] = useState<{ n: number; total: number; name: string } | null>(null), [out, setOut] = useState<Outcome | null>(null);
+  const live = useLive<Data>(`modulos:${tenantId}`, { load: () => rpc<Data>('platform_tenant_modules', { p_tenant: tenantId }), settled: () => true }), data = live.data;
+  const [sel, setSel] = useState<Set<string>>(new Set()), [q, setQ] = useState(''), [show, setShow] = useState('todos'), [opened, setOpened] = useState<Set<string>>(new Set());
+  const [plan, setPlan] = useState<{ on: boolean; keys: string[]; data: PlanData | null; request: string } | null>(null), [error, setError] = useState('');
+  const [op, setOp] = useState<Operation | null>(null), [running, setRunning] = useState(false), [unsure, setUnsure] = useState('');
   const alive = useRef(true), working = useRef(false), panel = useRef<HTMLDivElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const load = useCallback(async () => {
-    try { const d = await rpc<Data>('platform_tenant_modules', { p_tenant: tenantId }); if (alive.current) { setData(d); setError(''); } return d; }
-    catch (e) { if (alive.current) setError(friendly(e)); return null; }
-  }, [tenantId]);
-  useEffect(() => { void load(); }, [load]);
-  // Confirmação e resultado aparecem no fim da lista: o foco vai até lá.
-  useEffect(() => { if (plan || out) { panel.current?.focus({ preventScroll: true }); panel.current?.scrollIntoView({ block: 'nearest' }); } }, [!!plan, out]);
+  // Operação que ficou aberta (janela fechada, outra aba, outra pessoa): aparece com o ponto exato em que parou.
+  useEffect(() => { const o = data?.open_operation; if (o && !working.current) { setOp(o); setPlan(null); } }, [data?.open_operation]);
+  useEffect(() => { if (plan || (op && !running)) { panel.current?.focus({ preventScroll: true }); panel.current?.scrollIntoView({ block: 'nearest' }); } }, [!!plan, op?.id, op?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byKey = useMemo(() => new Map((data?.modules || []).map((m) => [m.key, m])), [data]);
-  if (!data) return <div className="rounded-xl border border-line p-3 space-y-2"><h3 className="font-semibold text-sm">Módulos contratados</h3>{error ? <><Alert tone="danger">{error}</Alert><Button variant="secondary" onClick={() => { setError(''); void load(); }}>Tentar novamente</Button></> : <Spinner />}</div>;
+  if (!data) return <div className="rounded-xl border border-line p-3 space-y-2"><h3 className="font-semibold text-sm">Módulos contratados</h3>{live.error ? <><Alert tone="danger">{live.error}</Alert><Button variant="secondary" disabled={live.busy} onClick={() => void live.refresh()}>Tentar novamente</Button></> : <Spinner />}</div>;
 
-  const name = (k: string) => byKey.get(k)?.name || k, on = (k: string) => !!byKey.get(k)?.enabled;
-  const can = (m: Mod) => canManage && m.key !== 'parcels' && (m.available || m.enabled);
-  const wanted = plain(q.trim()), narrowed = !!wanted || show !== 'todos';
-  const visible = data.modules.filter((m) => (show === 'ligados' ? m.enabled : show === 'desligados' ? !m.enabled : show === 'marcados' ? sel.has(m.key) : true)
+  const can = (m: Mod) => canManage && m.key !== 'parcels' && (m.available || contracted(m));
+  const wanted = plain(q.trim()), narrowed = !!wanted || show !== 'todos', suspended = !!data.tenant_status && data.tenant_status !== 'active';
+  const visible = data.modules.filter((m) => (show === 'ligados' ? contracted(m) : show === 'desligados' ? !contracted(m) : show === 'marcados' ? sel.has(m.key) : true)
     && (!wanted || plain([m.name, m.key, MODULE_INFO[m.key]?.what, MODULE_INFO[m.key]?.how.join(' ')].join(' ')).includes(wanted)));
   const groups = GROUPS.map(([id, title]) => ({ id, title, list: visible.filter((m) => groupOf(m) === id) })).filter((g) => g.list.length);
-  const picked = data.modules.filter((m) => sel.has(m.key) && can(m)), toOn = picked.filter((m) => !m.enabled && m.available), toOff = picked.filter((m) => m.enabled);
+  const picked = data.modules.filter((m) => sel.has(m.key) && can(m)), toOn = picked.filter((m) => !contracted(m) && m.available), toOff = picked.filter(contracted);
   const marks = (list: Mod[]) => { const a = list.filter(can), n = a.filter((m) => sel.has(m.key)).length; return { able: a, all: a.length > 0 && n === a.length, some: n > 0 && n < a.length }; };
-  const mark = (list: Mod[], value: boolean) => { setOut(null); setSel((s) => { const x = new Set(s); for (const m of list) if (value) x.add(m.key); else x.delete(m.key); return x; }); };
-  const everyone = marks(visible), hidden = picked.filter((m) => !visible.includes(m)).length, allOpen = groups.every((g) => opened.has(g.id)), locked = !!plan || !!step;
+  const mark = (list: Mod[], value: boolean) => { if (op && op.state !== 'aberta') setOp(null); setSel((s) => { const x = new Set(s); for (const m of list) if (value) x.add(m.key); else x.delete(m.key); return x; }); };
+  const everyone = marks(visible), outside = picked.filter((m) => !visible.includes(m)).length, allOpen = groups.every((g) => opened.has(g.id)), openOp = op?.state === 'aberta', locked = !!plan || running || openOp;
 
-  // Ligar sem a base ou desligar a base de outro: avisa e oferece incluir, nunca inclui sozinho.
-  const extra = !plan ? [] : plan.on
-    ? [...new Set(plan.keys.flatMap((k) => [...allNeeds(k)]))].filter((k) => !on(k) && !plan.keys.includes(k) && byKey.get(k)?.available)
-    : data.modules.filter((m) => m.enabled && !plan.keys.includes(m.key) && [...allNeeds(m.key)].some((k) => plan.keys.includes(k))).map((m) => m.key);
-  const prepare = plan?.on ? plan.keys.filter((k) => MODULE_INFO[k]?.before) : [], dated = plan ? plan.keys.filter((k) => byKey.get(k)?.valid_until) : [];
-
-  const run = async (p: Plan, why: string) => {
-    if (working.current) return;
-    working.current = true; setError(''); setOut(null); setPlan(p);
-    const keys = inOrder(p.keys, p.on), done: string[] = [], failed: Outcome['failed'] = [];
-    for (const [i, key] of keys.entries()) {
-      if (!alive.current) return;
-      setStep({ n: i + 1, total: keys.length, name: name(key) });
-      try { await rpc('platform_module_set', { p_tenant: tenantId, p_module: key, p_enabled: p.on, p_reason: why }); done.push(key); } catch (e) { failed.push({ key, why: friendly(e) }); }
-    }
-    working.current = false;
-    const now = await load(); if (!alive.current) return;
-    setStep(null); setPlan(null); setSel(new Set(failed.map((f) => f.key))); if (!failed.length) setReason('');
-    setOut({ on: p.on, done, failed, reason: why, left: now ? done.filter((k) => now.modules.find((m) => m.key === k)?.enabled !== p.on) : [] });
+  const review = async (on: boolean, keys: string[], request = newKey()) => {
+    setOp(null); setError(''); setPlan({ on, keys, data: null, request });
+    try { const d = await rpc<PlanData>('platform_module_plan', { p_tenant: tenantId, p_modules: keys, p_enabled: on }); if (alive.current) setPlan({ on, keys, data: d, request }); }
+    catch (e) { if (alive.current) { setPlan(null); setError(friendly(e)); } }
   };
-  const verb = plan?.on ? 'Ligar' : 'Desligar';
+  /** Executa o que está pendente, um item por vez. Resposta perdida não repete nada: antes de seguir, pergunta ao servidor onde parou. */
+  const advance = async (o: Operation) => {
+    if (working.current) return; working.current = true; setRunning(true); setUnsure(''); let now = o, fails = 0;
+    while (alive.current && now.state === 'aberta') {
+      try { now = await rpc<Operation>('platform_module_op_step', { p_operation: o.id, p_limit: 1 }); fails = 0; if (alive.current) setOp(now); }
+      catch (e) {
+        if (++fails > 4) { if (alive.current) setUnsure(`Sem resposta do servidor. ${friendly(e)} O que já foi feito está guardado.`); break; }
+        await pause(Math.min(4000, 500 * 2 ** fails)); if (!alive.current) break;
+        try { now = await rpc<Operation>('platform_module_op_get', { p_operation: o.id }); if (alive.current) setOp(now); } catch { /* a próxima volta tenta de novo */ }
+      }
+    }
+    working.current = false; if (!alive.current) return;
+    setRunning(false); if (now.state !== 'aberta') setSel(new Set(now.items.filter((i) => ['falhou', 'bloqueado', 'conflito'].includes(i.state)).map((i) => i.module)));
+    await live.refresh();
+  };
+  const confirm = async (reason: string) => {
+    if (!plan?.data || working.current) return; setError('');
+    const items = plan.keys.map((k) => ({ module: k, enabled: plan.on, expected_version: plan.data!.items.find((i) => i.module === k)?.version ?? 0 })), args = { p_request: plan.request, p_tenant: tenantId, p_reason: reason, p_items: items };
+    // Mesmo identificador em qualquer repetição: uma confirmação cria uma operação.
+    for (let i = 0; ; i++) {
+      try { const o = await rpc<Operation>('platform_module_op_start', args); if (!alive.current) return; setPlan(null); setOp(o); await advance(o); return; }
+      catch (e) { const m = friendly(e); if (i >= 2 || !/conex|demorou|indispon|fetch/i.test(m)) { if (alive.current) { setError(m); if (/em andamento/.test(m)) { setPlan(null); void live.refresh(); } } return; } await pause(800 * (i + 1)); }
+    }
+  };
+  const act = async (fn: 'platform_module_op_retry' | 'platform_module_op_cancel') => { if (!op) return; setError(''); try { const o = await rpc<Operation>(fn, { p_operation: op.id }); setOp(o); if (fn === 'platform_module_op_retry') await advance(o); else await live.refresh(); } catch (e) { setError(friendly(e)); } };
+  const on = data.modules.filter((m) => m.enabled).length;
 
   return (
     <section aria-label="Módulos contratados" className="rounded-xl border border-line p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Módulos contratados</h3>
-        <Badge tone="accent">{data.modules.filter((m) => m.enabled).length} de {data.modules.length} ligados</Badge>
+        <Badge tone={live.error ? 'warning' : 'accent'}>{on} de {data.modules.length} ligados{live.error ? ` · desatualizado, das ${clock(live.at)}` : ''}</Badge>
       </div>
       <p className="text-sm text-muted">{canManage ? 'Marque um, alguns ou todos e escolha Ligar ou Desligar. Nada muda antes da confirmação.' : 'Seu acesso permite consultar. Só quem gerencia módulos pode ligar ou desligar.'} Abra um módulo para ver o que é e como funciona.</p>
+      {suspended && <Alert tone="warning">Este condomínio não está ativo. O contrato dos módulos pode ser ajustado, mas nenhum fica em uso até a reativação.</Alert>}
+      {live.error && <Alert tone="warning"><div className="space-y-2"><p>{op && op.state !== 'aberta' ? 'Gravação aceita, conferência pendente. ' : ''}Não foi possível atualizar a lista. A consulta será repetida sozinha; nenhuma alteração é refeita.</p><Button type="button" variant="secondary" disabled={live.busy} onClick={() => void live.refresh()}>Consultar agora</Button></div></Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="grid gap-2 sm:grid-cols-[1fr_12rem]">
         <Input type="search" aria-label="Buscar módulo" placeholder="Buscar por nome ou função" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -124,8 +138,8 @@ export function TenantModules({ tenantId, tenantName, canManage }: { tenantId: s
                 <li key={m.key} data-module={m.key} className={`flex items-start pr-3 ${sel.has(m.key) ? 'bg-surface-2' : ''}`}>
                   {can(m) ? <Check label={`Selecionar ${m.name}`} checked={sel.has(m.key)} disabled={locked} onChange={(e) => mark([m], e.target.checked)} /> : <span className="w-3 shrink-0" />}
                   <div className="flex-1 min-w-0 pt-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><p className="font-medium text-sm">{m.name}</p><Badge tone={m.enabled ? 'success' : m.available ? 'neutral' : 'warning'}>{m.key === 'parcels' ? 'Sempre ligado' : m.enabled ? 'Ligado' : m.available ? 'Desligado' : 'Em desenvolvimento'}</Badge></div>
-                    <p className="text-sm text-muted">{MODULE_INFO[m.key]?.what || 'Descrição ainda não cadastrada.'}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><p className="font-medium text-sm">{m.name}</p><State m={m} suspended={suspended} /></div>
+                    <p className="text-sm text-muted">{MODULE_INFO[m.key]?.what || 'Descrição ainda não cadastrada.'}{contracted(m) && m.requires_hardware ? ' Depende de equipamento avaliado no local.' : ''}</p>
                     <details><summary className="min-h-11 content-center cursor-pointer text-sm underline" aria-label={`Ver explicação de ${m.name}`}>Ver explicação</summary><Explain m={m} byKey={byKey} /></details>
                   </div>
                 </li>))}
@@ -134,39 +148,17 @@ export function TenantModules({ tenantId, tenantName, canManage }: { tenantId: s
       </div>
 
       <div ref={panel} tabIndex={-1} className="outline-none space-y-2">
-        {out && <Alert tone={out.failed.length ? 'warning' : 'success'}><div className="space-y-2">
-          <p>{out.done.length ? `${count(out.done.length)} ${out.on ? (out.done.length === 1 ? 'ligado' : 'ligados') : (out.done.length === 1 ? 'desligado' : 'desligados')}.` : 'Nenhuma mudança foi confirmada.'}</p>
-          {out.failed.length > 0 && <><p>Não confirmados:</p><ul className="list-disc pl-5">{out.failed.map((f) => <li key={f.key}>{name(f.key)}: {f.why}</li>)}</ul><Button variant="secondary" loading={!!step} onClick={() => void run({ on: out.on, keys: out.failed.map((f) => f.key) }, out.reason)}>Tentar de novo só {out.failed.length === 1 ? 'este' : `estes ${out.failed.length}`}</Button></>}
-          {out.left.length > 0 && <p>O contrato foi registrado, mas a situação não mudou em: {out.left.map(name).join(', ')}. Confira se o condomínio está suspenso ou se o síndico pausou o módulo.</p>}
-        </div></Alert>}
-        {plan && <form onSubmit={(e) => { e.preventDefault(); void run(plan, reason.trim()); }} className="rounded-xl border border-line bg-surface-2 p-3 space-y-3" aria-label="Confirmar mudança">
-          <p className="font-semibold">{verb} {count(plan.keys.length)} em {tenantName}</p>
-          <ul className="flex flex-wrap gap-1.5" aria-label="Módulos desta mudança">{inOrder(plan.keys, plan.on).map((k) => <li key={k} className="rounded-lg border border-line bg-surface px-2 py-1 text-sm">{name(k)}</li>)}</ul>
-          {extra.length > 0 && <Alert tone="warning"><div className="space-y-2">
-            <p>{plan.on ? 'Faltam módulos de que estes dependem. Sem eles, parte das telas não funciona:' : 'Estes módulos continuam ligados e dependem do que será desligado:'}</p>
-            <ul className="list-disc pl-5">{extra.map((k) => <li key={k}>{name(k)}</li>)}</ul>
-            {!step && <Button type="button" variant="secondary" onClick={() => { setPlan({ ...plan, keys: [...plan.keys, ...extra] }); setSel((s) => new Set([...s, ...extra])); }}>{extra.length === 1 ? 'Incluir este também' : `Incluir estes ${extra.length} também`}</Button>}
-          </div></Alert>}
-          {prepare.length > 0 && <details open={prepare.length < 4}><summary className="min-h-11 content-center cursor-pointer text-sm font-semibold">Precisam de preparo antes do uso ({prepare.length})</summary><ul className="list-disc pl-5 text-sm space-y-0.5">{prepare.map((k) => <li key={k}><strong className="font-semibold">{name(k)}:</strong> {MODULE_INFO[k].before}</li>)}</ul></details>}
-          {dated.length > 0 && <p className="text-sm text-warning">A data de validade registrada será retirada de: {dated.map(name).join(', ')}.</p>}
-          <p className="text-sm text-muted">{plan.on ? 'Vale apenas para este condomínio. Ligar libera as telas; equipamento e cadastro continuam sendo feitos à parte.' : 'Os dados dos módulos ficam guardados; nada é apagado. Encomendas não são afetadas.'}</p>
-          <Field label="Justificativa (fica na auditoria de cada módulo)"><Input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} required disabled={!!step} placeholder="Ex.: contrato assinado em 18/11" /></Field>
-          {step && <div role="status" className="text-sm space-y-1"><p>{step.n} de {step.total}: {step.name}. Mantenha esta janela aberta.</p><div className="h-1.5 rounded-full bg-surface overflow-hidden" aria-hidden><div className="h-full bg-primary" style={{ width: `${(step.n / step.total) * 100}%` }} /></div></div>}
-          <div className="flex flex-wrap gap-2"><Button type="submit" loading={!!step} disabled={reason.trim().length < 5}>{verb} {count(plan.keys.length)}</Button><Button type="button" variant="ghost" disabled={!!step} onClick={() => setPlan(null)}>Voltar à seleção</Button></div>
-        </form>}
+        {op && <OperationResult op={op} running={running} unsure={unsure} canManage={canManage} onContinue={() => void advance(op)} onRetry={() => void act('platform_module_op_retry')} onCancel={() => void act('platform_module_op_cancel')} stuck={op.state === 'aberta' || live.error ? [] : op.items.filter((i) => i.state === 'feito' && byKey.get(i.module)?.enabled !== i.enabled)} />}
+        {plan && (plan.data ? <ModulePlan plan={plan.data} tenantName={tenantName} outside={picked.filter((m) => plan.keys.includes(m.key) && !visible.includes(m)).length} onInclude={(keys) => { const all = [...new Set([...plan.keys, ...keys])]; setSel((s) => new Set([...s, ...keys])); void review(plan.on, all); }} onRemove={(keys) => { const left = plan.keys.filter((k) => !keys.includes(k)); setSel((s) => new Set([...s].filter((k) => !keys.includes(k)))); if (left.length) void review(plan.on, left); else setPlan(null); }} onConfirm={confirm} onBack={() => setPlan(null)} /> : <Spinner label="Conferindo dependências, validade e limites…" />)}
       </div>
 
-      {canManage && !plan && picked.length > 0 && <div role="group" aria-label="Módulos selecionados" className="sticky bottom-0 z-10 rounded-xl border border-line bg-surface p-2 shadow-float flex flex-wrap items-center gap-2">
-        <p className="text-sm font-semibold px-1 mr-auto" role="status">{picked.length} {picked.length === 1 ? 'selecionado' : 'selecionados'}{hidden ? ` (${hidden} fora do filtro)` : ''}</p>
+      {canManage && !plan && !openOp && !running && picked.length > 0 && <div role="group" aria-label="Módulos selecionados" className="sticky bottom-0 z-10 rounded-xl border border-line bg-surface p-2 shadow-float flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold px-1 mr-auto" role="status">{picked.length} {picked.length === 1 ? 'selecionado' : 'selecionados'}{outside ? ` (${outside} fora do filtro)` : ''}</p>
         <Button variant="ghost" onClick={() => setSel(new Set())}>Limpar</Button>
-        <Button variant="secondary" disabled={!toOff.length || !!step} onClick={() => { setOut(null); setPlan({ on: false, keys: toOff.map((m) => m.key) }); }}>Desligar {toOff.length}</Button>
-        <Button disabled={!toOn.length || !!step} onClick={() => { setOut(null); setPlan({ on: true, keys: toOn.map((m) => m.key) }); }}>Ligar {toOn.length}</Button>
+        <Button variant="secondary" disabled={!toOff.length} onClick={() => void review(false, toOff.map((m) => m.key))}>Desligar {toOff.length}</Button>
+        <Button disabled={!toOn.length} onClick={() => void review(true, toOn.map((m) => m.key))}>Ligar {toOn.length}</Button>
       </div>}
-      {!!data.audit.length && (
-        <details className="text-sm text-muted"><summary className="cursor-pointer min-h-11 content-center">Histórico ({data.audit.length})</summary>
-          <ul className="mt-1 space-y-1">{data.audit.map((a, i) => <li key={i}>{dateTime(a.at)} · {name(a.module)}: {a.enabled ? 'ligado' : 'desligado'} · {a.reason}</li>)}</ul>
-        </details>
-      )}
+      <ModuleHistory tenantId={tenantId} canManage={canManage && !running && !openOp && !plan} version={`${op?.id}:${op?.state}:${live.at}`} onReverted={(o) => { setOp(o); void advance(o); }} />
     </section>
   );
 }
