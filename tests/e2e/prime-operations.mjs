@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 const server = await preview({
   configFile: false,
   preview: { host: '127.0.0.1', port: 0 },
-  build: { outDir: 'dist' },
+  build: { outDir: process.env.DIST || 'dist' },
 });
 const APP = 'http://127.0.0.1:' + server.httpServer.address().port;
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'msedge' });
 const errors = [];
 try {
   for (const width of [390, 820, 1366]) {
