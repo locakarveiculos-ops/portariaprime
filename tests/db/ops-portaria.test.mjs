@@ -64,19 +64,21 @@ item('PP-12', 'aprovação no app, alternativa assistida, QR único apresentado 
 
 item('PP-13', 'terça vale, quarta não; feriado, exceção, virada da meia-noite, revogação e saída após o fim', async () => {
   const w = await world(); const { db, uA, porA, sindA, morA, view, act } = w; const at = (s) => db.setNow(s);
-  const g = await act(morA, 'visit_approval', 'provider_save', { unit_id: uA, name: 'Bruna Diarista', company: 'Limpa Bem', weekdays: [2], time_from: '08:00', time_until: '17:00', valid_from: '2026-12-01', valid_until: '2027-05-31', exceptions: ['2027-01-12'] });
-  at('2026-12-29T13:00:00Z'); const v = await act(porA, 'visit_desk', 'provider_enter', { id: g.id }); assert.equal(v.state, 'dentro'); await act(porA, 'visit_desk', 'exit', { id: v.id });
-  at('2026-12-30T13:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Fora do dia/);
-  at('2026-12-29T21:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Fora do dia/);
-  await act(sindA, 'visit_desk', 'holiday', { day: '2027-01-05', name: 'Feriado local' }); at('2027-01-05T13:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Feriado/);
-  at('2027-01-12T13:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /excluída/); at('2027-06-01T13:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /vencida/);
+  // Mesmos dias da semana, sempre à frente do relógio real: as marcas gravadas com a hora do servidor não passam das simuladas.
+  const shift = Math.max(0, Math.ceil((Date.now() - Date.parse('2026-12-20T00:00:00Z')) / (364 * 864e5))) * 364 * 864e5, D = (s) => new Date(Date.parse(s) + shift).toISOString().slice(0, s.length > 10 ? 19 : 10) + (s.length > 10 ? 'Z' : '');
+  const g = await act(morA, 'visit_approval', 'provider_save', { unit_id: uA, name: 'Bruna Diarista', company: 'Limpa Bem', weekdays: [2], time_from: '08:00', time_until: '17:00', valid_from: D('2026-12-01'), valid_until: D('2027-05-31'), exceptions: [D('2027-01-12')] });
+  at(D('2026-12-29T13:00:00Z')); const v = await act(porA, 'visit_desk', 'provider_enter', { id: g.id }); assert.equal(v.state, 'dentro'); await act(porA, 'visit_desk', 'exit', { id: v.id });
+  at(D('2026-12-30T13:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Fora do dia/);
+  at(D('2026-12-29T21:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Fora do dia/);
+  await act(sindA, 'visit_desk', 'holiday', { day: D('2027-01-05'), name: 'Feriado local' }); at(D('2027-01-05T13:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /Feriado/);
+  at(D('2027-01-12T13:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /excluída/); at(D('2027-06-01T13:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: g.id }), /vencida/);
   // Vigia noturno: terça 22h às 6h entra 1h da quarta (hora local) e continua visível até sair.
-  const n = await act(porA, 'visit_desk', 'provider_save', { unit_id: uA, name: 'Ivo Noturno', weekdays: [2], time_from: '22:00', time_until: '06:00', valid_from: '2026-12-01', valid_until: '2027-03-01' });
-  at('2026-12-30T04:00:00Z'); const nv = await act(porA, 'visit_desk', 'provider_enter', { id: n.id }); assert.equal(nv.state, 'dentro');
+  const n = await act(porA, 'visit_desk', 'provider_save', { unit_id: uA, name: 'Ivo Noturno', weekdays: [2], time_from: '22:00', time_until: '06:00', valid_from: D('2026-12-01'), valid_until: D('2027-03-01') });
+  at(D('2026-12-30T04:00:00Z')); const nv = await act(porA, 'visit_desk', 'provider_enter', { id: n.id }); assert.equal(nv.state, 'dentro');
   await denied(act(porA, 'visit_desk', 'provider_enter', { id: n.id }), /já está/);
-  await act(morA, 'visit_approval', 'provider_revoke', { id: n.id }); at('2026-12-31T20:00:00Z');
+  await act(morA, 'visit_approval', 'provider_revoke', { id: n.id }); at(D('2026-12-31T20:00:00Z'));
   const desk = await view(porA, 'visit_desk'); const still = desk.inside.find((x) => x.name === 'Ivo Noturno'); assert(still, 'visível depois da meia-noite e da revogação'); assert.equal(still.overstay, true);
-  assert.equal((await act(porA, 'visit_desk', 'exit', { id: nv.id })).state, 'saiu'); at('2027-01-06T04:00:00Z'); await denied(act(porA, 'visit_desk', 'provider_enter', { id: n.id }), /revogada/); at(null);
+  assert.equal((await act(porA, 'visit_desk', 'exit', { id: nv.id })).state, 'saiu'); at(D('2027-01-06T04:00:00Z')); await denied(act(porA, 'visit_desk', 'provider_enter', { id: n.id }), /revogada/); at(null);
   assert.equal((await w.one("select count(*)::int n from visitor_profiles where full_name='Bruna Diarista'")).n, 1, 'sem recadastro');
 });
 
