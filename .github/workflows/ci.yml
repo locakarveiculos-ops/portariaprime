@@ -1,0 +1,87 @@
+# Conferência do código em pull request e nas branches de integração. Não publica, não chama produção e não usa segredo nenhum:
+# banco descartável em memória, provedores simulados e endereço fictício. Quem publica continua sendo a Vercel, pela branch main.
+# Os registros ficam presos à árvore do Git testada (scripts/conferir.mjs). O agendador fica à parte, em tick.yml.
+name: conferencia
+on:
+  pull_request:
+  push:
+    branches: ['integracao/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: conferencia-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TZ: America/Sao_Paulo
+  PAR: '3'
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: codigo, passos: 'tipos compilar' }
+          - { nome: banco, passos: 'db' }
+          - { nome: servidor, passos: 'api' }
+          - { nome: telas, passos: 'tela', partes: 'confiabilidade-lotes admin-modulos admin-saude prime-modules-off prime-operations super-admin-grafite batch-receive batch-forty e75-recibo-isolado demo-offline' }
+          - { nome: atualizacao, passos: 'pwa' }
+    name: ${{ matrix.nome }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Conferir
+        env:
+          PASSOS: ${{ matrix.passos }}
+          PARTES: ${{ matrix.partes }}
+        run: |
+          bad=0
+          for p in $PASSOS; do node scripts/conferir.mjs "$p" $PARTES || bad=1; done
+          exit $bad
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: always()
+        with:
+          name: registros-${{ matrix.nome }}
+          path: tests/evidence/conferencia/
+          retention-days: 14
+          if-no-files-found: ignore
+  relatorio:
+    needs: conferir
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          path: tests/evidence/conferencia/
+          pattern: registros-*
+          merge-multiple: true
+      # Bancada com Supabase local, passagem da versão publicada e carga rodam fora daqui: aparecem como não executadas.
+      - name: Relatório desta árvore
+        run: |
+          node scripts/conferir.mjs relatorio || true
+          cat tests/evidence/conferencia/*/RELATORIO.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: relatorio
+          path: |
+            tests/evidence/conferencia/*/RELATORIO.md
+            tests/evidence/conferencia/*/MATRIZ_20.csv
+            tests/evidence/conferencia/*/matriz-75/
+          retention-days: 30
